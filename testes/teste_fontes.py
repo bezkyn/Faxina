@@ -1376,6 +1376,21 @@ class Lentidao(unittest.TestCase):
         self.assertEqual(lentidao.pressao(""), 0)
 
 
+class Icones(unittest.TestCase):
+    def test_o_arquivo_junto_tem_todos_e_iguais(self):
+        """Falhou? Rode ferramentas/juntar-icones.sh."""
+        from gi.repository import Gio, GLib
+        dados = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "dados")
+        with open(os.path.join(dados, "icones.gresource"), "rb") as arq:
+            juntos = Gio.Resource.new_from_data(GLib.Bytes.new(arq.read()))
+        pasta = os.path.join(dados, "icons", "hicolor", "scalable", "actions")
+        onde = "/local/faxina/icones/scalable/actions/"
+        self.assertEqual(sorted(juntos.enumerate_children(onde, 0)), sorted(os.listdir(pasta)))
+        for nome in os.listdir(pasta):
+            with open(os.path.join(pasta, nome), "rb") as arq:
+                self.assertEqual(juntos.lookup_data(onde + nome, 0).get_data(), arq.read(), nome)
+
+
 class Lembrete(ComPastaPropria):
     def test_liga_e_desliga(self):
         with mock.patch.object(lembrete, "rodar", return_value=resposta()):
@@ -1492,6 +1507,17 @@ class NovaVersao(ComPastaPropria):
                 with open(caminho, "rb") as arq:
                     self.assertEqual(arq.read(), b"antigo")
                 self.assertEqual(os.listdir(os.path.dirname(caminho)), ["Faxina.AppImage"])
+
+    def test_reconhece_a_si_mesmo(self):
+        a = f.App
+        with mock.patch.object(novaversao, "RAIZ", "/usr/share/faxina"):
+            self.assertTrue(novaversao.sou_eu(a(f.DEB, "faxina", "Faxina")))
+            self.assertFalse(novaversao.sou_eu(a(f.DEB, "vlc", "VLC")))
+            caminho, dentro = self.appimage()
+            with dentro:
+                self.assertTrue(novaversao.sou_eu(a(f.APPIMAGE, os.path.realpath(caminho), "Faxina")))
+                self.assertFalse(novaversao.sou_eu(a(f.DEB, "faxina", "Faxina")))
+        self.assertFalse(novaversao.sou_eu(a(f.DEB, "faxina", "Faxina")))
 
     def test_nao_volta_para_versao_antiga(self):
         self.lancar(versao="v0.0.1")

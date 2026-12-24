@@ -55,6 +55,7 @@ class Janela(Adw.ApplicationWindow):
         opcoes = Gio.Menu()
         opcoes.append("Atualizar", "app.atualizar")
         opcoes.append("Preferências", "app.preferencias")
+        opcoes.append("Procurar versão nova", "app.versao")
         opcoes.append("Sobre o Faxina", "app.sobre")
         barra.pack_end(Gtk.MenuButton(icon_name="ph-list-symbolic", menu_model=opcoes, tooltip_text="Menu principal"))
         lado.add_top_bar(barra)
@@ -211,9 +212,11 @@ class Janela(Adw.ApplicationWindow):
     def anotar(erro):
         print(f"Faxina: {erro}", file=sys.stderr)
 
-    def mostrar_erro(self, titulo, corpo):
+    def mostrar_erro(self, titulo, corpo, depois=None):
         dialogo = Adw.AlertDialog(heading=titulo, body=corpo)
         dialogo.add_response("ok", "Entendi")
+        if depois:
+            dialogo.connect("response", lambda *_: depois())
         dialogo.present(self)
 
     def perguntar(self, titulo, corpo, acao, fazer, extra=None, desistir=None, perigo=True, recusar="Cancelar"):
@@ -241,7 +244,10 @@ class Aplicativo(Adw.Application):
     def do_startup(self):
         Adw.Application.do_startup(self)
         tela = Gdk.Display.get_default()
-        Gtk.IconTheme.get_for_display(tela).add_search_path(os.path.join(RAIZ, "dados", "icons"))
+        # Os ícones ficam na memória. Lidos do disco, sumiriam se os arquivos do Faxina saíssem do lugar com ele aberto.
+        with open(os.path.join(RAIZ, "dados", "icones.gresource"), "rb") as arq:
+            Gio.resources_register(Gio.Resource.new_from_data(GLib.Bytes.new(arq.read())))
+        Gtk.IconTheme.get_for_display(tela).add_resource_path("/local/faxina/icones")
         self.estilo = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_display(tela, self.estilo, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
         aplicar_tema(config.tema())
@@ -249,7 +255,7 @@ class Aplicativo(Adw.Application):
         tema.connect("notify::dark", self.pintar)
         self.pintar(tema)
         for nome, acao, teclas in (("sobre", self.ao_sobre, []), ("preferencias", self.ao_preferencias, ["<Control>comma"]), ("sair", self.ao_sair, ["<Control>q"]),
-                                   ("atualizar", self.ao_atualizar, ["F5", "<Control>r"]), ("limpeza", self.ao_limpeza, [])):
+                                   ("atualizar", self.ao_atualizar, ["F5", "<Control>r"]), ("limpeza", self.ao_limpeza, []), ("versao", self.ao_versao, [])):
             a = Gio.SimpleAction.new(nome, None)
             a.connect("activate", acao)
             self.add_action(a)
@@ -400,6 +406,11 @@ class Aplicativo(Adw.Application):
         """Usada pelo lembrete quando o Faxina já está aberto."""
         if janela := self.get_active_window():
             janela.abrir("limpeza")
+
+    def ao_versao(self, *_):
+        if janela := self.get_active_window():
+            janela.abrir("atualizacoes")
+            janela.telas["atualizacoes"].versao.chamar()
 
     def ao_preferencias(self, *_):
         if janela := self.get_active_window():

@@ -2,6 +2,12 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.14.1
+
+- **Os ícones não somem mais.** Se os arquivos do Faxina saíssem do lugar com ele aberto, os desenhos dos botões viravam uma folhinha com aviso até você abrir de novo.
+- **Remover o próprio Faxina** agora avisa que é ele mesmo, e ele fecha quando termina.
+- **Procurar versão nova** também está no menu, no alto à esquerda.
+
 ## 0.14.0
 
 O Faxina agora avisa quando sai uma versão nova dele e se atualiza por aqui mesmo.

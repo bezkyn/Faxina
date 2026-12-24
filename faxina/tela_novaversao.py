@@ -15,7 +15,7 @@ class NovaVersao(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         # ao_mudar(True) quando há o que instalar, para esta parte subir na tela.
         self.janela, self.ao_mudar = janela, ao_mudar
-        self.lendo = self.baixando = self.trocada = False
+        self.lendo = self.baixando = self.trocada = self.chamada = False
         self.parar = threading.Event()
         self.versao, self.quando = novaversao.lembrada()
         self.append(texto("O próprio Faxina", "secao", xalign=0))
@@ -58,7 +58,7 @@ class NovaVersao(Gtk.Box):
         self.linha.set_title(esc(titulo))
         self.linha.set_subtitle(esc(aviso or frase))
         self.botao.set_label(botao)
-        self.ao_mudar(nova or self.trocada)
+        self.ao_mudar(nova or self.trocada or self.chamada)
         self.janela.telas["visao"].receber("versao", verificacao.de_versao(self.versao) if nova else None)
 
     def agir(self):
@@ -79,6 +79,13 @@ class NovaVersao(Gtk.Box):
     def ao_abrir(self):
         if novaversao.esta_na_hora():
             self.procurar(calado=True)
+
+    def chamar(self):
+        """Veio do menu: sobe para o alto da tela e já procura."""
+        self.chamada = True
+        self.mostrar()
+        if not self.trocada:
+            self.procurar()
 
     def procurar(self, calado=False):
         if self.lendo or self.baixando:
