@@ -133,6 +133,24 @@ def deb_instalado(caminho):
     return r.returncode == 0 and any(rodar(["dpkg", "--compare-versions", v, "ge", versao]).returncode == 0 for v in tem)
 
 
+def rpm_instalado(caminho):
+    """Só vale se o pacote já estiver instalado na mesma versão ou mais nova."""
+    r = rodar(["rpm", "-qp", "--qf", "%{NAME}\t%{EVR}\n", caminho])
+    campos = r.stdout.strip().split("\t")
+    if r.returncode != 0 or len(campos) < 2 or not campos[0]:
+        return False
+    pacote, evr = campos[0], campos[1]
+    inst = rodar(["rpm", "-q", "--qf", "%{EVR}\n", pacote])
+    if inst.returncode != 0:
+        return False
+    versoes = [x.strip() for x in inst.stdout.splitlines() if x.strip()]
+    if evr in versoes:
+        return True
+    if shutil.which("rpmdev-vercmp"):
+        return any(rodar(["rpmdev-vercmp", v, evr]).returncode in (0, 11) for v in versoes)
+    return False
+
+
 def esquecidos(pasta, agora=None):
     """Itens de Downloads que provavelmente não fazem mais falta."""
     agora, arquivos = agora or time.time(), []
@@ -151,6 +169,8 @@ def esquecidos(pasta, agora=None):
         if c in copias:
             achados.append(Arquivo(c, t, f"Cópia idêntica de {os.path.basename(copias[c])}"))
         elif c.lower().endswith(".deb") and deb_instalado(c):
+            achados.append(Arquivo(c, t, "O programa já está instalado"))
+        elif c.lower().endswith(".rpm") and rpm_instalado(c):
             achados.append(Arquivo(c, t, "O programa já está instalado"))
         elif agora - quando > ANTIGO and t >= 10**6 and not e_appimage(c):
             achados.append(Arquivo(c, t, "Baixado " + ha_quanto(agora - quando)))
