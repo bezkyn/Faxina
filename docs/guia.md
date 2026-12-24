@@ -51,11 +51,13 @@ Antes de apagar cookies, vale abrir **Sites que continuam conectados** e marcar 
 
 ### Antes de postar
 
-![Antes de postar](imagens/antes-de-postar.png)
+![Antes de postar](imagens/antes-de-postar-inicio.png)
 
 Uma foto guarda, sem mostrar, onde e quando foi tirada e com qual aparelho. Um documento guarda o seu nome. Para você isso é útil: é assim que o álbum organiza as fotos. Para um desconhecido, pode ser o endereço da sua casa.
 
 Arraste os arquivos, veja o que eles contam e clique em **Criar cópia para postar**. Surge um arquivo novo ao lado do original, com "(sem dados)" no nome. Poste ou envie esse. O original continua igual.
+
+![O que os arquivos contam](imagens/antes-de-postar.png)
 
 Boa hora de usar: antes de anunciar algo para vender, mandar um currículo ou postar uma foto de casa.
 
