@@ -31,7 +31,7 @@ INSTALAR_RPM = """trap '' PIPE; umask 022; d=$(mktemp -d) || exit 1; trap 'rm -r
 head -c 300000000 -- "$1" > "$d/faxina.rpm" || exit 1
 echo "$2  $d/faxina.rpm" | sha256sum -c --status || exit 3
 [ "$(rpm -qp --qf '%{NAME}' "$d/faxina.rpm")" = faxina ] || exit 3
-/usr/bin/dnf5 install -y "$d/faxina.rpm"
+/usr/bin/dnf5 install -y -- "$d/faxina.rpm"
 """
 
 
@@ -56,7 +56,7 @@ def forma():
     if appimage.caminho():
         return APPIMAGE
     if RAIZ == "/usr/share/faxina":
-        return RPM if fontes.base_fedora() else DEB
+        return DEB if fontes.base_debian() else RPM
     return PASTA
 
 

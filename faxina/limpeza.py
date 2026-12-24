@@ -120,13 +120,13 @@ def alvos(cat):
     if cat == "lixeira":
         return [c for sub in ("files", "info", "expunged") for c in dentro(os.path.join(pasta_lixeira(), sub))]
     if cat == "pacotes":
-        if fontes.base_fedora():
+        if fontes.base_fedora() and not fontes.base_debian():
             return glob.glob("/var/cache/libdnf5/*/packages/*.rpm")
         return glob.glob("/var/cache/apt/archives/*.deb") + glob.glob("/var/cache/apt/archives/partial/*.deb")
     if cat == "miniaturas":
         return dentro(os.path.join(pasta_cache(), "thumbnails"))
     if cat == "falhas":
-        pasta = "/var/lib/systemd/coredump" if fontes.base_fedora() else "/var/crash"
+        pasta = "/var/lib/systemd/coredump" if (fontes.base_fedora() and not fontes.base_debian()) else "/var/crash"
         return [c for c in dentro(pasta) if os.path.isfile(c) and not os.path.islink(c)]
     if cat == "registros":
         limite = time.time() - 7 * 86400
@@ -177,7 +177,7 @@ def perigosos(saida, nucleo):
     return achados
 
 
-def sobras_dnf():
+def sobras_dnf(levantar=False):
     """{pacote: (versão, bytes)} que o dnf5 removeria por não serem mais usados."""
     if not shutil.which("dnf5"):
         return {}
@@ -185,12 +185,16 @@ def sobras_dnf():
     texto = (r.stdout or "") + "\n" + (r.stderr or "")
     abortado = r.returncode == 1 and "Operation aborted by the user" in texto
     if r.returncode != 0 and not abortado:
+        if levantar:
+            raise Falha("Não deu para conferir os pacotes órfãos. " + resumo_erro(r))
         return {}
     nomes = fontes.interpretar_simulacao_dnf(texto)
     if not nomes:
         return {}
-    r = rodar(["rpm", "-q", "--qf", "%{NAME}\t%{VERSION}-%{RELEASE}\t%{SIZE}\n", *nomes])
+    r = rodar(["rpm", "-q", "--qf", "%{NAME}\t%{VERSION}-%{RELEASE}\t%{SIZE}\n", "--", *nomes])
     if r.returncode != 0:
+        if levantar:
+            raise Falha("Não deu para conferir os pacotes órfãos. " + resumo_erro(r))
         return {}
     nucleo = platform.release()
     achados = {}
@@ -201,14 +205,18 @@ def sobras_dnf():
         nome, versao, bytes_ = c[0], c[1], c[2]
         if nome in fontes.PROTEGIDOS or nome.startswith("grub2-") or (nome.startswith("kernel-") and versao in nucleo):
             return {}
-        achados[nome] = (versao, int(bytes_) if bytes_.isdigit() else 0)
+        tam = int(bytes_) if bytes_.isdigit() else 0
+        if nome in achados:
+            achados[nome] = (achados[nome][0], achados[nome][1] + tam)
+        else:
+            achados[nome] = (versao, tam)
     return achados
 
 
-def sobras():
+def sobras(levantar=False):
     """{pacote: (versão, bytes)} que o apt ou dnf5 removeria por não serem mais usados."""
-    if fontes.base_fedora():
-        return sobras_dnf()
+    if fontes.base_fedora() and not fontes.base_debian():
+        return sobras_dnf(levantar=levantar)
     if not shutil.which("apt-get"):
         return {}
     r = rodar(["apt-get", "-s", "autoremove"])
@@ -476,7 +484,7 @@ def itens(cat):
             nome, detalhe = os.path.basename(c), ""
             if cat == "pacotes":
                 if nome.endswith(".rpm"):
-                    base = nome.removesuffix(".rpm").rsplit(".", 1)[0]
+                    base = re.sub(r"\.(?:x86_64|i686|i386|noarch|aarch64|armv7hl|ppc64le|s390x|riscv64|src)$", "", nome.removesuffix(".rpm"))
                     partes = base.rsplit("-", 2)
                     nome, detalhe = partes[0], f"Versão {'-'.join(partes[1:])}" if len(partes) == 3 else detalhe
                 else:
@@ -544,7 +552,7 @@ def medir():
 
 def comando_raiz(ids, snaps=()):
     """Junta o que precisa de senha em um pedido só."""
-    fedora = fontes.base_fedora()
+    fedora = fontes.base_fedora() and not fontes.base_debian()
     tabela = {**COMANDOS_RAIZ, **COMANDOS_RAIZ_FEDORA} if fedora else COMANDOS_RAIZ
     partes = [tabela[i] for i in COMANDOS_RAIZ if i in ids]
     argumentos = [x for par in snaps for x in par] if "snaps" in ids else []
@@ -555,7 +563,7 @@ def comando_raiz(ids, snaps=()):
 def limpar(escolhidos):
     """Recebe {categoria: itens mostrados na revisão}. Devolve quantos não puderam ser apagados."""
     pastas = [*sempre_protegidas(), *config.protegidas()]
-    if "sobras" in escolhidos and set(sobras()) - {i.nome for i in escolhidos["sobras"]}:
+    if "sobras" in escolhidos and set(sobras(levantar=True)) - {i.nome for i in escolhidos["sobras"]}:
         raise Falha("A lista de pacotes mudou desde a revisão. Tente de novo.")
     # A senha vem primeiro: se for cancelada, nada é apagado.
     falha = ""
