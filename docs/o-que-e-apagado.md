@@ -7,7 +7,7 @@ Entregar a limpeza do computador para um programa pede confiança. Esta página 
 - **Você vê antes.** Toda limpeza abre uma lista com o nome, o lugar e o tamanho de cada item. Nada sai antes de você confirmar.
 - **Só sai o que estava na lista.** Se um arquivo chegar à lixeira depois da revisão, ele fica. A exceção são os pacotes baixados, os relatórios de falha e os registros antigos, que o próprio sistema limpa por inteiro.
 - **Sozinho, ele não apaga nada.** O lembrete só avisa.
-- **Nada sai do seu computador.** Não há conta, estatística nem envio de dados. A internet serve para buscar atualizações e baixar pacotes. Uma vez por dia, ao abrir, o Faxina também pergunta ao GitHub qual é a versão mais nova dele, sem mandar nada sobre você. Dá para desligar em **Atualizações**.
+- **Nada sai do seu computador.** Não há conta, estatística nem envio de dados. A internet serve para buscar atualizações e baixar pacotes. Ao abrir, no máximo uma vez por hora, o Faxina também pergunta ao GitHub qual é a versão mais nova dele, sem mandar nada sobre você. Dá para desligar em **Atualizações**.
 
 ## Limpeza
 
@@ -17,7 +17,7 @@ Entregar a limpeza do computador para um programa pede confiança. Esta página 
 | Lixeira de pendrives e HDs | A sua lixeira em cada disco conectado | |
 | Miniaturas | Imagens pequenas das pastas. Voltam quando você abre a pasta | ✓ |
 | Cache de aplicativos | Arquivos temporários. Alguns programas abrem mais devagar na primeira vez | |
-| Pacotes baixados | Instaladores que o apt já usou | ✓ |
+| Pacotes baixados | Instaladores que o apt ou o dnf5 já usou | ✓ |
 | Pacotes que sobraram | Vieram com programas que você não tem mais | |
 | Versões antigas de Snap | Guardadas para voltar atrás | |
 | Relatórios de falha | Só interessam a quem desenvolve | |
@@ -36,13 +36,13 @@ Entregar a limpeza do computador para um programa pede confiança. Esta página 
 
 ## Aplicativos
 
-Antes de remover, o Faxina pergunta ao apt o que mais sairia junto e mostra a lista. Se a remoção levasse uma parte essencial do sistema, ele recusa.
+Antes de remover, o Faxina pergunta ao apt ou ao dnf5 o que mais sairia junto e mostra a lista. Se a remoção levasse uma parte essencial do sistema, ele recusa.
 
 O backup já vem marcado:
 
 | Tipo | O que o backup guarda | Como volta |
 |---|---|---|
-| `.deb` | Os pacotes, na mesma versão | Sem internet, se as dependências ainda existirem |
+| `.deb` / `.rpm` | Os pacotes, na mesma versão (no Fedora, se ainda estiverem no cache ou nos repositórios) | Sem internet quando a cópia está guardada e as dependências existem |
 | Flatpak e Snap | De onde veio e os dados que seriam apagados | Baixa a versão atual e devolve os dados |
 | AppImage e locais | O arquivo e o atalho | Do jeito que estava |
 

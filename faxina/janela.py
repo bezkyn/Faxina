@@ -9,7 +9,7 @@ import traceback
 
 from gi.repository import Gio
 
-from . import VERSAO, config, demonstracao, fontes, historico, limpeza, novaversao, repetidos, verificacao
+from . import CONTRIBUIDORES, IDEALIZADOR, VERSAO, config, demonstracao, fontes, historico, limpeza, novaversao, repetidos, verificacao
 from .base import Adw, Gdk, GLib, Graphene, Gtk, css, esc, linhas, texto
 from .telas import Aplicativos, Inicializacao, Limpeza, Preferencias, aplicar_tema
 from .tela_historico import Historico
@@ -268,18 +268,18 @@ class Aplicativo(Adw.Application):
         self.estilo.load_from_string(css(tema.get_dark()))
 
     def recusar(self):
-        """Fora da família do Debian, metade das telas mostraria informação errada."""
+        """Fora das famílias suportadas, metade das telas mostraria informação errada."""
         janela = Adw.ApplicationWindow(application=self, title="Faxina", default_width=520, default_height=420)
         janela.add_css_class("faxina")
         tela = Adw.ToolbarView()
         tela.add_top_bar(Adw.HeaderBar())
-        tela.set_content(Adw.StatusPage(icon_name="ph-info-symbolic", title="Este sistema não é compatível", description=esc(fontes.SO_DEBIAN)))
+        tela.set_content(Adw.StatusPage(icon_name="ph-info-symbolic", title="Este sistema não é compatível", description=esc(fontes.NAO_SUPORTADO)))
         janela.set_content(tela)
         janela.present()
         self.falhou = True
 
     def do_activate(self):
-        if not fontes.base_debian():
+        if not fontes.suportado():
             self.recusar()
             return
         janela = self.get_active_window() or Janela(self)
@@ -424,14 +424,17 @@ class Aplicativo(Adw.Application):
             janela.close()
 
     def ao_sobre(self, *_):
-        Adw.AboutDialog(
+        sobre = Adw.AboutDialog(
             application_name="Faxina", application_icon=ID, version=VERSAO,
             comments="Cuida do computador: limpeza, espaço, atualizações, aplicativos e privacidade.\n\n"
                      "Inspirado no Stacer, no CCleaner e no PrivaZer. Ícones Phosphor (MIT).",
             license_type=Gtk.License.MIT_X11,
             website="https://github.com/bezkyn/Faxina", issue_url="https://github.com/bezkyn/Faxina/issues",
-            developer_name="Juscelino", copyright="© 2026 Juscelino",
-        ).present(self.get_active_window())
+            developer_name=IDEALIZADOR, copyright=f"© 2026 {IDEALIZADOR}",
+        )
+        sobre.add_credit_section("Idealizado por", [f"@{IDEALIZADOR} https://github.com/{IDEALIZADOR}"])
+        sobre.add_credit_section("Contribuíram", [f"@{quem} ({o_que}) https://github.com/{quem}" for quem, o_que in CONTRIBUIDORES])
+        sobre.present(self.get_active_window())
 
 
 def principal():
