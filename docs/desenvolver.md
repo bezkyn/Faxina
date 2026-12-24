@@ -7,7 +7,7 @@ Python 3.12, GTK 4 e libadwaita, sem dependência baixada da internet e sem etap
 ```bash
 git clone https://github.com/bezkyn/Faxina.git
 cd Faxina
-sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
+sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 qpdf
 python3 faxina.py
 ```
 
@@ -27,7 +27,8 @@ A lógica não sabe que existe janela. Isso deixa os testes rápidos e permite r
 |---|---|
 | `fontes.py`, `sobras.py`, `backups.py` | Acham, removem, guardam e restauram aplicativos |
 | `limpeza.py`, `navegadores.py`, `triturador.py` | O que apaga |
-| `espaco.py`, `repetidos.py`, `lentidao.py`, `verificacao.py` | O que só olha |
+| `metadados.py` | Lê os dados escondidos e cria a cópia limpa |
+| `espaco.py`, `repetidos.py`, `lentidao.py`, `emuso.py`, `verificacao.py` | O que só olha |
 | `atualizacoes.py`, `servicos.py`, `repositorios.py`, `processos.py`, `inicio.py` | O que conversa com o sistema |
 | `config.py`, `historico.py`, `lembrete.py` | Preferências, histórico e aviso |
 | `janela.py`, `telas*.py`, `tela_*.py`, `base.py` | A interface |

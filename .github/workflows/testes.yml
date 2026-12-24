@@ -22,7 +22,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common libgtk-4-common libglib2.0-dev-bin \
-            libgdk-pixbuf2.0-bin desktop-file-utils appstream zsync >/dev/null
+            libgdk-pixbuf2.0-bin desktop-file-utils appstream zsync qpdf >/dev/null
       - name: Carimbar a versão
         if: inputs.versao != ''
         env:

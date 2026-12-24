@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: MIT
-"""Tela Privacidade: rastros guardados pelos navegadores."""
+"""Tela Privacidade: rastros dos navegadores, dados escondidos em arquivos e o que está em uso agora."""
 
 from . import config, fontes, historico, navegadores
 from .base import Adw, GLib, Gtk, coluna, em_segundo_plano, esc, lista, pagina, texto
 from .limpeza import curto
 from .navegadores import COOKIES, FORMULARIOS, HISTORICO
-from .telas import icone_app, janela_de_revisao
+from .tela_emuso import EmUso
+from .tela_metadados import DadosEscondidos
+from .telas import icone_app, janela_de_revisao, pilulas
 
 NOMES = {HISTORICO: ("ph-clock-counter-clockwise-symbolic", "Histórico", "Sites visitados. Os favoritos ficam", "endereço"),
          COOKIES: ("ph-cookie-symbolic", "Cookies", "Desconecta você dos sites", "cookie"),
@@ -22,7 +24,15 @@ class Privacidade(Adw.Bin):
     def __init__(self, janela):
         super().__init__()
         self.janela, self.lendo, self.marcados, self.atuais, self.mantidos = janela, False, set(), [], []
+        fora = coluna(22)
+        self.filtros = pilulas([("Navegadores", "navegadores"), ("Antes de postar", "dados"), ("Câmera e microfone", "uso")], self.trocar)
+        fora.append(self.filtros)
         tudo = coluna(22)
+        self.dados, self.uso = DadosEscondidos(janela), EmUso(janela)
+        self.abas = {"navegadores": tudo, "dados": self.dados, "uso": self.uso}
+        for chave, aba in self.abas.items():
+            aba.set_visible(chave == "navegadores")
+            fora.append(aba)
         self.corpo = coluna(22)
         self.estado = texto("Procurando navegadores…", "apoio", margin_top=28)
         tudo.append(self.estado)
@@ -41,15 +51,28 @@ class Privacidade(Adw.Bin):
         tudo.append(self.botao)
         tudo.append(texto("Senhas, favoritos, cartões, endereços e abas abertas nunca são apagados.", "apoio", "menor",
                           wrap=True, justify=Gtk.Justification.CENTER))
-        self.set_child(pagina(tudo, 636))
+        self.set_child(pagina(fora, 636))
         self.connect("map", lambda *_: self.carregar())
         # Ao voltar para o Faxina depois de fechar um navegador, a tela se atualiza.
-        janela.connect("notify::is-active", lambda j, _p: self.carregar() if j.is_active() and self.get_mapped() else None)
+        janela.connect("notify::is-active", lambda j, _p: self.carregar() if j.is_active() and self.corpo.get_mapped() else None)
 
         GLib.timeout_add_seconds(2, self.repetir)
 
+    def abrir_aba(self, chave):
+        """Aperta o filtro como a pessoa faria."""
+        fila = self.filtros.get_child()
+        fila = fila.get_child() if isinstance(fila, Gtk.Viewport) else fila
+        botao = fila.get_first_child()
+        for _ in range(list(self.abas).index(chave)):
+            botao = botao.get_next_sibling()
+        botao.set_active(True)
+
+    def trocar(self, aba):
+        for chave, peca in self.abas.items():
+            peca.set_visible(chave == aba)
+
     def repetir(self):
-        if self.get_mapped() and self.janela.is_active():  # em segundo plano, não gasta processador
+        if self.corpo.get_mapped() and self.janela.is_active():  # em segundo plano, não gasta processador
             self.carregar()
         return GLib.SOURCE_CONTINUE
 

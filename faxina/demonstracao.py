@@ -3,7 +3,7 @@
 
 import time
 
-from . import (atualizacoes, backups, config, espaco, fontes, historico, inicio, lentidao, limpeza, navegadores, processos, repetidos, repositorios, servicos,
+from . import (atualizacoes, backups, config, emuso, espaco, fontes, historico, inicio, lentidao, limpeza, metadados, navegadores, processos, repetidos, repositorios, servicos,
                sistema, sobras, triturador, verificacao)
 from .fontes import APPIMAGE, DEB, FLATPAK, LOCAL, SNAP, App
 
@@ -131,6 +131,27 @@ def lentidao_exemplo():
     return lentidao.avaliar(lentidao.Leitura(.7, grupos, (int(9.2 * 1024**3), int(15.5 * 1024**3)), (0, 0), (96 * GB, 240 * GB), 0, False, 8, 0))
 
 
+def dados_escondidos(tela):
+    """Preenche a aba com arquivos inventados."""
+    m = metadados
+    tela.abrir_aba("dados")
+    tela.dados.olhadas = [
+        m.Olhada(CASA + "/Imagens/Praia.jpg", [(m.LUGAR, "Lugar da foto", "-22.98470, -43.19860"), (m.APARELHO, "Modelo do celular ou câmera", "edge 50 fusion"),
+                                               (m.QUANDO, "Tirada em", "14/11/2026 às 16:20")]),
+        m.Olhada(CASA + "/Documentos/Currículo.docx", [(m.PESSOA, "Nome de quem fez", "Ana Souza"), (m.QUANDO, "Criado em", "03/12/2026 às 09:12")]),
+        m.Olhada(CASA + "/Imagens/Desenho.png")]
+    tela.dados.feitas = {}
+    tela.dados.mostrar()
+    tela.dados.lista.get_row_at_index(0).set_expanded(True)
+
+
+def _em_uso(_olheiro):
+    u, c = emuso.Uso, emuso.Conectado
+    return emuso.Retrato([u("firefox", "Firefox", "firefox")], [u("firefox", "Firefox", "firefox")],
+                         [c("firefox", "Firefox", "firefox", [("203.0.113.20", 443, 8), ("203.0.113.41", 3478, 2)]),
+                          c("steam", "Steam", "steam", [("198.51.100.7", 443, 3)]), c("thunderbird", "Thunderbird", "thunderbird", [("192.0.2.14", 993, 2)])])
+
+
 SOBRAS = [sobras.Sobra("Configurações", "~/.config/vlc", 180_000), sobras.Sobra("Dados", "~/.local/share/vlc", 12 * MB), sobras.Sobra("Cache", "~/.cache/vlc", 34 * MB)]
 
 
@@ -146,6 +167,7 @@ def ativar(telas_sistema=None):
     navegadores.sites_com_cookies = lambda _navs: [("google.com", 412), ("youtube.com", 230), ("github.com", 96), ("wikipedia.org", 54), ("uol.com.br", 31), ("anuncios.example", 0)]
     navegadores.contar = lambda nav, _mantidos=(): {"historico": 1284, "cookies": 312, "formularios": 47} if nav.nome == "Firefox" else {"historico": 86, "cookies": 40, "formularios": 0}
     processos.Leitor.ler = _processos
+    emuso.Olheiro.olhar = _em_uso
     triturador.garantia = lambda _c: triturador.MEDIA
     backups.listar, historico.listar = _backups, _historico
     inicio.listar = lambda *_: _inicio()

@@ -10,7 +10,7 @@ echo "== Sistema"; . /etc/os-release; echo "$PRETTY_NAME (base ${UBUNTU_CODENAME
 { command -v apt-get && command -v dpkg-query; } >/dev/null || { echo "O Faxina é feito para Ubuntu, Debian e sistemas baseados neles."; false; }
 if [ "$(id -u)" = 0 ]; then echo "Rode sem sudo. O script pede a senha só para instalar as dependências."; false; fi
 
-PACOTES=(python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 libglib2.0-bin pkexec)
+PACOTES=(python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 libglib2.0-bin pkexec qpdf)
 FALTAM=()
 for p in "${PACOTES[@]}"; do dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'install ok installed' || FALTAM+=("$p"); done
 if [ ${#FALTAM[@]} -gt 0 ]; then

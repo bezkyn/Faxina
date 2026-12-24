@@ -49,6 +49,28 @@ Apaga o rastro dos navegadores. Se o navegador estiver aberto, o Faxina avisa qu
 
 Antes de apagar cookies, vale abrir **Sites que continuam conectados** e marcar o seu e-mail e o que mais você usa todo dia.
 
+### Antes de postar
+
+![Antes de postar](imagens/antes-de-postar-inicio.png)
+
+Uma foto guarda, sem mostrar, onde e quando foi tirada e com qual aparelho. Um documento guarda o seu nome. Para você isso é útil: é assim que o álbum organiza as fotos. Para um desconhecido, pode ser o endereço da sua casa.
+
+Arraste os arquivos, veja o que eles contam e clique em **Criar cópia para postar**. Surge um arquivo novo ao lado do original, com "(sem dados)" no nome. Poste ou envie esse. O original continua igual.
+
+![O que os arquivos contam](imagens/antes-de-postar.png)
+
+Boa hora de usar: antes de anunciar algo para vender, mandar um currículo ou postar uma foto de casa.
+
+### Câmera e microfone
+
+![Câmera e microfone](imagens/camera-e-microfone.png)
+
+Mostra se algum programa está com a sua câmera ou o seu microfone ligado. Em uma chamada de vídeo é normal. Se você não está em nenhuma, feche o programa que aparecer.
+
+Embaixo ficam os programas que estão usando a internet. Isso também é normal para quase todos. Desconfie de um que você não conhece.
+
+Esta aba só mostra. Para fechar um programa, clique em **Fechar um programa**.
+
 ## Triturador
 
 ![Triturador](imagens/triturador.png)
