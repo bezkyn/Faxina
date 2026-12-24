@@ -14,11 +14,12 @@ if [ "$1" = deb ]; then
 else
   # Sem GTK 4 instalado: o AppImage precisa trazer tudo.
   if dpkg-query -W gir1.2-adw-1 >/dev/null 2>&1; then echo "Aviso: este sistema já tem a libadwaita"; fi
+  # Peças que todo computador com área de trabalho tem, e que este sistema de teste não traz.
+  apt-get install -y -qq libglib2.0-bin libharfbuzz0b libfontconfig1 libfreetype6 libexpat1 libwayland-client0 libwayland-egl1 libx11-6 libx11-xcb1 >/dev/null
   chmod +x dist/Faxina.AppImage
   ABRIR=(dist/Faxina.AppImage --appimage-extract-and-run)
 fi
 "${ABRIR[@]}" --versao
-useradd -m pessoa 2>/dev/null || true
 mkdir -p "$FAXINA_TELAS"; chmod 777 "$FAXINA_TELAS"
 timeout 300 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- "${ABRIR[@]}" --autoteste
 ls "$FAXINA_TELAS" | wc -l

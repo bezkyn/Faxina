@@ -38,17 +38,17 @@ glib-compile-schemas "$S/glib-2.0/schemas"
 
 echo "== Bibliotecas"
 # Estas são sempre as do computador: conversam com o driver de vídeo, com a sessão ou com módulos já instalados nele.
-FORA='^(ld-linux.*|lib(c|m|dl|rt|pthread|resolv|util|anl|stdc\+\+|gcc_s|GL|EGL|GLX|GLdispatch|OpenGL|GLESv2|vulkan|drm|gbm|X11|X11-xcb|xcb|Xau|Xdmcp|wayland-client|wayland-egl|glib-2.0|gobject-2.0|gio-2.0|gmodule-2.0|gthread-2.0|z|expat|fontconfig|freetype|harfbuzz|systemd|udev|selinux|mount|blkid|com_err|uuid|asound|p11-kit|dbus-1))\.so.*$'
+FORA='^(ld-linux.*|lib(c|m|dl|rt|pthread|resolv|util|anl|stdc\+\+|gcc_s|GL|EGL|GLX|GLdispatch|OpenGL|GLESv2|drm|gbm|X11|X11-xcb|xcb|Xau|Xdmcp|wayland-client|wayland-egl|glib-2.0|gobject-2.0|gio-2.0|gmodule-2.0|gthread-2.0|z|expat|fontconfig|freetype|harfbuzz|systemd|udev|selinux|mount|blkid|com_err|uuid|asound|p11-kit|dbus-1))\.so.*$'
 mapfile -t SEMENTES < <(ls "$TRIO"/libgtk-4.so.1 "$TRIO"/libadwaita-1.so.0 "$TRIO"/libgirepository-1.0.so.1 "$L/libpixbufloader-svg.so" \
                            "$L"/python3.12/lib-dynload/*.so "$L"/python3/dist-packages/gi/*.so "$D/usr/bin/python3.12")
 cp -L "$TRIO"/libgtk-4.so.1 "$TRIO"/libadwaita-1.so.0 "$TRIO"/libgirepository-1.0.so.1 "$L/"
 ldd "${SEMENTES[@]}" 2>/dev/null | awk '$2 == "=>" && $3 ~ /^\// {print $1, $3}' | sort -u | while read -r nome onde; do
-  [[ "$nome" =~ $FORA ]] || cp -Ln "$onde" "$L/$nome"
+  [[ "$nome" =~ $FORA ]] || cp -L --update=none "$onde" "$L/$nome"
 done
 # A licença de cada peça vai junto.
 for f in "$L"/*.so*; do
   dono=$(dpkg-query -S "*/$(basename "$f")" 2>/dev/null | head -1 | cut -d: -f1 || true)
-  if [ -n "$dono" ] && [ -e "/usr/share/doc/$dono/copyright" ]; then cp -Ln "/usr/share/doc/$dono/copyright" "$S/licencas/$dono" || true; fi
+  if [ -n "$dono" ] && [ -e "/usr/share/doc/$dono/copyright" ]; then cp -L --update=none "/usr/share/doc/$dono/copyright" "$S/licencas/$dono" || true; fi
 done
 cp LICENSE "$S/licencas/faxina"; cp dados/icons/LICENSE-Phosphor.txt "$S/licencas/phosphor"; cp /usr/share/doc/python3.12/copyright "$S/licencas/python3.12" || true
 
@@ -94,4 +94,4 @@ chmod +x "$OBRA/ferramenta"
   -u "gh-releases-zsync|bezkyn|Faxina|latest|Faxina.AppImage.zsync" AppDir Faxina.AppImage)
 mv "$OBRA"/Faxina.AppImage* dist/
 ls -la dist
-FAXINA_ANTES= ./dist/Faxina.AppImage --appimage-extract-and-run --versao
+./dist/Faxina.AppImage --appimage-extract-and-run --versao

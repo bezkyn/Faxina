@@ -1,0 +1,27 @@
+name: Ensaio
+on:
+  push:
+    branches: [preparo]
+permissions:
+  contents: write
+jobs:
+  testes:
+    uses: ./.github/workflows/testes.yml
+    with:
+      versao: "0.12.1"
+  anotar:
+    needs: testes
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { path: saida }
+        continue-on-error: true
+      - env: { GH_TOKEN: "${{ github.token }}", R: "${{ needs.testes.result }}" }
+        run: |
+          mkdir -p saida; echo "$R" > saida/resultado.txt; ls -laR saida/pacotes >> saida/resultado.txt || true
+          gh run view "$GITHUB_RUN_ID" --json jobs --jq '.jobs[]|[.name,.conclusion]|@tsv' >> saida/resultado.txt || true
+          mv saida/pacotes /tmp/ || true; bash ferramentas/notas.sh 0.12.0 > saida/notas.md
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          git checkout --orphan s; git reset -q; git add -f saida; git commit -qm ensaio; git push -f origin s:saida-imagens
