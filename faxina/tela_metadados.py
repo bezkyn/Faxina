@@ -27,7 +27,7 @@ class DadosEscondidos(Gtk.Box):
         self.janela, self.olhadas, self.feitas = janela, [], {}
         topo = coluna(6)
         topo.append(texto("Vai postar ou enviar uma foto?", "chamada", wrap=True, justify=Gtk.Justification.CENTER))
-        topo.append(texto("Toda foto guarda informações que você não vê, como o lugar onde foi tirada. Quem recebe pode descobrir onde você mora. "
+        topo.append(texto("Muitas fotos guardam informações que você não vê, como o lugar onde foram tiradas. Quem recebe pode descobrir onde você mora. "
                           "O Faxina faz uma cópia da foto sem essas informações, para você postar tranquilo.",
                           "apoio", wrap=True, justify=Gtk.Justification.CENTER))
         self.append(topo)

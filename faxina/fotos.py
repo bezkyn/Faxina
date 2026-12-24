@@ -118,6 +118,8 @@ class Fotografo:
             t["privacidade"].abrir_sites()
             yield tema, "dialogo", nome_de_arquivo(len(secoes) + 6, "Sites que continuam conectados")
             self.fechar_dialogo()
+            t["privacidade"].abrir_aba("dados")
+            yield tema, "privacidade", nome_de_arquivo(len(secoes) + 11, "Antes de postar inicio")
             demonstracao.dados_escondidos(t["privacidade"])
             yield tema, "privacidade", nome_de_arquivo(len(secoes) + 9, "Antes de postar")
             t["privacidade"].abrir_aba("uso")
@@ -125,6 +127,7 @@ class Fotografo:
             t["privacidade"].uso.atual = None
             t["privacidade"].uso.carregar()
             yield tema, "privacidade", nome_de_arquivo(len(secoes) + 10, "Câmera e microfone")
+            t["privacidade"].dados.recomecar()
             t["privacidade"].abrir_aba("navegadores")
             a.andando.set_visible(False)
             a.de_novo.set_visible(True)
