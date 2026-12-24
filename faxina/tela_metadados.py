@@ -25,8 +25,8 @@ class DadosEscondidos(Gtk.Box):
     def __init__(self, janela):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=22)
         self.janela, self.olhadas, self.feitas = janela, [], {}
-        self.append(texto("Fotos e documentos podem levar junto o lugar, o seu nome e o aparelho usado. O Faxina mostra o que há "
-                          "e cria uma cópia sem isso. O original não muda.", "apoio", wrap=True, justify=Gtk.Justification.CENTER))
+        self.append(texto("Vai postar ou enviar uma foto? Ela pode mostrar onde você mora, sem você perceber. "
+                          "O Faxina cria uma cópia sem esses dados para você compartilhar. A sua continua como está.", "apoio", wrap=True, justify=Gtk.Justification.CENTER))
         self.zona = coluna(14, css_classes=["zona"])
         self.zona.append(Gtk.Image(icon_name="ph-eye-slash-symbolic", pixel_size=56, css_classes=["cor-privacidade"], margin_top=10))
         self.zona.append(texto("Arraste fotos ou documentos para cá", "chamada", wrap=True, justify=Gtk.Justification.CENTER))
@@ -46,7 +46,7 @@ class DadosEscondidos(Gtk.Box):
         self.lista = lista(visible=False)
         self.append(self.lista)
         self.acoes = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER, visible=False)
-        self.limpar = Gtk.Button(label="Criar cópias limpas", css_classes=["principal", "redondo"])
+        self.limpar = Gtk.Button(label="Criar cópias para compartilhar", css_classes=["principal", "redondo"])
         self.limpar.connect("clicked", lambda *_: self.criar_copias())
         self.outros = Gtk.Button(label="Escolher outros", css_classes=["acao"], valign=Gtk.Align.CENTER)
         self.outros.connect("clicked", lambda *_: self.recomecar())
@@ -124,14 +124,14 @@ class DadosEscondidos(Gtk.Box):
             self.lista.append(self.criar_linha(o, n == 0 and len(self.olhadas) == 1))
         com, faltam = [o for o in self.olhadas if o.achados], len(self.pendentes())
         if self.feitas and not faltam:
-            titulo = "1 cópia limpa criada" if len(self.feitas) == 1 else f"{len(self.feitas)} cópias limpas criadas"
+            titulo = "1 cópia pronta para compartilhar" if len(self.feitas) == 1 else f"{len(self.feitas)} cópias prontas para compartilhar"
         elif com:
             titulo = "1 arquivo tem dados escondidos" if len(com) == 1 else f"{len(com)} arquivos têm dados escondidos"
         else:
             titulo = "Não achei dados escondidos" if all(not o.erro for o in self.olhadas) else "Nada para limpar"
         self.estado.set_label(titulo)
         self.limpar.set_visible(bool(faltam))
-        self.limpar.set_label("Criar cópia limpa" if faltam == 1 else f"Criar {faltam} cópias limpas")
+        self.limpar.set_label("Criar cópia para compartilhar" if faltam == 1 else f"Criar {faltam} cópias para compartilhar")
 
     def criar_linha(self, o, aberta):
         nome, copia = os.path.basename(o.caminho), self.feitas.get(o.caminho)
@@ -141,7 +141,7 @@ class DadosEscondidos(Gtk.Box):
             return linha
         linha = Adw.ExpanderRow(title=esc(nome), expanded=aberta and not copia)
         if copia:
-            linha.set_subtitle(esc(f"Cópia limpa: {os.path.basename(copia)}"))
+            linha.set_subtitle(esc(f"Compartilhe esta: {os.path.basename(copia)}"))
             linha.add_prefix(self.sinal("ph-check-circle-fill-symbolic", "bom"))
             abrir = Gtk.Button(icon_name="ph-folder-open-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"], tooltip_text="Abrir a pasta")
             abrir.connect("clicked", lambda *_: Gtk.FileLauncher(file=Gio.File.new_for_path(copia)).open_containing_folder(self.janela, None, None))

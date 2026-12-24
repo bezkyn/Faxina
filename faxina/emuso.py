@@ -21,6 +21,8 @@ PORTAS = {443: "site ou serviço protegido", 80: "site sem proteção", 993: "e-
           143: "e-mail", 22: "acesso remoto (SSH)", 53: "busca de endereços", 853: "busca de endereços", 5222: "mensagens", 5228: "avisos do Google",
           123: "acerto do relógio", 3478: "chamada de voz ou vídeo", 5349: "chamada de voz ou vídeo", 6881: "torrent", 51413: "torrent"}
 
+EM_CASA = [ipaddress.ip_network(r) for r in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10")]
+
 
 @dataclass
 class Uso:
@@ -151,7 +153,7 @@ def interpretar_rede(texto):
 
 def descrever(ip, porta):
     a = ipaddress.ip_address(ip)
-    if a.is_private or a.is_link_local:
+    if any(a in rede for rede in EM_CASA if rede.version == a.version):
         return "Aparelho da sua rede" + (f", {PORTAS[porta]}" if porta in PORTAS else "")
     return PORTAS.get(porta, f"porta {porta}").capitalize()
 
