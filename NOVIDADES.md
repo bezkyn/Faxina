@@ -2,6 +2,14 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.16.0
+
+O Faxina chegou ao **Fedora**! 🎉 Quem trouxe foi o [Jessé (@jesga06)](https://github.com/jesga06). Muito obrigado!
+
+- Vê, remove com backup, limpa e atualiza os programas do Fedora, do mesmo jeito que já fazia no Ubuntu, no Zorin, no Mint e no Debian.
+- Tem um pacote só para ele, o `faxina.rpm`, que também se atualiza pelo próprio Faxina.
+- Aplicativos feitos para outras áreas de trabalho, como o KDE, agora aparecem quando você usa uma delas.
+
 ## 0.15.0
 
 - **Mais cuidado com o que veio com o sistema.** Ao remover a loja de aplicativos, o terminal ou outra ferramenta assim, o Faxina conta em palavras simples o que vai deixar de funcionar. O botão só libera depois que você marcar **Entendi e quero remover mesmo assim**, e o sistema ainda pede a sua senha. O backup continua valendo.
