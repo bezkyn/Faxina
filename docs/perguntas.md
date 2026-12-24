@@ -18,7 +18,7 @@ Ainda assim, é um projeto novo. Mantenha uma cópia do que é importante em out
 
 Não. Não há conta, estatística nem propaganda.
 
-Uma vez por dia, ao abrir, ele pergunta ao GitHub qual é a versão mais nova do Faxina. É como visitar a página do projeto: o GitHub vê o endereço da sua internet, e mais nada. Se preferir, desligue **Procurar sozinho** no fim da tela Atualizações e use o botão só quando quiser.
+Ao abrir, no máximo uma vez por hora, ele pergunta ao GitHub qual é a versão mais nova do Faxina. É como visitar a página do projeto: o GitHub vê o endereço da sua internet, e mais nada. Se preferir, desligue **Procurar sozinho** no fim da tela Atualizações e use o botão só quando quiser.
 
 ### Funciona no Fedora, no Arch ou no openSUSE?
 

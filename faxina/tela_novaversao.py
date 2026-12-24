@@ -29,7 +29,7 @@ class NovaVersao(Gtk.Box):
         self.botao.connect("clicked", lambda *_: self.agir())
         self.linha.add_suffix(self.botao)
         corpo.append(self.linha)
-        self.chave = Adw.SwitchRow(title="Procurar sozinho", subtitle="Uma vez por dia, quando você abre o Faxina. Ele só avisa, e quem decide instalar é você.",
+        self.chave = Adw.SwitchRow(title="Procurar sozinho", subtitle="Quando você abre o Faxina, no máximo uma vez por hora. Ele só avisa, e quem decide instalar é você.",
                                    active=novaversao.sozinho())
         self.chave.connect("notify::active", self.guardar)
         corpo.append(self.chave)
@@ -52,7 +52,7 @@ class NovaVersao(Gtk.Box):
             frase = f"Você usa o {VERSAO}. " + ("Este abre de uma pasta, então a troca é pela página do projeto." if pela_pasta else "Suas preferências e seus backups continuam.")
         else:
             titulo, botao = f"Faxina {VERSAO}", "Procurar versão nova"
-            frase = time.strftime("Você já tem a mais nova. Última busca em %d/%m às %H:%M.", time.localtime(self.quando)) if self.quando else "Veja se já saiu uma versão mais nova"
+            frase = time.strftime("Nenhuma versão nova até %d/%m às %H:%M", time.localtime(self.quando)) if self.quando else "Veja se já saiu uma versão mais nova"
         if self.lendo:
             frase, botao = "Procurando no GitHub…", "Procurando…"
         self.linha.set_title(esc(titulo))
