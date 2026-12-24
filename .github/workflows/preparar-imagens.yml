@@ -9,21 +9,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - name: Montar, abrir, fotografar e gravar
+      - name: Montar
         run: |
           mkdir -p saida; exec > >(tee saida/registro.txt) 2>&1; set -x
           sudo apt-get update -qq
           sudo apt-get install -y -qq python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common libgtk-4-common libglib2.0-dev-bin libgdk-pixbuf2.0-bin desktop-file-utils appstream xvfb dbus-x11 ffmpeg fonts-inter papirus-icon-theme hicolor-icon-theme zsync xterm >/dev/null
-          mkdir -p ~/.config/gtk-4.0; printf '[Settings]\ngtk-icon-theme-name=Papirus\ngtk-font-name=Inter 11\ngtk-enable-animations=true\n' > ~/.config/gtk-4.0/settings.ini
-          export FAXINA_FOTOS="$PWD/saida/fotos" GSK_RENDERER=cairo
-          timeout 500 xvfb-run -a -s "-screen 0 1400x1000x24" dbus-run-session -- /usr/bin/python3 -B -m faxina.fotos; echo "fotos: $?"
-          cat > filme.sh <<'X'
-          ffmpeg -loglevel error -y -f x11grab -framerate 30 -video_size 2160x1520 -i $DISPLAY -c:v libx264 -preset ultrafast -crf 12 saida/bruto.mp4 & P=$!
-          /usr/bin/python3 -B ferramentas/filmar.py; echo "filme: $?"
-          kill -INT $P; wait $P
-          X
-          GDK_SCALE=2 timeout 200 xvfb-run -a -s "-screen 0 2160x1520x24" dbus-run-session -- bash filme.sh
-          ffmpeg -loglevel error -y -i saida/bruto.mp4 -c:v libx264 -preset slow -crf 18 -pix_fmt yuv420p saida/filme.mp4; rm -f saida/bruto.mp4
           bash empacotar.sh --so-montar; mv dist/faxina_*_all.deb dist/faxina.deb
           bash ferramentas/montar-appimage.sh; ls -la dist
           appstreamcli validate --no-net dados/*.metainfo.xml
