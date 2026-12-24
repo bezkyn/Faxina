@@ -63,6 +63,8 @@ try:
                 "Name: faxina\nVersion: 99.0.0\nRelease: 1\nSummary: Faxina\nLicense: MIT\nBuildArch: noarch\n"
                 "Source0: %{name}-%{version}.tar.gz\n%description\nFaxina\n"
                 "%prep\n%setup -q -n faxina-%{version}\n%install\ncp -a usr %{buildroot}/\n"
+                "%postun\nif [ \"${1:-}\" = 0 ]; then\n  rm -rf /usr/share/faxina/__pycache__ /usr/share/faxina/faxina/__pycache__\n"
+                "  rmdir /usr/share/faxina/faxina /usr/share/faxina 2>/dev/null || true\nfi\n"
                 "%files\n/usr/bin/faxina\n/usr/share/faxina\n/usr/share/applications/local.faxina.Faxina.desktop\n"
                 "/usr/share/metainfo/local.faxina.Faxina.metainfo.xml\n/usr/share/icons/hicolor/*/apps/local.faxina.Faxina.*\n/usr/share/doc/faxina\n"
             )
