@@ -17,6 +17,10 @@ if [ "$1" = rpm ] || { [ "$1" = appimage ] && command -v dnf5 >/dev/null 2>&1; }
     dnf5 install -y -q glib2 harfbuzz fontconfig freetype expat libwayland-client libwayland-egl mesa-libGLES libX11 libX11-xcb ca-certificates >/dev/null
     chmod +x dist/Faxina.AppImage
     ABRIR=(dist/Faxina.AppImage --appimage-extract-and-run)
+    (cd /tmp && "$AQUI/dist/Faxina.AppImage" --appimage-extract >/dev/null)
+    FALTAM=$(find /tmp/squashfs-root/usr/lib -name '*.so*' -exec env LD_LIBRARY_PATH=/tmp/squashfs-root/usr/lib ldd {} \; 2>/dev/null | awk '/not found/{print $1}' | sort -u)
+    echo "Bibliotecas que faltam: ${FALTAM:-nenhuma}"
+    [ -z "$FALTAM" ]
   fi
   "${ABRIR[@]}" --versao
   "${ABRIR[@]}" --olhar ferramentas/exemplo.pdf | tee /dev/stderr | grep -q "Ana de Exemplo"

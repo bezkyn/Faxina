@@ -80,7 +80,7 @@ Release:        1%{?dist}
 Summary:        Limpeza do sistema e remoção de aplicativos
 License:        MIT
 BuildArch:      noarch
-Requires:       python3 >= 3.12, python3-gobject, gtk4 >= 4.14, libadwaita >= 1.5, glib2, polkit, qpdf, ca-certificates
+Requires:       python3 >= 3.12, python3-gobject, gtk4 >= 4.14, libadwaita >= 1.5, glib2, polkit, qpdf, ca-certificates, dnf5
 Source0:        %{name}-%{version}.tar.gz
 
 %description

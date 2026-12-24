@@ -58,7 +58,8 @@ jobs:
       - name: Testes da lógica e pacote .rpm
         run: |
           bash empacotar.sh --so-montar
-          mv dist/faxina-*.noarch.rpm dist/faxina.rpm
+          rpms=(dist/faxina-*.noarch.rpm)
+          [ "${#rpms[@]}" -eq 1 ] && mv -- "${rpms[0]}" dist/faxina.rpm
       - uses: actions/upload-artifact@v7
         with:
           name: pacote-rpm
