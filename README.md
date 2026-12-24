@@ -42,6 +42,10 @@ O Faxina junta essas tarefas em uma janela, em português, para quem nunca abriu
 
 **Apaga os rastros do navegador.** São dez navegadores, e você escolhe os sites em que quer continuar conectado. Senhas e favoritos nunca são tocados.
 
+**Mostra o que uma foto conta sobre você.** Lugar, aparelho, nome do autor: ele acha os dados escondidos em fotos e documentos e cria uma cópia limpa.
+
+**Diz quem está com a câmera e o microfone.** Agora, neste momento, junto com os programas conectados à internet.
+
 **Explica por que está lento.** Ele observa o computador por alguns segundos e aponta quem está pesando.
 
 **Tritura o que ninguém pode recuperar.** Com direito a maquininha:

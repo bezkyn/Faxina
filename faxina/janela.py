@@ -8,7 +8,7 @@ import traceback
 
 from gi.repository import Gio
 
-from . import VERSAO, config, fontes, historico, limpeza, repetidos, verificacao
+from . import VERSAO, config, demonstracao, fontes, historico, limpeza, repetidos, verificacao
 from .base import Adw, Gdk, GLib, Graphene, Gtk, css, esc, linhas, texto
 from .telas import Aplicativos, Inicializacao, Limpeza, Preferencias, aplicar_tema
 from .tela_historico import Historico
@@ -345,7 +345,16 @@ class Aplicativo(Adw.Application):
             janela.telas["espaco"].repetidos.mostrar(
                 [repetidos.Grupo(3 * 10**6, [repetidos.Copia("/exemplo/a.jpg", 0), repetidos.Copia("/exemplo/b.jpg", 0)])], None)
             return GLib.SOURCE_CONTINUE
-        if proximo is None and self.atual != "repetidos":
+        if proximo is None and self.atual == "repetidos":
+            self.atual = "dados"
+            janela.abrir("privacidade")
+            demonstracao.dados_escondidos(janela.telas["privacidade"])
+            return GLib.SOURCE_CONTINUE
+        if proximo is None and self.atual == "dados":
+            self.atual = "uso"
+            janela.telas["privacidade"].abrir_aba("uso")
+            return GLib.SOURCE_CONTINUE
+        if proximo is None and self.atual != "uso":
             # Abre a revisão da limpeza só para conferir a aparência; não apaga nada.
             janela.abrir("limpeza")
             self.atual = "revisao"
