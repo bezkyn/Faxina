@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Guarda uma cópia do aplicativo antes de remover e restaura depois. Não depende do GTK."""
 
+import glob
 import hashlib
 import json
 import os
@@ -12,7 +13,7 @@ from dataclasses import dataclass
 from urllib.parse import quote
 
 from . import fontes
-from .fontes import APPIMAGE, DEB, FLATPAK, LOCAL, SNAP, App, Cancelado, Falha, resumo_erro, rodar
+from .fontes import APPIMAGE, DEB, FLATPAK, LOCAL, RPM, SNAP, App, Cancelado, Falha, resumo_erro, rodar
 from .sobras import CACHE, SERVICO
 
 MANIFESTO = "manifesto.json"
@@ -25,6 +26,10 @@ trap '' PIPE; export DEBIAN_FRONTEND=noninteractive
 autos=$1; shift
 /usr/bin/apt-get -o DPkg::Lock::Timeout=30 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y --allow-downgrades --no-remove -- "$@"
 [ -z "$autos" ] || /usr/bin/apt-mark auto $autos
+"""
+INSTALAR_RPM = """set -e
+trap '' PIPE
+exec /usr/bin/dnf5 install -y -- "$@"
 """
 
 
@@ -106,6 +111,30 @@ def criar_deb(app, outros, pasta, cache="/var/cache/apt/archives"):
     return {"versao": principal, "automaticos": [x for x in r.stdout.split() if PACOTE.fullmatch(x)]}
 
 
+def criar_rpm(app, outros, pasta, cache="/var/cache/libdnf5"):
+    r = rodar(["rpm", "-q", "--qf", "%{NAME}\t%{VERSION}\t%{RELEASE}\t%{ARCH}\n", app.id, *outros])
+    if r.returncode != 0:
+        raise Falha(resumo_erro(r))
+    pacotes = [linha.split("\t") for linha in r.stdout.splitlines() if linha.count("\t") >= 3]
+    faltam, principal = [], ""
+    for nome, versao, release, arq in pacotes:
+        if nome == app.id:
+            principal = f"{versao}-{release}"
+        arquivo = f"{nome}-{versao}-{release}.{arq}.rpm"
+        achados = glob.glob(f"{cache}/*/packages/{arquivo}")
+        if achados and os.path.isfile(achados[0]):
+            shutil.copy2(achados[0], pasta)
+            continue
+        antes = set(os.listdir(pasta))
+        rodar(["dnf5", "download", f"--destdir={pasta}", f"{nome}-{versao}-{release}.{arq}"], tempo=900)
+        if set(os.listdir(pasta)) == antes:
+            faltam.append(nome)
+    if faltam:
+        raise Falha("Não consegui baixar uma cópia de: " + ", ".join(faltam[:5])
+                    + ". No Fedora, versões antigas costumam sair dos repositórios após atualizações.")
+    return {"versao": principal}
+
+
 def escopo_flatpak(escopo):
     return f"--{escopo}" if escopo in ("user", "system") else f"--installation={escopo}"
 
@@ -170,6 +199,9 @@ def criar(app, outros=(), apagar_dados=False, sobras=()):
         if app.tipo == DEB:
             conferir_espaco(parcial, app.tamanho)
             dados = criar_deb(app, list(outros), parcial)
+        elif app.tipo == RPM:
+            conferir_espaco(parcial, app.tamanho)
+            dados = criar_rpm(app, list(outros), parcial)
         elif app.tipo == FLATPAK:
             dados = criar_flatpak(app, parcial, apagar_dados)
         elif app.tipo == SNAP:
@@ -273,6 +305,9 @@ def reinstalar(backup, elevar):
         debs = [os.path.join(backup.pasta, n) for n in dados["somas"] if n.endswith(".deb")]
         autos = " ".join(x for x in dados["automaticos"] if PACOTE.fullmatch(x))
         executar([*elevar, "/bin/sh", "-c", INSTALAR_DEB, "faxina", autos, *debs], True)
+    elif app.tipo == RPM:
+        rpms = [os.path.join(backup.pasta, n) for n in dados["somas"] if n.endswith(".rpm")]
+        executar([*elevar, "/bin/sh", "-c", INSTALAR_RPM, "faxina", *rpms], True)
     elif app.tipo == FLATPAK:
         executar(["flatpak", "install", "-y", "--noninteractive", escopo_flatpak(app.escopo), dados["origem"], dados["ref"]], False)
     elif app.tipo == SNAP:

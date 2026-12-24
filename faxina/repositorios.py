@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Lê os repositórios do apt e liga ou desliga os de terceiros. Não depende do GTK."""
+"""Lê os repositórios do apt e do dnf5 (.repo) e liga ou desliga os de terceiros. Não depende do GTK."""
 
 import glob
 import hashlib
@@ -9,13 +9,17 @@ import subprocess
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from . import fontes
 from .fontes import Cancelado, Falha, resumo_erro
 
-OFICIAIS = ("ubuntu.com", "zorinos.com", "zorin.com", "debian.org", "linuxmint.com", "pop-os.org", "system76.com", "elementary.io", "neon.kde.org")
+OFICIAIS = ("ubuntu.com", "zorinos.com", "zorin.com", "debian.org", "linuxmint.com", "pop-os.org", "system76.com", "elementary.io", "neon.kde.org", "fedoraproject.org")
 # Só as distribuições dividem os pacotes assim: reconhece também os espelhos, como o de uma universidade.
 PARTES_DO_SISTEMA = {"universe", "multiverse", "restricted", "non-free-firmware"}
 PASTA = "/etc/apt"
+PASTA_FEDORA = "/etc/yum.repos.d"
+OFICIAIS_FEDORA = {"fedora", "updates", "updates-testing", "fedora-cisco-openh264", "fedora-modular", "updates-modular"}
 LINHA = re.compile(r"^(?P<fora>\s*#\s*)?deb\s+(?:\[[^\]]*\]\s+)?(?P<uri>cdrom:\[[^\]]*\]\S*|[a-z+]+:\S+)\s+(?P<resto>.*)$")
+SECAO = re.compile(r"^\s*\[([^\]]+)\]\s*$")
 
 # Texto fixo. Confere se o arquivo não mudou, guarda uma cópia .save e troca de uma vez só.
 TROCAR = """set -e
@@ -108,10 +112,55 @@ def interpretar_sources(texto, arquivo):
     return achados
 
 
-def listar(pasta=PASTA):
+def secoes_repo(texto):
+    """Intervalos (id, início, fim) de cada seção [repo] em um arquivo .repo."""
+    linhas, atual, inicio, achados = texto.splitlines(), None, 0, []
+    for i, linha in enumerate(linhas):
+        if m := SECAO.match(linha):
+            if atual is not None:
+                achados.append((atual, inicio, i))
+            atual, inicio = m[1].strip(), i
+    if atual is not None:
+        achados.append((atual, inicio, len(linhas)))
+    return achados
+
+
+def interpretar_repo(texto, arquivo):
+    """Lê arquivos INI .repo do Fedora/DNF5."""
+    linhas, achados = texto.splitlines(), []
+    for n, (ident, a, b) in enumerate(secoes_repo(texto)):
+        campos = {}
+        for linha in linhas[a + 1:b]:
+            if linha.lstrip().startswith(("#", ";")) or "=" not in linha:
+                continue
+            chave, valor = linha.split("=", 1)
+            campos[chave.strip().lower()] = valor.strip()
+        uri = campos.get("metalink") or campos.get("baseurl") or campos.get("mirrorlist") or ""
+        try:
+            maquina = urlsplit(uri).hostname or ""
+        except ValueError:
+            maquina = ""
+        oficial = ident in OFICIAIS_FEDORA or any(maquina == o or maquina.endswith("." + o) for o in ("fedoraproject.org",))
+        if maquina.startswith("download.copr.fedorainfracloud.org") or "copr" in ident:
+            oficial = False
+        nome = campos.get("name") or re.sub(r"[-_.:]+", " ", ident).strip().capitalize()
+        ativo = campos.get("enabled", "1").lower() not in ("0", "false", "no", "off")
+        achados.append(Repositorio(arquivo, n, nome, maquina or ident, ident, ativo, oficial, texto))
+    return achados
+
+
+def pasta_padrao():
+    return PASTA_FEDORA if fontes.base_fedora() else PASTA
+
+
+def listar(pasta=None):
+    pasta = pasta_padrao() if pasta is None else pasta
     achados = []
-    for caminho in [f"{pasta}/sources.list", *sorted(glob.glob(f"{pasta}/sources.list.d/*"))]:
-        funcao = interpretar_list if caminho.endswith(".list") else interpretar_sources if caminho.endswith(".sources") else None
+    caminhos = [f"{pasta}/sources.list", *sorted(glob.glob(f"{pasta}/sources.list.d/*")), *sorted(glob.glob(f"{pasta}/*.repo"))]
+    for caminho in caminhos:
+        funcao = (interpretar_list if caminho.endswith(".list")
+                  else interpretar_sources if caminho.endswith(".sources")
+                  else interpretar_repo if caminho.endswith(".repo") else None)
         if funcao and os.path.isfile(caminho):
             try:
                 with open(caminho, encoding="utf-8", newline="") as arq:
@@ -125,6 +174,8 @@ def familia(repo):
     if repo.endereco == "cdrom":
         return "Disco de instalação"
     onde = f"{repo.nome} {repo.endereco}".casefold()
+    if "fedora" in onde:
+        return "Fedora"
     return "Zorin OS" if "zorin" in onde else "Linux Mint" if "mint" in onde else "Debian" if "debian" in onde else "Ubuntu"
 
 
@@ -132,7 +183,7 @@ def sem_repetir(textos):
     return ", ".join(dict.fromkeys(t for t in textos if t))
 
 
-def listar_agrupado(pasta=PASTA):
+def listar_agrupado(pasta=None):
     """Os de terceiros, um a um, e os do sistema juntos por origem."""
     todos = listar(pasta)
     grupos = {}
@@ -156,6 +207,15 @@ def novo_texto(repo, ligar):
     if repo.arquivo.endswith(".list"):
         linha = linhas[repo.posicao]
         linhas[repo.posicao] = re.sub(r"^\s*#\s*", "", linha) if ligar else "# " + linha
+        return "".join(linhas)
+    if repo.arquivo.endswith(".repo"):
+        _, a, b = secoes_repo(repo.original)[repo.posicao]
+        valor = f"enabled={'1' if ligar else '0'}\n"
+        for i in range(a + 1, b):
+            if re.match(r"\s*enabled\s*=", linhas[i], re.I):
+                linhas[i] = valor
+                return "".join(linhas)
+        linhas.insert(a + 1, valor)
         return "".join(linhas)
     a, b = blocos(repo.original)[repo.posicao]
     valor = f"Enabled: {'yes' if ligar else 'no'}\n"

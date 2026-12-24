@@ -808,6 +808,24 @@ class Backups(unittest.TestCase):
         gravar(b.pasta + "/0-a.AppImage", "outro")
         self.assertRaisesRegex(f.Falha, "alterado", backups.restaurar, b)
 
+    def test_rpm_cache_e_reinstalacao(self):
+        cache = self.t + "/cache/updates/packages"
+        out = self.t + "/out"
+        os.makedirs(out, exist_ok=True)
+        gravar(cache + "/vlc-3.0.21-1.fc45.x86_64.rpm", "rpm")
+        app = f.App(f.RPM, "vlc", "VLC")
+        with mock.patch.object(backups, "rodar", return_value=resposta(saida="vlc\t3.0.21\t1.fc45\tx86_64\n")):
+            dados = backups.criar_rpm(app, [], out, cache=self.t + "/cache")
+        self.assertEqual(dados, {"versao": "3.0.21-1.fc45"})
+        self.assertTrue(os.path.isfile(out + "/vlc-3.0.21-1.fc45.x86_64.rpm"))
+        with mock.patch.object(backups, "rodar", side_effect=[resposta(saida="avulso\t1.0\t1.fc45\tnoarch\n"), resposta(1)]):
+            self.assertRaisesRegex(f.Falha, "avulso", backups.criar_rpm, f.App(f.RPM, "avulso", "Avulso"), [], self.t, self.t + "/nada")
+        b = backups.Backup(self.t, app, 0, "3.0.21-1.fc45", 3, {"versao": "3.0.21-1.fc45", "somas": {"vlc-3.0.21-1.fc45.x86_64.rpm": ""}})
+        with mock.patch.object(backups, "rodar", return_value=resposta()) as rodar, \
+                mock.patch.object(f, "ainda_instalado", return_value=True):
+            backups.reinstalar(b, ("pkexec",))
+        self.assertIn("dnf5 install -y", rodar.call_args[0][0][3])
+
 
 class Sobras(unittest.TestCase):
     def setUp(self):
@@ -1200,6 +1218,16 @@ class Repositorios(unittest.TestCase):
                 self.assertEqual(arq.read(), self.LIST)
             self.assertRaises(f.Falha, repositorios.alternar, r, True, ())  # r é da leitura antiga
             self.assertEqual(sorted(os.listdir(t + "/sources.list.d")), ["meu app.list", "meu app.list.save"])
+
+    def test_repo_fedora(self):
+        texto = ("[fedora]\nname=Fedora 45 - x86_64\nmetalink=https://mirrors.fedoraproject.org/metalink?repo=f45\nenabled=1\n"
+                 "\n# terceiro\n[copr:exemplo]\nname=Copr exemplo\nbaseurl=https://download.copr.fedorainfracloud.org/results/a/b\nenabled=1\n")
+        fedora, copr = repositorios.interpretar_repo(texto, "/etc/yum.repos.d/teste.repo")
+        self.assertEqual((fedora.oficial, fedora.ativo, copr.oficial, copr.ativo), (True, True, False, True))
+        desligado = repositorios.novo_texto(copr, False)
+        self.assertIn("# terceiro", desligado)
+        f2, c2 = repositorios.interpretar_repo(desligado, "/etc/yum.repos.d/teste.repo")
+        self.assertEqual((f2.ativo, c2.ativo), (True, False))
 
 
 class ComPastaPropria(unittest.TestCase):
