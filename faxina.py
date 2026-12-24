@@ -9,6 +9,14 @@ if "--versao" in sys.argv:
     from faxina import VERSAO
     print("Faxina", VERSAO)
     sys.exit(0)
+if "--nova-versao" in sys.argv:
+    from faxina import VERSAO, novaversao
+    try:
+        ultima = novaversao.procurar().versao
+    except novaversao.Falha as e:
+        sys.exit(str(e))
+    print(f"Saiu o Faxina {ultima}. Você usa o {VERSAO}." if novaversao.mais_nova(ultima) else f"O Faxina {VERSAO} é o mais novo.")
+    sys.exit(0)
 if "--olhar" in sys.argv:
     # Para o terminal: faxina --olhar foto.jpg
     from faxina.metadados import olhar

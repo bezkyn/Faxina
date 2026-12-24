@@ -30,4 +30,9 @@ fi
 "${ABRIR[@]}" --olhar ferramentas/exemplo.pdf | tee /dev/stderr | grep -q "Ana de Exemplo"
 timeout 300 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- "${ABRIR[@]}" --autoteste
 ls "$FAXINA_TELAS" | wc -l
+# O GitHub pode recusar a busca quando muita gente usa a mesma máquina de testes, e isso não é defeito daqui. Falha de certificado seria.
+"${ABRIR[@]}" --nova-versao 2>&1 | tee /tmp/nova.txt || true
+grep -qE "Saiu o Faxina|é o mais novo|esperar um pouco|código" /tmp/nova.txt
+if [ "$1" = appimage ]; then apt-get install -y -qq python3 >/dev/null; fi
+/usr/bin/python3 ferramentas/testar-atualizacao.py "$1"
 if [ "$1" = deb ]; then apt-get remove -y faxina | tail -1; test ! -e /usr/share/faxina; echo "Saiu sem deixar nada"; fi

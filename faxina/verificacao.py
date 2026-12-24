@@ -100,6 +100,10 @@ def de_atualizacoes(busca):
     return Resultado("atualizacoes", ATENCAO, titulo, detalhe, "Ver atualizações", "atualizacoes")
 
 
+def de_versao(versao):
+    return Resultado("versao", INFO, f"Saiu o Faxina {versao}", "Uma versão nova deste programa", "Ver", "atualizacoes")
+
+
 def de_limpeza(soma):
     if soma < 200 * 10**6:
         return None
