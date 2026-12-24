@@ -20,7 +20,7 @@ PASTA_FEDORA = "/etc/yum.repos.d"
 PASTA_DNF5 = "/usr/share/dnf5/repos.d"
 OFICIAIS_FEDORA = {"fedora", "updates", "updates-testing", "fedora-cisco-openh264", "fedora-modular", "updates-modular"}
 LINHA = re.compile(r"^(?P<fora>\s*#\s*)?deb\s+(?:\[[^\]]*\]\s+)?(?P<uri>cdrom:\[[^\]]*\]\S*|[a-z+]+:\S+)\s+(?P<resto>.*)$")
-SECAO = re.compile(r"^\s*\[([^\]]+)\]\s*$")
+SECAO = re.compile(r"^\ufeff?\s*\[([^\]]+)\]\s*(?:[#;].*)?$")
 
 # Texto fixo. Confere se o arquivo não mudou, guarda uma cópia .save e troca de uma vez só.
 TROCAR = """set -e
@@ -141,16 +141,21 @@ def interpretar_repo(texto, arquivo):
             maquina = urlsplit(uri).hostname or ""
         except ValueError:
             maquina = ""
-        oficial = ident in OFICIAIS_FEDORA or any(maquina == o or maquina.endswith("." + o) for o in ("fedoraproject.org",))
-        if maquina.startswith("download.copr.fedorainfracloud.org") or "copr" in ident:
+        ident_l, host_l = ident.casefold(), maquina.casefold()
+        eh_fedora = any(host_l == o or host_l.endswith("." + o) for o in ("fedoraproject.org",))
+        oficial = (ident_l in OFICIAIS_FEDORA and (not host_l or eh_fedora)) or eh_fedora
+        if "copr" in ident_l or "copr" in host_l:
             oficial = False
         nome = campos.get("name") or re.sub(r"[-_.:]+", " ", ident).strip().capitalize()
-        ativo = campos.get("enabled", "1").lower() not in ("0", "false", "no", "off")
+        enabled_raw = re.split(r"\s*[#;]", campos.get("enabled", "1"), maxsplit=1)[0].strip().lower()
+        ativo = enabled_raw not in ("0", "false", "no", "off")
         achados.append(Repositorio(arquivo, n, nome, maquina or ident, ident, ativo, oficial, texto))
     return achados
 
 
 def pasta_padrao():
+    if fontes.base_debian():
+        return PASTA
     return PASTA_FEDORA if fontes.base_fedora() else PASTA
 
 
@@ -158,10 +163,11 @@ def listar(pasta=None):
     padrao = pasta is None
     pasta = pasta_padrao() if padrao else pasta
     achados = []
-    caminhos = [f"{pasta}/sources.list", *sorted(glob.glob(f"{pasta}/sources.list.d/*")), *sorted(glob.glob(f"{pasta}/*.repo"))]
-    if padrao and fontes.base_fedora() and os.path.isdir(PASTA_DNF5):
-        no_etc = {os.path.basename(c) for c in glob.glob(f"{pasta}/*.repo")}
-        caminhos += [c for c in sorted(glob.glob(f"{PASTA_DNF5}/*.repo")) if os.path.basename(c) not in no_etc]
+    esc = glob.escape(pasta)
+    caminhos = [f"{pasta}/sources.list", *sorted(glob.glob(f"{esc}/sources.list.d/*")), *sorted(glob.glob(f"{esc}/*.repo"))]
+    if padrao and fontes.base_fedora():
+        if pasta != PASTA_FEDORA and os.path.isdir(PASTA_FEDORA):
+            caminhos += sorted(glob.glob(f"{glob.escape(PASTA_FEDORA)}/*.repo"))
     for caminho in caminhos:
         funcao = (interpretar_list if caminho.endswith(".list")
                   else interpretar_sources if caminho.endswith(".sources")
@@ -169,13 +175,22 @@ def listar(pasta=None):
         if funcao and os.path.isfile(caminho):
             try:
                 with open(caminho, encoding="utf-8", newline="") as arq:
-                    itens = funcao(arq.read(), caminho)
-                if caminho.startswith(PASTA_DNF5 + os.sep):
-                    for r in itens:
-                        r.oficial = True
-                achados += itens
+                    achados += funcao(arq.read(), caminho)
             except (OSError, UnicodeError):
                 continue  # arquivo restrito ao administrador
+    if padrao and fontes.base_fedora() and os.path.isdir(PASTA_DNF5):
+        ids_etc = {r.detalhe for r in achados if r.arquivo.endswith(".repo")}
+        for caminho in sorted(glob.glob(f"{glob.escape(PASTA_DNF5)}/*.repo")):
+            if os.path.isfile(caminho):
+                try:
+                    with open(caminho, encoding="utf-8", newline="") as arq:
+                        itens = interpretar_repo(arq.read(), caminho)
+                    for r in itens:
+                        if r.detalhe not in ids_etc:
+                            r.oficial = True
+                            achados.append(r)
+                except (OSError, UnicodeError):
+                    continue
     return sorted(achados, key=lambda r: (r.oficial, r.nome.casefold(), r.detalhe))
 
 
@@ -183,14 +198,14 @@ def familia(repo):
     if repo.endereco == "cdrom":
         return "Disco de instalação"
     onde = f"{repo.nome} {repo.endereco}".casefold()
-    if "fedora" in onde:
-        return "Fedora"
     if "rpm fusion" in onde or "rpmfusion" in onde:
         return "RPM Fusion"
     if "google chrome" in onde or "google.com" in onde:
         return "Google Chrome"
     if "terra" in onde:
         return "Terra"
+    if "fedora" in onde:
+        return "Fedora"
     if "zorin" in onde:
         return "Zorin OS"
     if "mint" in onde:
@@ -231,11 +246,16 @@ def novo_texto(repo, ligar):
         return "".join(linhas)
     if repo.arquivo.endswith(".repo"):
         _, a, b = secoes_repo(repo.original)[repo.posicao]
-        valor = f"enabled={'1' if ligar else '0'}\n"
-        for i in range(a + 1, b):
-            if re.match(r"\s*enabled\s*=", linhas[i], re.I):
-                linhas[i] = valor
-                return "".join(linhas)
+        eol = "\r\n" if "\r\n" in repo.original else "\n"
+        valor = f"enabled={'1' if ligar else '0'}{eol}"
+        encontrados = [i for i in range(a + 1, b) if re.match(r"\s*enabled\s*=", linhas[i], re.I)]
+        if encontrados:
+            linhas[encontrados[-1]] = valor
+            for i in reversed(encontrados[:-1]):
+                del linhas[i]
+            return "".join(linhas)
+        if not linhas[a].endswith(("\n", "\r")):
+            linhas[a] += eol
         linhas.insert(a + 1, valor)
         return "".join(linhas)
     a, b = blocos(repo.original)[repo.posicao]
