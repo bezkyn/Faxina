@@ -310,6 +310,19 @@ class Limpeza(unittest.TestCase):
             self.assertRaisesRegex(f.Falha, "mudou", limpeza.limpar, {"sobras": [limpeza.Item("a", "", 1)]})
             rodar.assert_not_called()
 
+    def test_limpeza_fedora(self):
+        with mock.patch.object(f, "base_fedora", return_value=True):
+            c = limpeza.comando_raiz({"pacotes", "sobras", "falhas"})
+            self.assertIn("dnf5 clean packages", c[3])
+            self.assertIn("dnf5 autoremove -y", c[3])
+            self.assertIn("/var/lib/systemd/coredump", c[3])
+            self.assertNotIn("DEBIAN_FRONTEND", c[3])
+            self.assertEqual(subprocess.run(["sh", "-n", "-c", c[3]]).returncode, 0)
+        sim = "Removing:\n sobra  x86_64  0:1.0-1.fc45  fedora  1.0 MiB\nOperation aborted by the user.\n"
+        with mock.patch.object(limpeza.shutil, "which", return_value="/usr/bin/dnf5"), \
+                mock.patch.object(limpeza, "rodar", side_effect=[resposta(1, sim), resposta(0, "sobra\t1.0-1.fc45\t2048\n")]):
+            self.assertEqual(limpeza.sobras_dnf(), {"sobra": ("1.0-1.fc45", 2048)})
+
 
 class Inicio(unittest.TestCase):
     def test_desliga_copia_do_sistema_sem_mexer_no_original(self):
@@ -892,10 +905,14 @@ class Atualizacoes(unittest.TestCase):
         self.assertEqual(atualizacoes.interpretar_snap("All snaps up to date.\n"), [])
         s, = atualizacoes.interpretar_snap("Name Version Rev Size Publisher Notes\nblender 4.3 9 350MB x classic\n")
         self.assertEqual((s.nome, s.para, s.tamanho), ("blender", "4.3", 350_000_000))
+        dnf = "Repositories loaded.\nUpgrades\nfirefox.x86_64  162.0.2-1.fc45  updates\nObsoleting packages\nfoo.x86_64 1 fedora\n"
+        d, = atualizacoes.interpretar_dnf(dnf)
+        self.assertEqual((d.tipo, d.nome, d.para), (f.RPM, "firefox", "162.0.2-1.fc45"))
 
     def test_comando_fixo_e_cancelamento(self):
         c = atualizacoes.comando({f.DEB, f.SNAP})
         self.assertEqual(subprocess.run(["sh", "-n", "-c", c[3]]).returncode, 0)
+        self.assertIn("dnf5 upgrade -y", atualizacoes.comando({f.RPM})[3])
         self.assertEqual(atualizacoes.comando({f.FLATPAK}), [])
         novo = atualizacoes.Atualizacao
         itens = [novo(f.DEB, "vlc", "VLC", "1", "2"), novo(f.FLATPAK, "org.x.Y", "Ypsilon", "1", "2")]
@@ -923,6 +940,11 @@ class Atualizacoes(unittest.TestCase):
         self.assertGreater(a.fracao, antes)
         self.assertLess(a.fracao, 1)
         self.assertFalse(a.ler("qualquer outra coisa"))
+        ad = atualizacoes.Andamento([novo(f.RPM, "firefox", "Firefox", "", "162.0")])
+        self.assertTrue(ad.ler("[1/2] Downloading firefox-162.0-1.fc45.x86_64"))
+        self.assertEqual(ad.frase, "Baixando 1 de 2")
+        self.assertTrue(ad.ler("[2/2] Upgrading firefox-162.0-1.fc45.x86_64"))
+        self.assertIn("Instalando", ad.frase)
 
     def test_rodar_vivo(self):
         linhas = []
@@ -939,6 +961,12 @@ class Verificacao(unittest.TestCase):
         self.assertEqual(v.espaco(4 * 10**9, 223 * 10**9).titulo, "O disco está quase cheio")
         self.assertEqual(v.memoria(95, 100).estado, v.ATENCAO)
         self.assertIsNone(v.reinicio("/nao/existe"))
+        with mock.patch.object(f, "base_fedora", return_value=True), \
+                mock.patch.object(v, "rodar", return_value=resposta(1, "Reboot is required to fully utilize these updates.")):
+            self.assertEqual(v.reinicio().estado, v.ATENCAO)
+        with mock.patch.object(f, "base_fedora", return_value=True), \
+                mock.patch.object(v, "rodar", return_value=resposta(1, "Download failed")):
+            self.assertIsNone(v.reinicio())
         vazia = atualizacoes.Busca()
         self.assertEqual(v.de_atualizacoes(vazia).estado, v.BOM)
         self.assertEqual(v.de_atualizacoes(atualizacoes.Busca(erros=["x"])).estado, v.INFO)
