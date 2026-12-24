@@ -3,17 +3,21 @@
 
 import json
 import os
+import random
 import shutil
 import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+import zipfile
+import zlib
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-from faxina import atualizacoes, backups, config, espaco, fontes as f, historico, inicio, lembrete, lentidao, limpeza, maquina, navegadores, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao  # noqa: E402
+from faxina import atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, lembrete, lentidao, limpeza, maquina, metadados, navegadores, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao  # noqa: E402
 
 
 def resposta(codigo=0, saida="", erro=""):
@@ -490,6 +494,183 @@ class AppImage(unittest.TestCase):
             os.environ.pop("FAXINA_APPIMAGE", None)
             appimage.antes()
             self.assertEqual((os.environ["LD_LIBRARY_PATH"], appimage.caminho()), ("/opt/x", ""))
+
+
+def foto_com_gps(miolo=b"", orientacao=6):
+    """Um JPEG de mentira, com a estrutura certa e um Exif de celular."""
+    def pasta(itens, onde, proxima=0):
+        corpo, extra, fim = b"", b"", onde + 2 + 12 * len(itens) + 4
+        for marca, tipo, n, valor in itens:
+            if len(valor) > 4:
+                corpo += struct.pack("<HHII", marca, tipo, n, fim + len(extra))
+                extra += valor + b"\0" * (len(valor) % 2)
+            else:
+                corpo += struct.pack("<HHI", marca, tipo, n) + valor.ljust(4, b"\0")
+        return struct.pack("<H", len(itens)) + corpo + struct.pack("<I", proxima) + extra
+    graus = lambda a, b, c: struct.pack("<6I", a, 1, b, 1, c, 1)  # noqa: E731
+    gps = [(1, 2, 2, b"S\0"), (2, 5, 3, graus(23, 33, 0)), (3, 2, 2, b"W\0"), (4, 5, 3, graus(46, 38, 0))]
+    base = [(0x110, 2, 7, b"edge50\0"), (0x112, 3, 1, struct.pack("<H", orientacao)), (0x13B, 2, 10, b"Ana Souza\0"), (0x8825, 4, 1, b"")]
+    onde = 8 + len(pasta(base, 8))
+    base[3] = (0x8825, 4, 1, struct.pack("<I", onde))
+    exif = b"Exif\0\0II*\0\x08\0\0\0" + pasta(base, 8) + pasta(gps, onde)
+    bloco = lambda m, c: b"\xff" + bytes([m]) + struct.pack(">H", len(c) + 2) + c  # noqa: E731
+    return (b"\xff\xd8" + bloco(0xE0, b"JFIF\0\1\1\0\0\1\0\1\0\0") + bloco(0xE1, exif) + bloco(0xE2, b"ICC_PROFILE\0cor") + bloco(0xFE, b"feito por Ana")
+            + bloco(0xDB, b"\0" * 65) + bloco(0xDA, b"\1\1\0\0\x3f\0") + b"\x12\xff\x00\x34\xff\xd0\x56" + miolo + b"\xff\xd9")
+
+
+class DadosEscondidos(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.t = os.path.realpath(t.name)
+
+    def por(self, nome, dados):
+        with open(f"{self.t}/{nome}", "wb") as arq:
+            arq.write(dados)
+        return f"{self.t}/{nome}"
+
+    def lido(self, caminho):
+        with open(caminho, "rb") as arq:
+            return arq.read()
+
+    def test_foto_perde_o_lugar_e_mantem_a_imagem(self):
+        original = foto_com_gps() + b"video escondido" * 10
+        c = self.por("praia.jpg", original)
+        o = metadados.olhar(c)
+        self.assertEqual(o.achados[0], (metadados.LUGAR, "Lugar da foto", "-23.55000, -46.63333"))
+        self.assertIn((metadados.PESSOA, "Autor", "Ana Souza"), o.achados)
+        self.assertIn("Conteúdo depois da foto", [a[1] for a in o.achados])
+        copia = metadados.limpar(c)
+        limpo = self.lido(copia)
+        self.assertEqual((os.path.basename(copia), self.lido(c)), ("praia (sem dados).jpg", original))
+        for resto in (b"Ana", b"edge50", b"video", b"feito"):
+            self.assertNotIn(resto, limpo)
+        self.assertIn(b"ICC_PROFILE\0cor", limpo)
+        self.assertTrue(limpo.endswith(b"\x12\xff\x00\x34\xff\xd0\x56\xff\xd9"))
+        self.assertEqual(metadados.Exif(limpo[limpo.index(b"II*"):]).orientacao, 6)  # a foto continua em pé
+        self.assertEqual(metadados.olhar(copia).achados, [])
+
+    def test_nao_escreve_por_cima_de_nada(self):
+        c = self.por("a.jpg", foto_com_gps())
+        self.por("a (sem dados).jpg", b"outro")
+        self.assertEqual(os.path.basename(metadados.limpar(c)), "a (sem dados 2).jpg")
+        self.assertEqual(self.lido(self.t + "/a (sem dados).jpg"), b"outro")
+        self.assertFalse([n for n in os.listdir(self.t) if n.startswith(".faxina")])
+
+    def test_arquivo_estragado_nao_vira_copia(self):
+        for nome, dados in (("a.jpg", foto_com_gps()[:-9]), ("b.jpg", b"oi"), ("c.png", b"\x89PNG\r\n\x1a\n123"), ("d.webp", b"RIFF"), ("e.docx", b"PK"), ("f.txt", b"x")):
+            c = self.por(nome, dados)
+            self.assertTrue(metadados.olhar(c).erro, nome)
+            self.assertRaises(Exception, metadados.limpar, c)
+        self.assertEqual(len(os.listdir(self.t)), 6)
+
+    def test_bytes_trocados_nunca_derrubam(self):
+        sorte, base = random.Random(7), foto_com_gps()
+        for _ in range(400):
+            d = bytearray(base)
+            for _ in range(4):
+                d[sorte.randrange(len(d))] = sorte.randrange(256)
+            metadados.olhar(self.por("x.jpg", bytes(d)))
+
+    def test_png(self):
+        def bloco(n, c):
+            return struct.pack(">I", len(c)) + n + c + struct.pack(">I", zlib.crc32(n + c))
+        dados = b"\x89PNG\r\n\x1a\n" + bloco(b"IHDR", b"0" * 13) + bloco(b"tEXt", b"Author\0Ana") + bloco(b"caBX", b"selo") + bloco(b"IDAT", b"pontos") + bloco(b"IEND", b"")
+        c = self.por("a.png", dados)
+        self.assertEqual([a[1] for a in metadados.olhar(c).achados], ["Autor", "Selo de origem"])
+        limpo = self.lido(metadados.limpar(c))
+        self.assertEqual(limpo, b"\x89PNG\r\n\x1a\n" + bloco(b"IHDR", b"0" * 13) + bloco(b"IDAT", b"pontos") + bloco(b"IEND", b""))
+
+    def zip(self, nome, partes):
+        with zipfile.ZipFile(f"{self.t}/{nome}", "w") as z:
+            for n, c in partes.items():
+                z.writestr(n, c)
+        return f"{self.t}/{nome}"
+
+    def test_word(self):
+        ficha = '<cp:coreProperties xmlns:cp="c" xmlns:dc="d"><dc:creator>Ana Souza</dc:creator><cp:lastModifiedBy>Beto</cp:lastModifiedBy></cp:coreProperties>'
+        c = self.zip("a.docx", {"[Content_Types].xml": "<x/>", "docProps/core.xml": ficha, "word/document.xml": '<w:p>texto<w:ins w:author="Caio">novo</w:ins></w:p>',
+                                "word/media/foto.jpg": foto_com_gps()})
+        o = metadados.olhar(c)
+        self.assertEqual([a[2] for a in o.achados if a[0] == metadados.PESSOA], ["Ana Souza", "Beto", "Ana Souza"])
+        self.assertIn("(em uma imagem do documento)", o.achados[0][1])
+        self.assertIn("alterações marcadas", o.avisos[0])
+        with zipfile.ZipFile(metadados.limpar(c)) as z:
+            self.assertNotIn(b"Ana", b"".join(z.read(n) for n in z.namelist()))
+            self.assertIn(b"texto", z.read("word/document.xml"))
+
+    def test_libreoffice(self):
+        c = self.zip("a.odt", {"mimetype": "application/vnd.oasis.opendocument.text", "META-INF/manifest.xml": "<m/>", "content.xml": "<c/>",
+                               "meta.xml": '<m xmlns:meta="m"><meta:initial-creator>Ana</meta:initial-creator></m>',
+                               "settings.xml": '<s><config:config-item config:name="PrinterName" config:type="string">HP da Ana</config:config-item></s>'})
+        self.assertEqual([a[2] for a in metadados.olhar(c).achados], ["Ana", "HP da Ana"])
+        with zipfile.ZipFile(metadados.limpar(c)) as z:
+            self.assertEqual((z.namelist()[0], z.infolist()[0].compress_type), ("mimetype", zipfile.ZIP_STORED))
+        for parte, trecho in (({"META-INF/manifest.xml": "<manifest:encryption-data/>"}, "senha"), ({"META-INF/manifest.xml": "", "META-INF/documentsignatures.xml": ""}, "assinatura")):
+            self.assertIn(trecho, metadados.olhar(self.zip("b.odt", parte)).erro)
+
+    @unittest.skipUnless(shutil.which("qpdf"), "sem qpdf")
+    def test_pdf(self):
+        xmp = b"<x><dc:creator><rdf:Seq><rdf:li>Beto</rdf:li></rdf:Seq></dc:creator></x>"
+        partes = [b"<</Type/Catalog/Pages 2 0 R/Metadata 5 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>", b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 9 9]>>",
+                  b"<</Author(Ana Souza)/CreationDate(D:20261201140300)>>", b"<</Type/Metadata/Subtype/XML/Length %d>>stream\n%s\nendstream" % (len(xmp), xmp)]
+        d, lugares = b"%PDF-1.5\n", []
+        for n, p in enumerate(partes, 1):
+            lugares.append(len(d))
+            d += b"%d 0 obj\n%s\nendobj\n" % (n, p)
+        tabela = len(d)
+        d += b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % x for x in lugares)
+        d += b"trailer\n<</Size 6/Root 1 0 R/Info 4 0 R>>\nstartxref\n%d\n%%%%EOF\n" % tabela
+        c = self.por("a.pdf", d)
+        self.assertEqual({a[2] for a in metadados.olhar(c).achados}, {"Ana Souza", "Beto", "01/12/2026 às 14:03"})
+        limpo = self.lido(metadados.limpar(c))
+        self.assertNotIn(b"Ana", limpo)
+        self.assertNotIn(b"Beto", limpo)
+
+
+class EmUso(unittest.TestCase):
+    def test_enderecos_do_kernel(self):
+        texto = ("  sl  local rem st\n 0: 0100007F:1F90 0100007F:C350 01 0:0 0:0 0 1000 0 11\n 1: 0201A8C0:9999 0E0200C0:01BB 01 0:0 0:0 0 1000 0 22\n"
+                 " 2: 0201A8C0:9999 0E0200C0:01BB 06 0:0 0:0 0 1000 0 33\n 3: 00000000:0016 00000000:0000 0A 0:0 0:0 0 0 0 44\n")
+        self.assertEqual(emuso.interpretar_rede(texto), {"22": ("192.0.2.14", 443)})
+        self.assertEqual(emuso.interpretar_rede("x\n 0: 0:1 0000000000000000FFFF00000E0200C0:01BB 01 a b 0 0 0 5"), {"5": ("192.0.2.14", 443)})
+        self.assertEqual(emuso.descrever("192.168.0.9", 631), "Aparelho da sua rede")
+        self.assertEqual(emuso.descrever("8.8.8.8", 443), "Site ou serviço protegido")
+
+    def test_quem_grava_no_pipewire(self):
+        def no(i, classe, estado="running", **props):
+            return {"id": i, "type": "PipeWire:Interface:Node", "info": {"state": estado, "props": {"media.class": classe, **{k.replace("_", "."): v for k, v in props.items()}}}}
+
+        def liga(a, b):
+            return {"id": 100 + a * b, "type": "PipeWire:Interface:Link", "info": {"output-node-id": a, "input-node-id": b}}
+        objetos = [no(1, "Audio/Source"), no(2, "Audio/Sink"), no(3, "Video/Source", media_role="Camera"), no(4, "Stream/Output/Video"),
+                   no(10, "Stream/Input/Audio", application_name="Zoom"), liga(1, 10),
+                   no(11, "Stream/Input/Audio", "suspended", application_name="Parado"), liga(1, 11),
+                   no(12, "Stream/Input/Audio", application_name="Medidor", stream_monitor="true"), liga(1, 12),
+                   no(13, "Stream/Input/Audio", application_name="Grava o que toca"), liga(2, 13),
+                   no(14, "Stream/Input/Video", application_name="Cheese"), liga(3, 14),
+                   no(15, "Stream/Input/Video", application_name="Compartilha a tela"), liga(4, 15)]
+        achado = emuso.interpretar_pipewire(objetos)
+        self.assertEqual([a["nome"] for a in achado[emuso.MICROFONE]], ["Zoom"])
+        self.assertEqual([a["nome"] for a in achado[emuso.CAMERA]], ["Cheese"])
+
+    def test_camera_aberta_direto_e_sem_pipewire(self):
+        with tempfile.TemporaryDirectory() as t:
+            for pid, nome, alvo in (("50", "cheese", "/dev/video0"), ("51", "pipewire", "/dev/video0"), ("52", "bloco", "/tmp/x")):
+                os.makedirs(f"{t}/{pid}/fd")
+                os.symlink(alvo, f"{t}/{pid}/fd/3")
+                for arq, texto in (("comm", nome), ("cmdline", f"/usr/bin/{nome}\0"), ("cgroup", "0::/")):
+                    gravar(f"{t}/{pid}/{arq}", texto)
+            with mock.patch.object(emuso, "rodar", return_value=resposta(127)):
+                r = emuso.Olheiro(t, processos.Catalogo([])).olhar()
+        self.assertEqual([u.nome for u in r.camera], ["cheese"])
+        self.assertIsNone(r.microfone)  # não saber é diferente de ninguém estar usando
+
+    def test_pulse_ignora_o_que_toca_nas_caixas(self):
+        p = {"application.name": "Zoom"}
+        achados = emuso.interpretar_pulse([{"source": 1, "properties": p}, {"source": 2, "properties": p}, {"source": 1, "corked": True, "properties": p}],
+                                          [{"index": 1, "name": "mic"}, {"index": 2, "name": "caixa.monitor"}])
+        self.assertEqual(len(achados), 1)
 
 
 def espera(feito, limite=5):

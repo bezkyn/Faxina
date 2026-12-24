@@ -58,6 +58,20 @@ Apaga histórico, cookies e formulários do Firefox, LibreWolf, Zen, Waterfox, C
 
 Em **Sites que continuam conectados**, você escolhe os sites que não quer ter que entrar de novo.
 
+### Dados escondidos em fotos e documentos
+
+Aqui nada é apagado: o Faxina cria uma cópia sem os dados e deixa o original como estava.
+
+**Sai da cópia:** lugar, datas, autor, empresa, aparelho, número de série, programa usado, miniaturas, comentários da foto, selos de origem e o vídeo curto que alguns celulares guardam dentro da foto. Em documentos, as fotos de dentro também são limpas.
+
+**Fica na cópia:** o nome do arquivo, o que aparece na imagem ou no texto, as cores e a posição da foto. Em documentos, os comentários e as alterações marcadas também ficam, com o nome de quem fez. O Faxina avisa quando encontra.
+
+**Ele não limpa:** arquivos com senha, documentos com assinatura digital (limpar anularia a assinatura), vídeos, HEIC e RAW.
+
+### Em uso agora
+
+Só olha. Mostra os programas da sua conta, e não os do sistema. Um programa que use a câmera por poucos segundos entre uma olhada e outra pode não aparecer. Os endereços são mostrados como estão, porque descobrir o dono de cada um exigiria perguntar para a internet.
+
 ## Triturador
 
 É o único lugar em que o arquivo some sem passar pela lixeira. Ele escreve dados aleatórios por cima do conteúdo, troca o nome e só então apaga.

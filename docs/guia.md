@@ -49,6 +49,20 @@ Apaga o rastro dos navegadores. Se o navegador estiver aberto, o Faxina avisa qu
 
 Antes de apagar cookies, vale abrir **Sites que continuam conectados** e marcar o seu e-mail e o que mais você usa todo dia.
 
+### Dados escondidos
+
+![Dados escondidos](imagens/dados-escondidos.png)
+
+Arraste fotos ou documentos e veja o que eles contam: o lugar da foto, o aparelho, o autor, as datas. **Criar cópia limpa** faz um arquivo novo ao lado do original, com "(sem dados)" no nome. É essa cópia que você envia.
+
+Boa hora de usar: antes de anunciar algo para vender, mandar um currículo ou postar uma foto de casa.
+
+### Em uso agora
+
+![Em uso agora](imagens/em-uso-agora.png)
+
+Mostra quem está com a câmera, com o microfone e conectado à internet. Deixe esta aba aberta durante uma chamada para ver a diferença. Ela só mostra, não bloqueia.
+
 ## Triturador
 
 ![Triturador](imagens/triturador.png)

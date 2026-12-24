@@ -42,3 +42,12 @@ def depois():
     GLib.get_system_data_dirs()
     GdkPixbuf.Pixbuf.get_formats()
     devolver(DEPOIS_DO_GTK)
+
+
+def programa(nome):
+    """(caminho, ambiente) de um programa que vem dentro do AppImage. Fora dele, é o do sistema."""
+    usr = os.path.abspath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../.."))
+    dentro = os.path.join(usr, "bin", nome)
+    if caminho() and os.path.isfile(dentro):
+        return dentro, dict(os.environ, LC_ALL="C.UTF-8", LD_LIBRARY_PATH=os.path.join(usr, "lib"))
+    return nome, dict(os.environ, LC_ALL="C.UTF-8")

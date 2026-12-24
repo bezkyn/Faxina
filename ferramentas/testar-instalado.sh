@@ -27,6 +27,7 @@ else
   [ -z "$FALTAM" ]
 fi
 "${ABRIR[@]}" --versao
+"${ABRIR[@]}" --olhar ferramentas/exemplo.pdf | tee /dev/stderr | grep -q "Ana de Exemplo"
 timeout 300 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- "${ABRIR[@]}" --autoteste
 ls "$FAXINA_TELAS" | wc -l
 if [ "$1" = deb ]; then apt-get remove -y faxina | tail -1; test ! -e /usr/share/faxina; echo "Saiu sem deixar nada"; fi
