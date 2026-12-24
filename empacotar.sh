@@ -70,7 +70,7 @@ mkdir -p dist
 if [ "$FAMILIA" = rpm ]; then
   rm -rf "$R/DEBIAN"
   TOP="$OBRA/rpmbuild"
-  mkdir -p "$TOP"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+  mkdir -p "$TOP"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS,tmp}
   cp -a "$R" "$OBRA/faxina-$VERSAO"
   tar -czf "$TOP/SOURCES/faxina-$VERSAO.tar.gz" -C "$OBRA" "faxina-$VERSAO"
   cat > "$TOP/SPECS/faxina.spec" <<FIM
@@ -101,7 +101,7 @@ cp -a usr %{buildroot}/
 /usr/share/icons/hicolor/*/apps/local.faxina.Faxina.*
 /usr/share/doc/faxina
 FIM
-  rpmbuild --define "_topdir $TOP" -bb "$TOP/SPECS/faxina.spec"
+  rpmbuild --define "_topdir $TOP" --define "_tmppath $TOP/tmp" -bb "$TOP/SPECS/faxina.spec"
   RPM_PRONTO=$(find "$TOP/RPMS/noarch" -name 'faxina-*.rpm' | head -n 1)
   PACOTE="dist/faxina-${VERSAO}-1.noarch.rpm"
   cp "$RPM_PRONTO" "$PACOTE"
