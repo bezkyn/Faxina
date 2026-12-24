@@ -37,10 +37,10 @@ class Olhada:
 # ----- Exif, usado em todas as fotos -----
 
 TAMANHOS = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8}
-CAMPOS = {0x010F: (APARELHO, "Marca"), 0x0110: (APARELHO, "Aparelho"), 0x0131: (OUTROS, "Programa"), 0x0132: (QUANDO, "Alterada em"),
-          0x013B: (PESSOA, "Autor"), 0x8298: (PESSOA, "Direitos"), 0x010E: (OUTROS, "Descrição"), 0x9003: (QUANDO, "Tirada em"),
-          0xA430: (PESSOA, "Dono do aparelho"), 0xA431: (APARELHO, "Número de série"), 0xA434: (APARELHO, "Lente"),
-          0xA435: (APARELHO, "Número de série da lente"), 0x9C9D: (PESSOA, "Autor"), 0x9286: (OUTROS, "Comentário")}
+CAMPOS = {0x010F: (APARELHO, "Marca do aparelho"), 0x0110: (APARELHO, "Modelo do celular ou câmera"), 0x0131: (OUTROS, "Programa usado"), 0x0132: (QUANDO, "Alterada em"),
+          0x013B: (PESSOA, "Nome de quem fez"), 0x8298: (PESSOA, "Direitos"), 0x010E: (OUTROS, "Descrição"), 0x9003: (QUANDO, "Tirada em"),
+          0xA430: (PESSOA, "Nome do dono do aparelho"), 0xA431: (APARELHO, "Número de série"), 0xA434: (APARELHO, "Lente"),
+          0xA435: (APARELHO, "Número de série da lente"), 0x9C9D: (PESSOA, "Nome de quem fez"), 0x9286: (OUTROS, "Comentário")}
 
 
 class Exif:
@@ -130,7 +130,7 @@ class Exif:
                 vistos.add((nome, valor))
                 lista.append((tipo, nome, valor))
         if self.miniatura:
-            lista.append((OUTROS, "Miniatura", "Pode mostrar a foto antes de cortes e edições"))
+            lista.append((OUTROS, "Versão pequena da foto", "Pode mostrar o que você cortou ao editar"))
         return lista
 
 
@@ -154,9 +154,9 @@ def do_xmp(dados):
     if re.search(r"exif:GPSL|GPSLatitude", t):
         achados.append((LUGAR, "Dados de GPS", "Gravados por um editor"))
     if m := re.search(r"<dc:creator[^>]*>.*?<rdf:li[^>]*>([^<]{1,120})", t, re.S):
-        achados.append((PESSOA, "Autor", m[1].strip()))
+        achados.append((PESSOA, "Nome de quem fez", m[1].strip()))
     if m := re.search(r"CreatorTool(?:=\"|>)([^\"<]{1,120})", t):
-        achados.append((OUTROS, "Programa", m[1]))
+        achados.append((OUTROS, "Programa usado", m[1]))
     return achados or [(OUTROS, "Dados de editor", "Histórico e ajustes de um programa de fotos")]
 
 
@@ -265,7 +265,7 @@ def png(d):
             if chave == "XML:com.adobe.xmp":
                 achados += do_xmp(resto)
             else:
-                nomes = {"Author": (PESSOA, "Autor"), "Software": (OUTROS, "Programa"), "Creation Time": (QUANDO, "Criada em"),
+                nomes = {"Author": (PESSOA, "Nome de quem fez"), "Software": (OUTROS, "Programa usado"), "Creation Time": (QUANDO, "Criada em"),
                          "Comment": (OUTROS, "Comentário"), "Description": (OUTROS, "Descrição"), "Title": (OUTROS, "Título")}
                 tipo, titulo = nomes.get(chave, (OUTROS, f"Texto “{chave}”"))
                 valor = resto.decode("utf-8", "replace") if nome == b"tEXt" else ""
@@ -316,12 +316,12 @@ FOTO = {".jpg": jpeg, ".jpeg": jpeg, ".png": png, ".webp": webp}
 
 # ----- documentos do Office e do LibreOffice: um zip com fichas em XML -----
 
-NOMES_OFFICE = {"creator": (PESSOA, "Autor"), "lastModifiedBy": (PESSOA, "Última pessoa que alterou"), "created": (QUANDO, "Criado em"),
+NOMES_OFFICE = {"creator": (PESSOA, "Nome de quem fez"), "lastModifiedBy": (PESSOA, "Última pessoa que alterou"), "created": (QUANDO, "Criado em"),
                 "modified": (QUANDO, "Alterado em"), "title": (OUTROS, "Título"), "subject": (OUTROS, "Assunto"), "keywords": (OUTROS, "Palavras-chave"),
                 "description": (OUTROS, "Comentário"), "Company": (PESSOA, "Empresa"), "Manager": (PESSOA, "Gerente"), "Template": (OUTROS, "Modelo usado"),
-                "Application": (OUTROS, "Programa"), "TotalTime": (OUTROS, "Minutos de edição"), "lastPrinted": (QUANDO, "Impresso em")}
-NOMES_ODF = {"initial-creator": (PESSOA, "Autor"), "creator": (PESSOA, "Última pessoa que alterou"), "printed-by": (PESSOA, "Quem imprimiu"),
-             "creation-date": (QUANDO, "Criado em"), "date": (QUANDO, "Alterado em"), "generator": (OUTROS, "Programa"), "title": (OUTROS, "Título"),
+                "Application": (OUTROS, "Programa usado"), "TotalTime": (OUTROS, "Minutos de edição"), "lastPrinted": (QUANDO, "Impresso em")}
+NOMES_ODF = {"initial-creator": (PESSOA, "Nome de quem fez"), "creator": (PESSOA, "Última pessoa que alterou"), "printed-by": (PESSOA, "Quem imprimiu"),
+             "creation-date": (QUANDO, "Criado em"), "date": (QUANDO, "Alterado em"), "generator": (OUTROS, "Programa usado"), "title": (OUTROS, "Título"),
              "subject": (OUTROS, "Assunto"), "description": (OUTROS, "Comentário"), "keyword": (OUTROS, "Palavra-chave"),
              "editing-duration": (OUTROS, "Tempo de edição"), "user-defined": (OUTROS, "Campo criado por alguém")}
 CABECA = b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
@@ -399,7 +399,7 @@ def documento(d, odf):
 
 # ----- PDF, com a ajuda do qpdf -----
 
-NOMES_PDF = {"/Author": (PESSOA, "Autor"), "/Creator": (OUTROS, "Programa que criou"), "/Producer": (OUTROS, "Programa que gerou o PDF"),
+NOMES_PDF = {"/Author": (PESSOA, "Nome de quem fez"), "/Creator": (OUTROS, "Programa que criou"), "/Producer": (OUTROS, "Programa que gerou o PDF"),
              "/Title": (OUTROS, "Título"), "/Subject": (OUTROS, "Assunto"), "/Keywords": (OUTROS, "Palavras-chave"),
              "/CreationDate": (QUANDO, "Criado em"), "/ModDate": (QUANDO, "Alterado em"), "/Company": (PESSOA, "Empresa")}
 SAEM_DO_PDF = {"/Metadata", "/PieceInfo", "/LastModified"}

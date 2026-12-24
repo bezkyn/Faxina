@@ -44,7 +44,7 @@ O Faxina junta essas tarefas em uma janela, em português, para quem nunca abriu
 
 **Protege o que você posta.** A foto do sofá que você vai vender pode levar junto o endereço da sua casa. Ele mostra os dados escondidos em fotos e documentos e cria uma cópia sem eles, para você compartilhar.
 
-**Diz quem está com a câmera e o microfone.** Agora, neste momento, junto com os programas conectados à internet.
+**Avisa se tem alguém vendo ou ouvindo você.** Mostra na hora qual programa está com a câmera ou o microfone, e quais estão usando a internet.
 
 **Explica por que está lento.** Ele observa o computador por alguns segundos e aponta quem está pesando.
 

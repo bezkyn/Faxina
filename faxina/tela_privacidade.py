@@ -25,7 +25,7 @@ class Privacidade(Adw.Bin):
         super().__init__()
         self.janela, self.lendo, self.marcados, self.atuais, self.mantidos = janela, False, set(), [], []
         fora = coluna(22)
-        self.filtros = pilulas([("Navegadores", "navegadores"), ("Dados escondidos", "dados"), ("Em uso agora", "uso")], self.trocar)
+        self.filtros = pilulas([("Navegadores", "navegadores"), ("Antes de postar", "dados"), ("Câmera e microfone", "uso")], self.trocar)
         fora.append(self.filtros)
         tudo = coluna(22)
         self.dados, self.uso = DadosEscondidos(janela), EmUso(janela)

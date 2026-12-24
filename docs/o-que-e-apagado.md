@@ -58,7 +58,7 @@ Apaga histórico, cookies e formulários do Firefox, LibreWolf, Zen, Waterfox, C
 
 Em **Sites que continuam conectados**, você escolhe os sites que não quer ter que entrar de novo.
 
-### Dados escondidos em fotos e documentos
+### Antes de postar
 
 Aqui nada é apagado: o Faxina cria uma cópia sem os dados e deixa o original como estava.
 
@@ -68,7 +68,7 @@ Aqui nada é apagado: o Faxina cria uma cópia sem os dados e deixa o original c
 
 **Ele não limpa:** arquivos com senha, documentos com assinatura digital (limpar anularia a assinatura), vídeos, HEIC e RAW.
 
-### Em uso agora
+### Câmera e microfone
 
 Só olha. Mostra os programas da sua conta, e não os do sistema. Um programa que use a câmera por poucos segundos entre uma olhada e outra pode não aparecer. Os endereços são mostrados como estão, porque descobrir o dono de cada um exigiria perguntar para a internet.
 

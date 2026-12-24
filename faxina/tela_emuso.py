@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Aba Em uso agora: quem está com a câmera, o microfone e a internet."""
+"""Aba Câmera e microfone: quem está com a câmera, o microfone e a internet."""
 
 import time
 
@@ -8,7 +8,8 @@ from .base import Adw, GLib, Gtk, coluna, em_segundo_plano, esc, lista, texto
 from .emuso import CAMERA, MICROFONE
 from .telas import icone_app
 
-PECAS = {CAMERA: ("ph-camera-symbolic", "Câmera"), MICROFONE: ("ph-microphone-symbolic", "Microfone")}
+PECAS = {CAMERA: ("ph-camera-symbolic", "Câmera", "Desligada. Ninguém está vendo você", "vendo você"),
+         MICROFONE: ("ph-microphone-symbolic", "Microfone", "Desligado. Ninguém está ouvindo você", "ouvindo você")}
 ENDERECOS = 30  # linhas por programa
 
 
@@ -23,9 +24,14 @@ class EmUso(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=22)
         self.janela, self.lendo, self.atual, self.abertos, self.ultimos = janela, False, None, set(), {}
         self.olheiro = emuso.Olheiro()
+        topo = coluna(6)
+        topo.append(texto("Tem alguém vendo ou ouvindo você?", "chamada", wrap=True, justify=Gtk.Justification.CENTER))
+        topo.append(texto("Aqui você vê, na hora, se algum programa está com a sua câmera ou o seu microfone ligado. Em uma chamada de vídeo é normal. "
+                          "Fora dela, vale fechar o programa.", "apoio", wrap=True, justify=Gtk.Justification.CENTER))
+        self.append(topo)
         pecas = lista()
         self.linhas = {}
-        for tipo, (icone, nome) in PECAS.items():
+        for tipo, (icone, nome, _, _) in PECAS.items():
             linha = Adw.ActionRow(title=nome, subtitle="Olhando…")
             linha.add_prefix(Gtk.Image(icon_name=icone, pixel_size=26))
             sinal = Gtk.Image(icon_name="ph-info-symbolic", pixel_size=22, css_classes=["apoio"])
@@ -36,8 +42,8 @@ class EmUso(Gtk.Box):
         secao = coluna(10)
         topo = Gtk.Box(spacing=10)
         topo.append(Gtk.Image(icon_name="ph-globe-symbolic", pixel_size=22, css_classes=["cor-computador"]))
-        topo.append(texto("Conectados à internet", "secao"))
-        ver = Gtk.Button(label="Ver processos", css_classes=["acao"], hexpand=True, halign=Gtk.Align.END)
+        topo.append(texto("Programas usando a internet agora", "secao"))
+        ver = Gtk.Button(label="Fechar um programa", css_classes=["acao"], hexpand=True, halign=Gtk.Align.END)
         ver.connect("clicked", lambda *_: janela.abrir("processos"))
         topo.append(ver)
         secao.append(topo)
@@ -46,8 +52,8 @@ class EmUso(Gtk.Box):
         secao.append(self.rede)
         secao.append(self.estado)
         self.append(secao)
-        self.append(texto("Mostra só os seus programas, e só o que está acontecendo agora. Estar conectado é normal: serve para buscar mensagens, "
-                          "páginas e atualizações. O Faxina não bloqueia nada por aqui.", "apoio", "menor", wrap=True, justify=Gtk.Justification.CENTER))
+        self.append(texto("Usar a internet é normal: é assim que chegam as páginas, as mensagens e as atualizações. Estranho é um programa que você não conhece, "
+                          "ou que não precisaria dela. O Faxina só mostra, não bloqueia.", "apoio", "menor", wrap=True, justify=Gtk.Justification.CENTER))
         self.connect("map", lambda *_: self.carregar())
         GLib.timeout_add_seconds(3, self.repetir)
 
@@ -80,34 +86,32 @@ class EmUso(Gtk.Box):
             self.rede.append(self.criar_linha(g))
         self.rede.set_visible(bool(self.atual))
         self.estado.set_visible(not self.atual)
-        self.estado.set_label("Nenhum programa seu está conectado agora.")
+        self.estado.set_label("Nenhum programa seu está usando a internet agora.")
 
     def mostrar_peca(self, tipo, usos):
         linha, sinal = self.linhas[tipo]
         if usos is None:
-            linha.set_subtitle("Não deu para verificar neste computador")
+            linha.set_subtitle("Não consegui verificar neste computador")
             icone, cor = "ph-info-symbolic", "apoio"
         elif usos:
             nomes = [u.nome for u in usos]
             self.ultimos[tipo] = (juntar(nomes), time.strftime("%H:%M"))
-            linha.set_subtitle(esc(juntar(nomes) + (" está usando" if len(nomes) == 1 else " estão usando")))
+            linha.set_subtitle(esc(juntar(nomes) + (" pode estar " if len(nomes) == 1 else " podem estar ") + PECAS[tipo][3]))
             icone, cor = "ph-warning-fill-symbolic", "atencao"
         else:
             antes = self.ultimos.get(tipo)
-            linha.set_subtitle(esc("Ninguém está usando" + (f". Último: {antes[0]}, às {antes[1]}" if antes else "")))
+            linha.set_subtitle(esc(PECAS[tipo][2] + (f". Último uso: {antes[0]}, às {antes[1]}" if antes else "")))
             icone, cor = "ph-check-circle-fill-symbolic", "bom"
         sinal.set_from_icon_name(icone)
         sinal.set_css_classes([cor])
 
     def criar_linha(self, g):
-        total = sum(n for _, _, n in g.enderecos)
-        linha = Adw.ExpanderRow(title=esc(g.nome), subtitle="1 conexão" if total == 1 else f"{total} conexões", expanded=g.chave in self.abertos)
+        total = len({ip for ip, _, _ in g.enderecos})
+        linha = Adw.ExpanderRow(title=esc(g.nome), subtitle="Falando com 1 lugar" if total == 1 else f"Falando com {total} lugares", expanded=g.chave in self.abertos)
         linha.add_prefix(icone_app(self, g.icone, 28))
         linha.connect("notify::expanded", lambda x, _p: (self.abertos.add if x.get_expanded() else self.abertos.discard)(g.chave))
-        for ip, porta, n in g.enderecos[:ENDERECOS]:
-            item = Adw.ActionRow(title=esc(emuso.descrever(ip, porta)), subtitle=esc(ip))
-            if n > 1:
-                item.add_suffix(texto(f"{n} conexões", "apoio", "numero"))
+        for ip, porta, _ in g.enderecos[:ENDERECOS]:
+            item = Adw.ActionRow(title=esc(emuso.descrever(ip, porta)), subtitle=esc(f"Endereço {ip}"))
             linha.add_row(item)
         if len(g.enderecos) > ENDERECOS:
             linha.add_row(Adw.ActionRow(title=f"E mais {len(g.enderecos) - ENDERECOS}"))
