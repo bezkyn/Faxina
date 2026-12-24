@@ -1,0 +1,43 @@
+# Perguntas frequentes
+
+### O Linux precisa de limpeza?
+
+Precisa bem menos que o Windows, e ninguém precisa limpar todo dia. O que costuma crescer é lixeira esquecida, pacote baixado, cache e vídeo repetido. Em um disco de 128 GB, isso aparece.
+
+### Vai deixar meu computador mais rápido?
+
+Limpar arquivo raramente deixa. O que ajuda é ver o que está pesando na hora, em **Descobrir por quê**, e desligar o que abre junto com o sistema. Espaço livre faz diferença mesmo quando o disco está quase cheio.
+
+### Posso confiar? E se ele apagar algo errado?
+
+Você vê a lista antes, e o que é arrumação comum vai para a lixeira ou tem backup. O código é aberto. A página [o que é apagado](o-que-e-apagado.md) explica cada categoria.
+
+Ainda assim, é um projeto novo. Mantenha uma cópia do que é importante em outro lugar, com ou sem o Faxina.
+
+### Ele manda algum dado meu para a internet?
+
+Não. Não há conta, estatística nem propaganda.
+
+### Funciona no Fedora, no Arch ou no openSUSE?
+
+Não. Boa parte do Faxina conversa com o apt, que só existe na família do Debian. Preferi um programa que funcione direito em alguns sistemas a um que funcione pela metade em todos.
+
+### Por que não está na Flathub?
+
+Um Flatpak roda isolado, e isso é bom para quase todo programa. Um que precisa instalar pacotes, ler registros e remover aplicativos teria que furar esse isolamento em todo lugar.
+
+### Tem em inglês?
+
+Ainda não. Ele nasceu em português.
+
+### É uma versão nova do Stacer?
+
+Não. O Stacer foi uma das inspirações, com o CCleaner e o PrivaZer, mas o Faxina foi escrito do zero, em Python com GTK 4. Não usa código dele.
+
+### Onde ficam os backups? Eles ocupam muito?
+
+Em `~/.local/share/faxina/backups`. Cada um tem mais ou menos o tamanho do programa removido. O botão **Backups**, na tela Aplicativos, mostra o total e deixa apagar um por um.
+
+### Removi um programa e me arrependi. E agora?
+
+Se o backup estava marcado, abra **Aplicativos > Backups** e clique em **Restaurar**.

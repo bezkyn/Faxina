@@ -1,0 +1,207 @@
+# SPDX-License-Identifier: MIT
+"""Mostra o que ocupa o disco. Só lê, exceto por mandar um arquivo escolhido para a lixeira."""
+
+import hashlib
+import os
+import re
+import shutil
+import time
+from dataclasses import dataclass, field
+
+from . import config, limpeza
+from .fontes import Falha, e_appimage, resumo_erro, rodar
+
+GRANDE = 100 * 10**6
+ANTIGO = 180 * 86400
+CATEGORIAS = [("VIDEOS", "Vídeos"), ("PICTURES", "Imagens"), ("MUSIC", "Músicas"), ("DOWNLOAD", "Downloads")]
+
+
+@dataclass
+class Arquivo:
+    caminho: str
+    tamanho: int
+    detalhe: str
+
+
+@dataclass
+class Retrato:
+    total: int = 0
+    livre: int = 0
+    partes: list = field(default_factory=list)  # (nome, bytes)
+    pastas: list = field(default_factory=list)  # (nome, caminho, bytes)
+    grandes: list = field(default_factory=list)
+    esquecidos: list = field(default_factory=list)
+
+
+def casa():
+    return os.path.expanduser("~")
+
+
+def pastas_do_usuario():
+    """Vídeos, Downloads etc., nos nomes que o sistema usa."""
+    padrao = {"VIDEOS": "Vídeos", "PICTURES": "Imagens", "MUSIC": "Músicas", "DOWNLOAD": "Downloads"}
+    achadas = {k: os.path.join(casa(), v) for k, v in padrao.items()}
+    arquivo = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(casa(), ".config"), "user-dirs.dirs")
+    try:
+        with open(arquivo, encoding="utf-8") as arq:
+            for m in re.finditer(r'^XDG_(\w+)_DIR="([^"]+)"', arq.read(), re.M):
+                if m[1] in achadas:
+                    achadas[m[1]] = m[2].replace("$HOME", casa())
+    except OSError:
+        pass
+    return achadas
+
+
+def percorrer(pasta, aparelho, vistos, grandes=None):
+    """Soma o espaço de uma pasta, sem seguir links nem entrar em outros discos."""
+    total, fila = 0, [pasta]
+    while fila:
+        try:
+            entradas = list(os.scandir(fila.pop()))
+        except OSError:
+            continue
+        for e in entradas:
+            try:
+                s = e.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if s.st_dev != aparelho:
+                continue
+            if s.st_nlink > 1 and not e.is_dir(follow_symlinks=False):
+                if s.st_ino in vistos:
+                    continue
+                vistos.add(s.st_ino)
+            tamanho = s.st_blocks * 512
+            total += tamanho
+            if e.is_dir(follow_symlinks=False):
+                fila.append(e.path)
+            elif grandes is not None and e.is_file(follow_symlinks=False) and tamanho >= GRANDE:
+                grandes.append((e.path, tamanho))
+    return total
+
+
+def ha_quanto(segundos):
+    meses = int(segundos // (30 * 86400))
+    if meses >= 24:
+        return f"há {meses // 12} anos"
+    return f"há {meses} meses" if meses > 1 else "há 1 mês" if meses else "há poucos dias"
+
+
+def resumo_do_arquivo(caminho, limite=None):
+    h = hashlib.sha256()
+    with open(caminho, "rb") as arq:
+        while pedaco := arq.read(min(limite or 2**20, 2**20)):
+            h.update(pedaco)
+            if limite:
+                break
+    return h.digest()
+
+
+def repetidos(arquivos):
+    """{cópia: original} entre arquivos de conteúdo idêntico. Fica o de nome mais curto."""
+    por_tamanho, achados = {}, {}
+    for caminho, bytes_ in arquivos:
+        if bytes_ >= 10**6:
+            por_tamanho.setdefault(bytes_, []).append(caminho)
+    for grupo in por_tamanho.values():
+        if len(grupo) < 2:
+            continue
+        # Compara o começo antes de ler tudo.
+        for limite in (2**20, None):
+            iguais = {}
+            for c in grupo:
+                try:
+                    iguais.setdefault(resumo_do_arquivo(c, limite), []).append(c)
+                except OSError:
+                    pass
+            grupo = [c for g in iguais.values() if len(g) > 1 for c in g]
+        for g in iguais.values():
+            original, *copias = sorted(g, key=lambda c: (len(os.path.basename(c)), c))
+            achados.update({c: original for c in copias})
+    return achados
+
+
+def deb_instalado(caminho):
+    """Só vale se a versão instalada for a mesma ou mais nova: o arquivo pode ser justamente a atualização."""
+    r = rodar(["dpkg-deb", "-f", caminho, "Package", "Version"])
+    campos = dict(x.split(": ", 1) for x in r.stdout.splitlines() if ": " in x)
+    pacote, versao = campos.get("Package", ""), campos.get("Version", "")
+    if r.returncode != 0 or not re.fullmatch(r"[a-z0-9][a-z0-9.+-]+", pacote):
+        return False
+    r = rodar(["dpkg-query", "-W", "-f=${db:Status-Status} ${Version}\n", pacote])
+    tem = [x.split()[1] for x in r.stdout.splitlines() if x.startswith("installed ")]
+    return r.returncode == 0 and any(rodar(["dpkg", "--compare-versions", v, "ge", versao]).returncode == 0 for v in tem)
+
+
+def esquecidos(pasta, agora=None):
+    """Itens de Downloads que provavelmente não fazem mais falta."""
+    agora, arquivos = agora or time.time(), []
+    for raiz, subpastas, nomes in os.walk(pasta):
+        subpastas[:] = [s for s in subpastas if not s.startswith(".") and raiz.count(os.sep) - pasta.count(os.sep) < 2]
+        for n in nomes:
+            c = os.path.join(raiz, n)
+            try:
+                s = os.lstat(c)
+            except OSError:
+                continue
+            if not os.path.islink(c) and not n.startswith("."):
+                arquivos.append((c, s.st_size, max(s.st_mtime, s.st_ctime)))
+    copias, achados = repetidos([(c, t) for c, t, _ in arquivos]), []
+    for c, t, quando in arquivos:
+        if c in copias:
+            achados.append(Arquivo(c, t, f"Cópia idêntica de {os.path.basename(copias[c])}"))
+        elif c.lower().endswith(".deb") and deb_instalado(c):
+            achados.append(Arquivo(c, t, "O programa já está instalado"))
+        elif agora - quando > ANTIGO and t >= 10**6 and not e_appimage(c):
+            achados.append(Arquivo(c, t, "Baixado " + ha_quanto(agora - quando)))
+    return sorted(achados, key=lambda a: -a.tamanho)
+
+
+def retratar():
+    base = casa()
+    aparelho, vistos, grandes = os.stat(base).st_dev, set(), []
+    disco = shutil.disk_usage(base)
+    r = Retrato(disco.used + disco.free, disco.free)
+    especiais = {v: k for k, v in pastas_do_usuario().items() if os.path.realpath(v) != os.path.realpath(base)}
+    por_categoria, ocultas, soma = dict.fromkeys(dict(CATEGORIAS), 0), 0, 0
+    for e in os.scandir(base):
+        oculta = e.name.startswith(".") or e.name == "snap"  # dados de programas: apagar por aqui quebraria algo
+        if e.is_dir(follow_symlinks=False):
+            tamanho = percorrer(e.path, aparelho, vistos, None if oculta else grandes)
+        else:
+            try:
+                tamanho = e.stat(follow_symlinks=False).st_blocks * 512
+            except OSError:
+                continue
+            if tamanho >= GRANDE and not oculta and e.is_file(follow_symlinks=False):
+                grandes.append((e.path, tamanho))
+        soma += tamanho
+        if oculta:
+            ocultas += tamanho
+        elif e.is_dir(follow_symlinks=False):
+            r.pastas.append((e.name, e.path, tamanho))
+        if e.path in especiais:
+            por_categoria[especiais[e.path]] += tamanho
+    if ocultas:
+        r.pastas.append(("Dados dos programas", "", ocultas))
+    r.pastas.sort(key=lambda p: -p[2])
+    r.partes = [(nome, por_categoria[k]) for k, nome in CATEGORIAS]
+    r.partes.append(("Outros arquivos seus", max(0, soma - sum(por_categoria.values()))))
+    r.partes.append(("Sistema e aplicativos", max(0, disco.used - soma)))
+    protegidas = config.protegidas()
+    r.grandes = [Arquivo(c, t, limpeza.curto(os.path.dirname(c))) for c, t in sorted(grandes, key=lambda g: -g[1])
+                 if not e_appimage(c) and not limpeza.e_protegido(c, protegidas)][:100]
+    downloads = pastas_do_usuario()["DOWNLOAD"]
+    if os.path.isdir(downloads) and os.path.realpath(downloads) != os.path.realpath(base):
+        r.esquecidos = [a for a in esquecidos(downloads) if not limpeza.e_protegido(a.caminho, protegidas)][:100]
+    return r
+
+
+def para_lixeira(caminho):
+    if not (os.path.realpath(os.path.dirname(caminho)) + os.sep).startswith(os.path.realpath(casa()) + os.sep):
+        raise Falha("Só dá para apagar arquivos da sua pasta pessoal.")
+    if limpeza.e_protegido(caminho, config.protegidas()):
+        raise Falha("Este arquivo está em uma pasta protegida nas Preferências.")
+    r = rodar(["gio", "trash", "--", caminho], tempo=600)
+    if os.path.lexists(caminho):
+        raise Falha(resumo_erro(r))

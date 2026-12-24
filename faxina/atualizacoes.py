@@ -1,0 +1,206 @@
+# SPDX-License-Identifier: MIT
+"""Procura e instala atualizações do apt, do Flatpak e do Snap. Não depende do GTK."""
+
+import os
+import re
+import shutil
+from dataclasses import dataclass, field
+
+from .fontes import DEB, FLATPAK, SNAP, Cancelado, Falha, resumo_erro, rodar, rodar_vivo, tamanho_em_bytes
+
+# `upgrade` nunca remove pacotes; o que exigiria remoção fica de fora.
+APT = ["apt-get", "-o", "Debug::NoLocking=1", "upgrade", "--with-new-pkgs"]
+
+# Textos fixos: nada lido do sistema entra no que roda como administrador.
+ATUALIZAR = {
+    DEB: ("echo faxina:baixar; export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1; "
+          "/usr/bin/apt-get -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o APT::Status-Fd=1 "
+          "upgrade --with-new-pkgs -y || r=1"),
+    SNAP: "echo faxina:snap; /usr/bin/snap refresh || r=1",
+}
+
+
+@dataclass
+class Atualizacao:
+    tipo: str
+    id: str
+    nome: str
+    de: str
+    para: str
+    tamanho: int = 0
+    seguranca: bool = False
+    aplicativo: bool = False
+    icone: str = ""
+
+
+@dataclass
+class Busca:
+    itens: list = field(default_factory=list)
+    erros: list = field(default_factory=list)
+    quando: float = 0.0
+
+    @property
+    def baixar(self):
+        return sum(i.tamanho for i in self.itens)
+
+
+def interpretar_apt(simulacao, enderecos=""):
+    tamanhos = {}
+    for m in re.finditer(r"^'[^']*' (\S+)_\S+?_\w+\.deb (\d+) ", enderecos, re.M):
+        tamanhos[m[1]] = int(m[2])
+    achados = []
+    for m in re.finditer(r"^Inst (\S+) (?:\[([^\]]*)\] )?\((\S+) ([^)]*)\)", simulacao, re.M):
+        nome = m[1].split(":")[0]
+        achados.append(Atualizacao(DEB, m[1], nome, m[2] or "", m[3], tamanhos.get(nome, 0), "-security" in m[4]))
+    return achados
+
+
+def interpretar_flatpak(saida, instalados):
+    """`instalados` é {id: (nome, versão)} dos aplicativos; o resto são partes comuns."""
+    achados, vistos = [], set()
+    for linha in saida.splitlines():
+        c = (linha.split("\t") + ["", "", ""])[:4]
+        if not c[0] or c[0] in vistos:
+            continue
+        vistos.add(c[0])
+        nome, versao = instalados.get(c[0], ("", ""))
+        achados.append(Atualizacao(FLATPAK, c[0], nome or c[1] or c[0], versao, c[2], tamanho_em_bytes(c[3]),
+                                   aplicativo=c[0] in instalados, icone=c[0]))
+    return achados
+
+
+def interpretar_snap(saida):
+    linhas = saida.splitlines()
+    if not linhas or not linhas[0].startswith("Name"):
+        return []
+    achados = []
+    for linha in linhas[1:]:
+        c = linha.split()
+        if len(c) >= 4:
+            achados.append(Atualizacao(SNAP, c[0], c[0], "", c[1], tamanho_em_bytes(c[3]), aplicativo=True))
+    return achados
+
+
+def procurar(apps=()):
+    """`apps` são os aplicativos já listados, para mostrar nome e ícone conhecidos."""
+    b = Busca(quando=ultima_busca())
+    if shutil.which("apt-get"):
+        r = rodar([APT[0], "-s", *APT[1:]], tempo=120)
+        if r.returncode == 0:
+            b.itens += interpretar_apt(r.stdout, rodar([APT[0], "--print-uris", "-y", *APT[1:]], tempo=120).stdout)
+        else:
+            b.erros.append("apt: " + resumo_erro(r))
+    if shutil.which("flatpak"):
+        instalados = {}
+        for linha in rodar(["flatpak", "list", "--app", "--columns=application,name,version"]).stdout.splitlines():
+            c = (linha.split("\t") + ["", ""])[:3]
+            instalados[c[0]] = (c[1], c[2])
+        r = rodar(["flatpak", "remote-ls", "--updates", "--columns=application,name,version,download-size"], tempo=120)
+        if r.returncode == 0:
+            b.itens += interpretar_flatpak(r.stdout, instalados)
+        else:
+            b.erros.append("Flatpak: " + resumo_erro(r))
+    if shutil.which("snap"):
+        r = rodar(["snap", "refresh", "--list"], tempo=120)
+        if r.returncode == 0:
+            b.itens += interpretar_snap(r.stdout)
+        else:
+            b.erros.append("Snap: " + resumo_erro(r))
+    conhecidos = {(a.tipo, a.id.split(":")[0]): a for a in apps}
+    for i in b.itens:
+        if a := conhecidos.get((i.tipo, i.id.split(":")[0])):
+            i.nome, i.icone, i.aplicativo = a.nome, a.icone, True
+    b.itens.sort(key=lambda i: (not i.aplicativo, i.nome.casefold()))
+    return b
+
+
+def ultima_busca():
+    """Quando o sistema baixou a lista de novidades pela última vez."""
+    horas = []
+    for c in ("/var/lib/apt/periodic/update-success-stamp", "/var/cache/apt/pkgcache.bin", "/var/lib/apt/lists"):
+        try:
+            horas.append(os.stat(c).st_mtime)
+        except OSError:
+            pass
+    return horas[0] if horas else 0.0
+
+
+def buscar_de_novo():
+    r = rodar(["pkexec", "/usr/bin/apt-get", "-o", "DPkg::Lock::Timeout=60", "update"], tempo=None)
+    if r.returncode == 126:
+        raise Cancelado()
+    if r.returncode != 0:
+        raise Falha("Não deu para buscar as novidades. " + resumo_erro(r))
+
+
+def comando(tipos):
+    partes = [ATUALIZAR[t] for t in ATUALIZAR if t in tipos]
+    # Sem o trap, fechar o Faxina à força derrubaria o apt no meio da instalação.
+    return ["pkexec", "/bin/sh", "-c", "trap '' PIPE; r=0; " + "; ".join(partes) + "; exit $r"] if partes else []
+
+
+class Andamento:
+    """Transforma o que o apt e o Flatpak escrevem em uma fração de 0 a 1 e uma frase."""
+
+    PESOS = {"baixar": 2, "instalar": 3, "snap": 1, "flatpak": 2}
+
+    def __init__(self, itens):
+        tipos = {i.tipo for i in itens}
+        self.fases = [f for f in self.PESOS if (DEB if f in ("baixar", "instalar") else f) in tipos]
+        self.nomes = {i.id.split(":")[0]: i.nome for i in itens}
+        self.flatpaks = max(1, sum(i.tipo == FLATPAK for i in itens))
+        self.fracao, self.frase, self.vistos, self.atual = 0.0, "Preparando", 0, ""
+
+    def ir(self, fase, parte, frase):
+        self.frase, self.atual = frase, fase
+        if fase in self.fases:
+            antes = sum(self.PESOS[f] for f in self.fases[:self.fases.index(fase)])
+            total = sum(self.PESOS[f] for f in self.fases)
+            # Nunca anda para trás, e só chega a 100% quando tudo termina.
+            self.fracao = max(self.fracao, min(0.99, (antes + self.PESOS[fase] * min(1.0, parte)) / total))
+
+    def ler(self, linha):
+        """Devolve True se a linha era de andamento."""
+        if m := re.search(r"\b(dl|pm)status:(.+?):(\d+(?:[.,]\d+)?):(.*)", linha):
+            parte = float(m[3].replace(",", ".")) / 100
+            if m[1] == "dl":
+                n = re.search(r"file (\d+) of (\d+)", m[4])
+                self.ir("baixar", parte, f"Baixando {n[1]} de {n[2]}" if n else "Baixando")
+            else:
+                pacote = m[2].split(":")[0]
+                nome = self.nomes.get(pacote)
+                self.ir("instalar", parte, f"Instalando {nome}" if nome else "Instalando")
+            return True
+        if m := re.match(r"faxina:(\w+)", linha):
+            self.ir(m[1], 0, "Atualizando os Snaps. Esta parte pode ficar parada por alguns minutos" if m[1] == "snap" else "Preparando")
+            return True
+        if self.atual == "flatpak" and (m := re.match(r"(?:Installing|Updating) (?:(?:app|runtime)/)?([\w.-]+)", linha)):
+            self.ir("flatpak", self.vistos / self.flatpaks, f"Atualizando {self.nomes.get(m[1], 'partes comuns dos Flatpaks')}")
+            self.vistos += 1
+        return False
+
+
+def instalar(itens, ao_andar=lambda fracao, frase: None):
+    """`ao_andar` é chamado fora da interface."""
+    tipos, falhas, a = {i.tipo for i in itens}, [], Andamento(itens)
+
+    def ler(linha):
+        antes = (a.fracao, a.frase)
+        era = a.ler(linha)
+        if (a.fracao, a.frase) != antes:
+            ao_andar(a.fracao, a.frase)
+        return era
+    if c := comando(tipos):
+        r = rodar_vivo(c, ler)
+        if r.returncode == 126:
+            raise Cancelado()
+        if r.returncode != 0:
+            falhas.append(resumo_erro(r))
+    if FLATPAK in tipos:
+        a.ir("flatpak", 0, "Atualizando os Flatpaks")
+        ao_andar(a.fracao, a.frase)
+        r = rodar_vivo(["flatpak", "update", "-y", "--noninteractive"], ler)
+        if r.returncode != 0:
+            falhas.append(resumo_erro(r))
+    if falhas:
+        raise Falha("Nem tudo foi atualizado. " + " ".join(falhas))

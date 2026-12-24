@@ -1,0 +1,37 @@
+name: Algo deu errado
+description: O Faxina travou, mostrou um erro ou fez algo estranho
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Obrigado por contar! Quanto mais detalhe, mais fácil fica achar o defeito.
+  - type: textarea
+    id: aconteceu
+    attributes:
+      label: O que aconteceu?
+      description: O que você clicou, o que esperava e o que apareceu. Pode arrastar uma captura de tela para cá.
+    validations: { required: true }
+  - type: input
+    id: sistema
+    attributes:
+      label: Qual é o seu sistema?
+      placeholder: Linux Mint 22.1, Zorin OS 18, Ubuntu 24.04…
+    validations: { required: true }
+  - type: input
+    id: versao
+    attributes:
+      label: Versão do Faxina
+      description: No menu de três linhas, em Sobre o Faxina.
+    validations: { required: true }
+  - type: dropdown
+    id: formato
+    attributes:
+      label: Como você instalou?
+      options: [Arquivo .deb, AppImage, Pelo código]
+    validations: { required: true }
+  - type: textarea
+    id: terminal
+    attributes:
+      label: O que aparece no terminal (opcional)
+      description: Abra um terminal, digite `faxina`, repita o que deu errado e cole aqui. Confira antes se não há nome de arquivo que você não queira mostrar.
+      render: text

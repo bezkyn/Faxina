@@ -1,0 +1,73 @@
+# A cada merge na main: testa, cria a tag e publica o .deb e o AppImage.
+# Mudou só documentação? Então não sai versão nova.
+name: Publicar
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - ".github/ISSUE_TEMPLATE/**"
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  numero:
+    name: Escolher o número
+    runs-on: ubuntu-24.04
+    outputs:
+      versao: ${{ steps.n.outputs.versao }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: n
+        run: echo "versao=$(bash ferramentas/proxima-versao.sh)" | tee -a "$GITHUB_OUTPUT"
+
+  testes:
+    needs: numero
+    uses: ./.github/workflows/testes.yml
+    with:
+      versao: ${{ needs.numero.outputs.versao }}
+
+  publicar:
+    name: Tag e lançamento
+    needs: [numero, testes]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSAO: ${{ needs.numero.outputs.versao }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: pacotes
+          path: dist/
+      - name: Anotar a versão no projeto
+        run: |
+          bash ferramentas/carimbar.sh "$VERSAO"
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -am "Versão $VERSAO"
+            # Se alguém fez outro merge enquanto os testes rodavam, a versão dele vem em seguida.
+            git push origin HEAD:main || echo "::warning::A main andou. O número fica anotado só na tag."
+          fi
+      - name: Publicar
+        run: |
+          (cd dist && sha256sum faxina.deb Faxina.AppImage > SHA256SUMS)
+          bash ferramentas/notas.sh "$VERSAO" > notas.md
+          git tag "v$VERSAO"
+          git push origin "v$VERSAO"
+          gh release create "v$VERSAO" --verify-tag --title "Faxina $VERSAO" --notes-file notas.md --generate-notes \
+            dist/faxina.deb dist/Faxina.AppImage dist/Faxina.AppImage.zsync dist/SHA256SUMS
