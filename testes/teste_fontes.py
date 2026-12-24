@@ -1603,13 +1603,21 @@ class NovaVersao(ComPastaPropria):
     def test_reconhece_a_si_mesmo(self):
         a = f.App
         with mock.patch.object(novaversao, "RAIZ", "/usr/share/faxina"):
-            self.assertTrue(novaversao.sou_eu(a(f.DEB, "faxina", "Faxina")))
-            self.assertFalse(novaversao.sou_eu(a(f.DEB, "vlc", "VLC")))
+            with mock.patch.object(f, "base_fedora", return_value=False):
+                self.assertEqual(novaversao.forma(), novaversao.DEB)
+                self.assertTrue(novaversao.sou_eu(a(f.DEB, "faxina", "Faxina")))
+                self.assertFalse(novaversao.sou_eu(a(f.DEB, "vlc", "VLC")))
+            with mock.patch.object(f, "base_fedora", return_value=True):
+                self.assertEqual(novaversao.forma(), novaversao.RPM)
+                self.assertTrue(novaversao.sou_eu(a(f.RPM, "faxina", "Faxina")))
+                self.assertFalse(novaversao.sou_eu(a(f.DEB, "faxina", "Faxina")))
             caminho, dentro = self.appimage()
             with dentro:
                 self.assertTrue(novaversao.sou_eu(a(f.APPIMAGE, os.path.realpath(caminho), "Faxina")))
                 self.assertFalse(novaversao.sou_eu(a(f.DEB, "faxina", "Faxina")))
         self.assertFalse(novaversao.sou_eu(a(f.DEB, "faxina", "Faxina")))
+        self.assertIn("dnf5 install -y", novaversao.INSTALAR_RPM)
+        self.assertEqual(subprocess.run(["sh", "-n", "-c", novaversao.INSTALAR_RPM]).returncode, 0)
 
     def test_nao_volta_para_versao_antiga(self):
         self.lancar(versao="v0.0.1")
