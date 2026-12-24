@@ -41,6 +41,8 @@ O que você apagar aqui vai para a lixeira.
 
 Junta as novidades do sistema, do Flatpak e do Snap em um botão só, com as correções de segurança em primeiro lugar. Enquanto atualiza, o computador não entra em suspensão.
 
+A parte **O próprio Faxina** mostra se já saiu uma versão nova dele e instala em um clique. Ele procura uma vez por dia, e dá para desligar.
+
 ## Privacidade
 
 ![Privacidade](imagens/privacidade.png)

@@ -7,7 +7,7 @@ import sys
 import traceback
 import unicodedata
 
-from . import demonstracao, fontes, limpeza, telas_sistema
+from . import demonstracao, fontes, limpeza, novaversao, telas_sistema
 from .base import Gdk, GLib, Graphene, Gsk, Gtk
 from .janela import AVANCADO, ID, MENU, RAIZ, Aplicativo
 from .tela_lentidao import Lentidao
@@ -15,6 +15,7 @@ from .telas import aplicar_tema
 
 FUNDO = {"escuro": "#4a6fa5", "claro": "#bcd0ea"}
 ESCALA, MARGEM = 2, 56
+CANTO = 15  # a curva da janela na libadwaita
 
 
 def nome_de_arquivo(n, titulo):
@@ -38,10 +39,16 @@ def fotografar(janela, caminho, cor):
     tela.scale(ESCALA, ESCALA)
     tela.append_color(fundo, Graphene.Rect().init(0, 0, total_l, total_a))
     contorno = Gsk.RoundedRect()
-    contorno.init_from_rect(Graphene.Rect().init(MARGEM, MARGEM, largura, altura), 12)
+    # Mais curvo que a janela, para a sombra continuar por baixo dela e não sobrar uma fresta no canto.
+    contorno.init_from_rect(Graphene.Rect().init(MARGEM, MARGEM, largura, altura), CANTO + 9)
     tela.append_outset_shadow(contorno, sombra, 0, 10, 0, 32)
     tela.translate(Graphene.Point().init(MARGEM, MARGEM))
+    # A janela traz a própria sombra, que apareceria como uma pontinha fora da curva.
+    recorte = Gsk.RoundedRect()
+    recorte.init_from_rect(Graphene.Rect().init(0, 0, largura, altura), CANTO)
+    tela.push_rounded_clip(recorte)
     tela.append_node(no)
+    tela.pop()
     area = Graphene.Rect().init(0, 0, total_l * ESCALA, total_a * ESCALA)
     return janela.get_native().get_renderer().render_texture(tela.to_node(), area).save_to_png(caminho)
 
@@ -94,6 +101,12 @@ class Fotografo:
             self.filtrar_espaco("Arquivos grandes")
             self.janela.abrir("atualizacoes")
             a = t["atualizacoes"]
+            minha, a.versao.versao = a.versao.versao, "9.0.0"
+            novaversao.forma = lambda: novaversao.DEB
+            a.versao.mostrar()
+            yield tema, "atualizacoes", nome_de_arquivo(len(secoes) + 16, "Versão nova do Faxina")
+            a.versao.versao = minha
+            a.versao.mostrar()
             for peca, sim in ((a.botao, False), (a.de_novo, False), (a.andando, True)):
                 peca.set_visible(sim)
             a.frase.set_label("Não desligue o computador. Pode levar vários minutos.")

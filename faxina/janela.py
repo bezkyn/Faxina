@@ -3,12 +3,13 @@
 
 import glob
 import os
+import subprocess
 import sys
 import traceback
 
 from gi.repository import Gio
 
-from . import VERSAO, config, demonstracao, fontes, historico, limpeza, repetidos, verificacao
+from . import VERSAO, config, demonstracao, fontes, historico, limpeza, novaversao, repetidos, verificacao
 from .base import Adw, Gdk, GLib, Graphene, Gtk, css, esc, linhas, texto
 from .telas import Aplicativos, Inicializacao, Limpeza, Preferencias, aplicar_tema
 from .tela_historico import Historico
@@ -102,6 +103,8 @@ class Janela(Adw.ApplicationWindow):
         self.menu.select_row(self.menu.get_row_at_index(0))
         self.recarregar()
         self.telas["visao"].verificar()
+        if not getattr(app, "autoteste", False):
+            self.telas["atualizacoes"].versao.ao_abrir()
 
     def criar_item(self, chave, icone, nome):
         caixa = Gtk.Box(spacing=12)
@@ -233,6 +236,7 @@ class Aplicativo(Adw.Application):
         super().__init__(application_id=ID + ("Teste" if autoteste else ""))
         self.autoteste, self.inicial = autoteste, inicial
         self.falhou = self.terminou = False
+        self.reabrir = False  # acabou de se atualizar
 
     def do_startup(self):
         Adw.Application.do_startup(self)
@@ -433,4 +437,8 @@ def principal():
             app.activate_action("limpeza", None)
             app.get_dbus_connection().flush_sync(None)
             return 0
-    return app.run([a for a in sys.argv if a != "--limpeza"])
+    codigo = app.run([a for a in sys.argv if a != "--limpeza"])
+    if app.reabrir:
+        comando, ambiente = novaversao.reabertura()
+        subprocess.Popen(comando, env=ambiente, cwd="/", stdin=subprocess.DEVNULL, start_new_session=True)
+    return codigo

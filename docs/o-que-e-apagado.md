@@ -7,7 +7,7 @@ Entregar a limpeza do computador para um programa pede confiança. Esta página 
 - **Você vê antes.** Toda limpeza abre uma lista com o nome, o lugar e o tamanho de cada item. Nada sai antes de você confirmar.
 - **Só sai o que estava na lista.** Se um arquivo chegar à lixeira depois da revisão, ele fica. A exceção são os pacotes baixados, os relatórios de falha e os registros antigos, que o próprio sistema limpa por inteiro.
 - **Sozinho, ele não apaga nada.** O lembrete só avisa.
-- **Nada sai do seu computador.** Não há conta, estatística nem envio de dados. A internet é usada apenas para buscar atualizações e baixar pacotes, pelos programas do sistema.
+- **Nada sai do seu computador.** Não há conta, estatística nem envio de dados. A internet serve para buscar atualizações e baixar pacotes. Uma vez por dia, ao abrir, o Faxina também pergunta ao GitHub qual é a versão mais nova dele, sem mandar nada sobre você. Dá para desligar em **Atualizações**.
 
 ## Limpeza
 
@@ -90,4 +90,4 @@ Ele só aceita o que está na sua pasta pessoal ou em discos externos, e nunca a
 
 Só para o que é do sistema: pacotes, registros, serviços e repositórios. Quem pede é a janela do próprio sistema, então o Faxina não vê a sua senha. Ao cancelar, nada é feito.
 
-Os comandos que rodam como administrador são textos fixos no código. Dá para ler todos em [`limpeza.py`](../faxina/limpeza.py), [`fontes.py`](../faxina/fontes.py), [`backups.py`](../faxina/backups.py), [`atualizacoes.py`](../faxina/atualizacoes.py), [`servicos.py`](../faxina/servicos.py) e [`repositorios.py`](../faxina/repositorios.py).
+Os comandos que rodam como administrador são textos fixos no código. Dá para ler todos em [`limpeza.py`](../faxina/limpeza.py), [`fontes.py`](../faxina/fontes.py), [`backups.py`](../faxina/backups.py), [`atualizacoes.py`](../faxina/atualizacoes.py), [`servicos.py`](../faxina/servicos.py), [`repositorios.py`](../faxina/repositorios.py) e [`novaversao.py`](../faxina/novaversao.py).

@@ -45,9 +45,15 @@ Se você ligar o lembrete de limpeza e depois mudar o AppImage de pasta, ligue o
 
 ## Atualizar
 
-Baixe a versão nova e repita os passos. Suas preferências, seu histórico e seus backups continuam no lugar.
+O Faxina avisa quando sai uma versão nova. Em **Atualizações**, clique em **Atualizar**: ele baixa, confere se o arquivo é igual ao publicado e instala. Suas preferências, seu histórico e seus backups continuam no lugar.
 
-O Faxina ainda não avisa quando sai uma versão nova. Para receber um e-mail do GitHub, clique em **Watch**, no alto da página do projeto, depois em **Custom** e marque **Releases**.
+- No `.deb`, o sistema pede a sua senha.
+- No AppImage, o arquivo novo fica no lugar do antigo, com o mesmo nome.
+- Se você abre o Faxina por uma pasta, o botão leva à página do projeto, e a troca é com você.
+
+Não quer que ele procure sozinho? Desligue **Procurar sozinho** nessa mesma tela. O botão continua lá.
+
+Até a 0.13 esse botão não existia. Se a sua é uma dessas, baixe a nova e repita os passos de cima, só desta vez.
 
 ## Remover
 

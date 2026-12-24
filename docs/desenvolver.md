@@ -30,6 +30,7 @@ A lógica não sabe que existe janela. Isso deixa os testes rápidos e permite r
 | `metadados.py` | Lê os dados escondidos e cria a cópia limpa |
 | `espaco.py`, `repetidos.py`, `lentidao.py`, `emuso.py`, `verificacao.py` | O que só olha |
 | `atualizacoes.py`, `servicos.py`, `repositorios.py`, `processos.py`, `inicio.py` | O que conversa com o sistema |
+| `novaversao.py` | Procura, confere e instala a versão nova do próprio Faxina |
 | `config.py`, `historico.py`, `lembrete.py` | Preferências, histórico e aviso |
 | `janela.py`, `telas*.py`, `tela_*.py`, `base.py` | A interface |
 | `vassoura.py`, `maquina.py`, `animacao.py` | As animações, desenhadas com formas simples |
