@@ -38,7 +38,7 @@ glib-compile-schemas "$S/glib-2.0/schemas"
 
 echo "== Bibliotecas"
 # Estas são sempre as do computador: conversam com o driver de vídeo, com a sessão ou com módulos já instalados nele.
-FORA='^(ld-linux.*|lib(c|m|dl|rt|pthread|resolv|util|anl|stdc\+\+|gcc_s|GL|EGL|GLX|GLdispatch|OpenGL|GLESv2|drm|gbm|X11|X11-xcb|xcb|Xau|Xdmcp|wayland-client|wayland-egl|glib-2.0|gobject-2.0|gio-2.0|gmodule-2.0|gthread-2.0|z|expat|fontconfig|freetype|harfbuzz|systemd|udev|selinux|mount|blkid|com_err|uuid|asound|p11-kit|dbus-1))\.so.*$'
+FORA='^(ld-linux.*|lib(c|m|dl|rt|pthread|resolv|util|anl|stdc\+\+|gcc_s|GL|EGL|GLX|GLdispatch|OpenGL|GLESv2|drm|gbm|X11|X11-xcb|xcb|Xau|Xdmcp|wayland-client|wayland-egl|glib-2.0|gobject-2.0|gio-2.0|gmodule-2.0|gthread-2.0|z|expat|fontconfig|freetype|harfbuzz|systemd|udev|selinux|mount|blkid|asound|dbus-1))\.so.*$'
 mapfile -t SEMENTES < <(ls "$TRIO"/libgtk-4.so.1 "$TRIO"/libadwaita-1.so.0 "$TRIO"/libgirepository-1.0.so.1 "$L/libpixbufloader-svg.so" \
                            "$L"/python3.12/lib-dynload/*.so "$L"/python3/dist-packages/gi/*.so "$D/usr/bin/python3.12")
 cp -L "$TRIO"/libgtk-4.so.1 "$TRIO"/libadwaita-1.so.0 "$TRIO"/libgirepository-1.0.so.1 "$L/"
