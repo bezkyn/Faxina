@@ -17,6 +17,7 @@ OFICIAIS = ("ubuntu.com", "zorinos.com", "zorin.com", "debian.org", "linuxmint.c
 PARTES_DO_SISTEMA = {"universe", "multiverse", "restricted", "non-free-firmware"}
 PASTA = "/etc/apt"
 PASTA_FEDORA = "/etc/yum.repos.d"
+PASTA_DNF5 = "/usr/share/dnf5/repos.d"
 OFICIAIS_FEDORA = {"fedora", "updates", "updates-testing", "fedora-cisco-openh264", "fedora-modular", "updates-modular"}
 LINHA = re.compile(r"^(?P<fora>\s*#\s*)?deb\s+(?:\[[^\]]*\]\s+)?(?P<uri>cdrom:\[[^\]]*\]\S*|[a-z+]+:\S+)\s+(?P<resto>.*)$")
 SECAO = re.compile(r"^\s*\[([^\]]+)\]\s*$")
@@ -154,9 +155,13 @@ def pasta_padrao():
 
 
 def listar(pasta=None):
-    pasta = pasta_padrao() if pasta is None else pasta
+    padrao = pasta is None
+    pasta = pasta_padrao() if padrao else pasta
     achados = []
     caminhos = [f"{pasta}/sources.list", *sorted(glob.glob(f"{pasta}/sources.list.d/*")), *sorted(glob.glob(f"{pasta}/*.repo"))]
+    if padrao and fontes.base_fedora() and os.path.isdir(PASTA_DNF5):
+        no_etc = {os.path.basename(c) for c in glob.glob(f"{pasta}/*.repo")}
+        caminhos += [c for c in sorted(glob.glob(f"{PASTA_DNF5}/*.repo")) if os.path.basename(c) not in no_etc]
     for caminho in caminhos:
         funcao = (interpretar_list if caminho.endswith(".list")
                   else interpretar_sources if caminho.endswith(".sources")
@@ -164,7 +169,11 @@ def listar(pasta=None):
         if funcao and os.path.isfile(caminho):
             try:
                 with open(caminho, encoding="utf-8", newline="") as arq:
-                    achados += funcao(arq.read(), caminho)
+                    itens = funcao(arq.read(), caminho)
+                if caminho.startswith(PASTA_DNF5 + os.sep):
+                    for r in itens:
+                        r.oficial = True
+                achados += itens
             except (OSError, UnicodeError):
                 continue  # arquivo restrito ao administrador
     return sorted(achados, key=lambda r: (r.oficial, r.nome.casefold(), r.detalhe))
