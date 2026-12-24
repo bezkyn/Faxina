@@ -4,7 +4,7 @@
 import os
 import time
 
-from . import backups, config, fontes, historico, inicio, lembrete, limpeza, sobras, vassoura
+from . import backups, config, fontes, historico, inicio, lembrete, limpeza, novaversao, sobras, vassoura
 from .animacao import Animacao
 from .base import Adw, Gio, GLib, Gtk, coluna, em_segundo_plano, esc, linhas, lista, pagina, texto
 
@@ -404,8 +404,13 @@ class Aplicativos(Adw.Bin):
         if restos:
             peca, marcadas = self.lista_de_sobras(restos)
             extra.append(peca)
-        guardar = Gtk.CheckButton(label="Fazer backup antes, para poder restaurar", active=True)
-        extra.append(guardar)
+        eu = novaversao.sou_eu(app)
+        guardar = Gtk.CheckButton(label="Fazer backup antes, para poder restaurar", active=not eu)
+        if eu:  # sem o Faxina, não haveria por onde restaurar
+            extra.append(texto("Este é o próprio Faxina. Ele fecha quando terminar. Os backups de outros aplicativos ficam guardados, "
+                               "mas só dá para restaurar com o Faxina instalado.", "warning", wrap=True, justify=Gtk.Justification.CENTER))
+        else:
+            extra.append(guardar)
         self.janela.perguntar(f"Remover {app.nome}?", corpo, "Remover",
                               lambda: self.remover(app, bool(apagar and apagar.get_active()), previa.outros,
                                                    guardar.get_active(), marcadas()), extra)
@@ -451,6 +456,9 @@ class Aplicativos(Adw.Bin):
                 if ficaram:
                     self.janela.mostrar_erro("Alguns arquivos ficaram", "Não consegui mandar para a lixeira:\n"
                                              + "\n".join(limpeza.curto(c) for c in ficaram))
+                if novaversao.sou_eu(app):
+                    self.janela.mostrar_erro("O Faxina foi removido", "Ele vai fechar agora. Obrigado por ter usado.", self.janela.get_application().quit)
+                    return
                 self.janela.recarregar()
         em_segundo_plano(tarefa, pronto)
 

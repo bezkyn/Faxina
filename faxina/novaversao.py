@@ -52,6 +52,13 @@ def forma():
     return DEB if RAIZ == "/usr/share/faxina" else PASTA
 
 
+def sou_eu(app):
+    """`app`, da lista de aplicativos, é este Faxina que está aberto?"""
+    f = forma()
+    return (f == DEB and (app.tipo, app.id.split(":")[0]) == ("deb", "faxina")) or \
+        (f == APPIMAGE and app.tipo == "appimage" and app.id == os.path.realpath(appimage.caminho()))
+
+
 def abrir(endereco):
     # Só quem procura uma versão precisa disto, e carregar demora.
     import urllib.error
