@@ -185,7 +185,19 @@ def familia(repo):
     onde = f"{repo.nome} {repo.endereco}".casefold()
     if "fedora" in onde:
         return "Fedora"
-    return "Zorin OS" if "zorin" in onde else "Linux Mint" if "mint" in onde else "Debian" if "debian" in onde else "Ubuntu"
+    if "rpm fusion" in onde or "rpmfusion" in onde:
+        return "RPM Fusion"
+    if "google chrome" in onde or "google.com" in onde:
+        return "Google Chrome"
+    if "terra" in onde:
+        return "Terra"
+    if "zorin" in onde:
+        return "Zorin OS"
+    if "mint" in onde:
+        return "Linux Mint"
+    if "debian" in onde:
+        return "Debian"
+    return "Fedora" if repo.arquivo.endswith(".repo") else "Ubuntu"
 
 
 def sem_repetir(textos):
