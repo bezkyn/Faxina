@@ -6,7 +6,7 @@ O que mudou em cada versão, contado para quem usa.
 
 A tela **Privacidade** cresceu e ganhou duas abas.
 
-- **Dados escondidos.** Uma foto pode levar junto o lugar onde você estava, e um documento, o seu nome. O Faxina mostra o que cada arquivo conta e cria uma cópia sem isso. O original não muda, e a foto não perde qualidade. Vale para JPG, PNG, WebP, PDF, Word, Excel, PowerPoint e LibreOffice.
+- **Dados escondidos.** Sabe a foto do sofá que você vai vender na internet? Ela pode levar junto o endereço da sua casa, sem aparecer em lugar nenhum. O Faxina mostra o que está escondido e faz uma cópia sem isso, para você postar ou enviar. A sua foto continua como está, com a data e o lugar que o seu álbum usa, e a cópia não perde qualidade. Vale para JPG, PNG, WebP, PDF, Word, Excel, PowerPoint e LibreOffice.
 - **Em uso agora.** Mostra quem está com a câmera e o microfone neste momento, e quais dos seus programas estão conectados à internet.
 
 O `.deb` agora instala junto o `qpdf`, um programa pequeno que abre os PDFs.

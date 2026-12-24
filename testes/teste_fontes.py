@@ -635,7 +635,8 @@ class EmUso(unittest.TestCase):
         self.assertEqual(emuso.interpretar_rede(texto), {"22": ("192.0.2.14", 443)})
         self.assertEqual(emuso.interpretar_rede("x\n 0: 0:1 0000000000000000FFFF00000E0200C0:01BB 01 a b 0 0 0 5"), {"5": ("192.0.2.14", 443)})
         self.assertEqual(emuso.descrever("192.168.0.9", 631), "Aparelho da sua rede")
-        self.assertEqual(emuso.descrever("8.8.8.8", 443), "Site ou serviço protegido")
+        for ip in ("8.8.8.8", "203.0.113.20", "2606:4700::1111"):
+            self.assertEqual(emuso.descrever(ip, 443), "Site ou serviço protegido")
 
     def test_quem_grava_no_pipewire(self):
         def no(i, classe, estado="running", **props):
