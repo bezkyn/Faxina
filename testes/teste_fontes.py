@@ -34,10 +34,17 @@ def gravar(caminho, conteudo):
 
 
 class Leitura(unittest.TestCase):
-    def test_so_abre_na_familia_do_debian(self):
+    def test_so_abre_em_sistemas_suportados(self):
         for faltam, certo in (((), True), (("apt-get",), False), (("dpkg-query",), False)):
             with mock.patch.object(f.shutil, "which", side_effect=lambda n, faltam=faltam: None if n in faltam else "/usr/bin/" + n):
                 self.assertEqual(f.base_debian(), certo)
+        for faltam, certo in (((), True), (("dnf5",), False), (("rpm",), False)):
+            with mock.patch.object(f.shutil, "which", side_effect=lambda n, faltam=faltam: None if n in faltam else "/usr/bin/" + n):
+                self.assertEqual(f.base_fedora(), certo)
+        with mock.patch.object(f, "base_debian", return_value=False), mock.patch.object(f, "base_fedora", return_value=True):
+            self.assertTrue(f.suportado())
+        with mock.patch.object(f, "base_debian", return_value=False), mock.patch.object(f, "base_fedora", return_value=False):
+            self.assertFalse(f.suportado())
 
     def test_tamanhos(self):
         self.assertEqual(f.tamanho_em_bytes("412.5\u00a0MB"), 412_500_000)
@@ -58,7 +65,10 @@ class Leitura(unittest.TestCase):
             self.assertEqual(d["Name"], "Arquivos")
             self.assertTrue(f.aparece_no_menu(d))
             self.assertFalse(f.aparece_no_menu({**d, "NoDisplay": "true"}))
-            self.assertFalse(f.aparece_no_menu({**d, "OnlyShowIn": "KDE;"}))
+            with mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "GNOME"}):
+                self.assertFalse(f.aparece_no_menu({**d, "OnlyShowIn": "KDE;"}))
+            with mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "ubuntu:KDE"}):
+                self.assertTrue(f.aparece_no_menu({**d, "OnlyShowIn": "KDE;"}))
 
     def test_traducao_do_pacote_de_idioma(self):
         with tempfile.TemporaryDirectory() as t:
@@ -70,6 +80,11 @@ class Leitura(unittest.TestCase):
     def test_donos(self):
         saida = "vlc-bin, vlc: /usr/share/applications/vlc.desktop\ndiversion by x from: /y\n"
         self.assertEqual(f.interpretar_donos(saida), {"/usr/share/applications/vlc.desktop": "vlc-bin"})
+
+    def test_donos_rpm(self):
+        caminhos = ["/usr/share/applications/vlc.desktop", "/usr/share/applications/manual.desktop"]
+        saida = "vlc\nfile /usr/share/applications/manual.desktop is not owned by any package\n"
+        self.assertEqual(f.interpretar_donos_rpm(caminhos, saida), {"/usr/share/applications/vlc.desktop": "vlc"})
 
     def test_flatpak(self):
         apps = f.interpretar_flatpak("org.gimp.GIMP\tGIMP\t412.5 MB\tsystem\norg.x.Y\tY\t1.0 GB\tuser\n")
@@ -147,6 +162,27 @@ class Remocao(unittest.TestCase):
         self.assertNotIn("--delete-data", f.comando(app))
         self.assertIn("--delete-data", f.comando(app, True))
         self.assertEqual(f.comando(f.App(f.APPIMAGE, "/a", "A", atalhos=["/b"])), ["gio", "trash", "--", "/a", "/b"])
+        rpm = f.App(f.RPM, "vlc", "VLC")
+        self.assertEqual(f.comando(rpm)[:2], ["pkexec", "/bin/sh"])
+        self.assertIn("dnf5 remove -y", f.comando(rpm)[3])
+
+    def test_previa_e_bloqueio_rpm(self):
+        rpm = f.App(f.RPM, "fzf", "fzf")
+        saida = (
+            "Package  Arch    Version          Repository  Size\n"
+            "Removing:\n"
+            " fzf     x86_64  0:0.75.0-2.fc45  updates     5.7 MiB\n"
+            "Removing unused dependencies:\n"
+            " dep-a   x86_64  0:1.0-1.fc45     fedora      1.0 MiB\n"
+            "\nTransaction Summary:\n"
+            "Operation aborted by the user.\n"
+        )
+        with mock.patch.object(f, "rodar", return_value=resposta(1, saida)):
+            p = f.prever(rpm)
+        self.assertEqual((p.outros, p.bloqueio), (["dep-a"], ""))
+        with mock.patch.object(f, "rodar", return_value=resposta(1, "Removing:\n dnf5  x86_64  0:5.4-1  fedora  1 MiB\nOperation aborted by the user.\n")):
+            self.assertIn("essenciais", f.prever(rpm).bloqueio)
+        self.assertTrue(f.parte_do_sistema(f.App(f.RPM, "konsole", "")))
 
 
 class Sistema(unittest.TestCase):
