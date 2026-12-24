@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>local.faxina.Faxina</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Faxina</name>
+  <summary>Limpeza do sistema e remoção de aplicativos</summary>
+  <developer id="local.faxina"><name>Juscelino</name></developer>
+  <description>
+    <p>Cuida do computador em linguagem simples: limpa arquivos desnecessários, mostra o que ocupa espaço, instala atualizações e remove aplicativos com backup.</p>
+    <p>Sempre mostra o que vai ser apagado antes de apagar.</p>
+  </description>
+  <url type="homepage">https://github.com/bezkyn/Faxina</url>
+  <url type="bugtracker">https://github.com/bezkyn/Faxina/issues</url>
+  <screenshots>
+    <screenshot type="default"><image>https://raw.githubusercontent.com/bezkyn/Faxina/main/docs/imagens/visao-geral.png</image></screenshot>
+  </screenshots>
+  <launchable type="desktop-id">local.faxina.Faxina.desktop</launchable>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.12.0" date="2026-12-24"/>
+  </releases>
+</component>

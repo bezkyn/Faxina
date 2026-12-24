@@ -1,0 +1,6 @@
+__pycache__/
+*.log
+telas/
+dist/
+fotos/
+.ruff_cache/
