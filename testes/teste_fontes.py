@@ -538,7 +538,7 @@ class DadosEscondidos(unittest.TestCase):
         c = self.por("praia.jpg", original)
         o = metadados.olhar(c)
         self.assertEqual(o.achados[0], (metadados.LUGAR, "Lugar da foto", "-23.55000, -46.63333"))
-        self.assertIn((metadados.PESSOA, "Autor", "Ana Souza"), o.achados)
+        self.assertIn((metadados.PESSOA, "Nome de quem fez", "Ana Souza"), o.achados)
         self.assertIn("Conteúdo depois da foto", [a[1] for a in o.achados])
         copia = metadados.limpar(c)
         limpo = self.lido(copia)
@@ -577,7 +577,7 @@ class DadosEscondidos(unittest.TestCase):
             return struct.pack(">I", len(c)) + n + c + struct.pack(">I", zlib.crc32(n + c))
         dados = b"\x89PNG\r\n\x1a\n" + bloco(b"IHDR", b"0" * 13) + bloco(b"tEXt", b"Author\0Ana") + bloco(b"caBX", b"selo") + bloco(b"IDAT", b"pontos") + bloco(b"IEND", b"")
         c = self.por("a.png", dados)
-        self.assertEqual([a[1] for a in metadados.olhar(c).achados], ["Autor", "Selo de origem"])
+        self.assertEqual([a[1] for a in metadados.olhar(c).achados], ["Nome de quem fez", "Selo de origem"])
         limpo = self.lido(metadados.limpar(c))
         self.assertEqual(limpo, b"\x89PNG\r\n\x1a\n" + bloco(b"IHDR", b"0" * 13) + bloco(b"IDAT", b"pontos") + bloco(b"IEND", b""))
 
@@ -636,7 +636,7 @@ class EmUso(unittest.TestCase):
         self.assertEqual(emuso.interpretar_rede("x\n 0: 0:1 0000000000000000FFFF00000E0200C0:01BB 01 a b 0 0 0 5"), {"5": ("192.0.2.14", 443)})
         self.assertEqual(emuso.descrever("192.168.0.9", 631), "Aparelho da sua rede")
         for ip in ("8.8.8.8", "203.0.113.20", "2606:4700::1111"):
-            self.assertEqual(emuso.descrever(ip, 443), "Site ou serviço protegido")
+            self.assertEqual(emuso.descrever(ip, 443), "Site ou serviço, com a conversa protegida")
 
     def test_quem_grava_no_pipewire(self):
         def no(i, classe, estado="running", **props):

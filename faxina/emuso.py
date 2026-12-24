@@ -17,8 +17,8 @@ from .processos import Catalogo, Leitor, app_do_cgroup
 CAMERA, MICROFONE = "camera", "microfone"
 # Repassam a câmera e o som para os outros: não são quem está usando.
 REPASSAM = {"pipewire", "wireplumber", "pipewire-pulse", "pulseaudio", "pipewire-media-session"}
-PORTAS = {443: "site ou serviço protegido", 80: "site sem proteção", 993: "e-mail", 995: "e-mail", 587: "envio de e-mail", 465: "envio de e-mail",
-          143: "e-mail", 22: "acesso remoto (SSH)", 53: "busca de endereços", 853: "busca de endereços", 5222: "mensagens", 5228: "avisos do Google",
+PORTAS = {443: "site ou serviço, com a conversa protegida", 80: "site sem proteção", 993: "e-mail", 995: "e-mail", 587: "envio de e-mail", 465: "envio de e-mail",
+          143: "e-mail", 22: "outro computador (SSH)", 53: "busca de endereços", 853: "busca de endereços", 5222: "mensagens", 5228: "avisos do Google",
           123: "acerto do relógio", 3478: "chamada de voz ou vídeo", 5349: "chamada de voz ou vídeo", 6881: "torrent", 51413: "torrent"}
 
 EM_CASA = [ipaddress.ip_network(r) for r in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10")]
@@ -155,7 +155,8 @@ def descrever(ip, porta):
     a = ipaddress.ip_address(ip)
     if any(a in rede for rede in EM_CASA if rede.version == a.version):
         return "Aparelho da sua rede" + (f", {PORTAS[porta]}" if porta in PORTAS else "")
-    return PORTAS.get(porta, f"porta {porta}").capitalize()
+    nome = PORTAS.get(porta, f"serviço desconhecido (porta {porta})")
+    return nome[0].upper() + nome[1:]
 
 
 def interpretar_pipewire(objetos):

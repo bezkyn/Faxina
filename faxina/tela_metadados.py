@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Aba Dados escondidos: mostra o que uma foto ou documento conta e cria uma cópia sem isso."""
+"""Aba Antes de postar: mostra o que uma foto ou documento conta e cria uma cópia sem isso."""
 
 import os
 
@@ -8,15 +8,15 @@ from .base import Adw, Gdk, Gio, GLib, Gtk, coluna, em_segundo_plano, esc, lista
 from .limpeza import curto
 from .metadados import APARELHO, LUGAR, PESSOA, QUANDO
 
-RESUMO = {LUGAR: "onde foi feita", PESSOA: "quem fez", APARELHO: "qual aparelho", QUANDO: "quando"}
+RESUMO = {LUGAR: "onde você estava", PESSOA: "o seu nome", APARELHO: "qual aparelho você usa", QUANDO: "a data"}
 
 
 def frase(achados):
     """Uma linha para quem não vai abrir os detalhes."""
     tipos = [RESUMO[t] for t in (LUGAR, PESSOA, APARELHO, QUANDO) if any(a[0] == t for a in achados)]
     if not tipos:
-        return "Tem dados de programa"
-    return "Conta " + (tipos[0] if len(tipos) == 1 else ", ".join(tipos[:-1]) + " e " + tipos[-1])
+        return "Tem informações do programa usado"
+    return "Mostra " + (tipos[0] if len(tipos) == 1 else ", ".join(tipos[:-1]) + " e " + tipos[-1])
 
 
 class DadosEscondidos(Gtk.Box):
@@ -25,8 +25,12 @@ class DadosEscondidos(Gtk.Box):
     def __init__(self, janela):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=22)
         self.janela, self.olhadas, self.feitas = janela, [], {}
-        self.append(texto("Vai postar ou enviar uma foto? Ela pode mostrar onde você mora, sem você perceber. "
-                          "O Faxina cria uma cópia sem esses dados para você compartilhar. A sua continua como está.", "apoio", wrap=True, justify=Gtk.Justification.CENTER))
+        topo = coluna(6)
+        topo.append(texto("Vai postar ou enviar uma foto?", "chamada", wrap=True, justify=Gtk.Justification.CENTER))
+        topo.append(texto("Toda foto guarda informações que você não vê, como o lugar onde foi tirada. Quem recebe pode descobrir onde você mora. "
+                          "O Faxina faz uma cópia da foto sem essas informações, para você postar tranquilo.",
+                          "apoio", wrap=True, justify=Gtk.Justification.CENTER))
+        self.append(topo)
         self.zona = coluna(14, css_classes=["zona"])
         self.zona.append(Gtk.Image(icon_name="ph-eye-slash-symbolic", pixel_size=56, css_classes=["cor-privacidade"], margin_top=10))
         self.zona.append(texto("Arraste fotos ou documentos para cá", "chamada", wrap=True, justify=Gtk.Justification.CENTER))
@@ -46,14 +50,23 @@ class DadosEscondidos(Gtk.Box):
         self.lista = lista(visible=False)
         self.append(self.lista)
         self.acoes = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER, visible=False)
-        self.limpar = Gtk.Button(label="Criar cópias para compartilhar", css_classes=["principal", "redondo"])
+        self.limpar = Gtk.Button(label="Criar cópia para postar", css_classes=["principal", "redondo"])
         self.limpar.connect("clicked", lambda *_: self.criar_copias())
         self.outros = Gtk.Button(label="Escolher outros", css_classes=["acao"], valign=Gtk.Align.CENTER)
         self.outros.connect("clicked", lambda *_: self.recomecar())
         self.acoes.append(self.limpar)
         self.acoes.append(self.outros)
         self.append(self.acoes)
-        self.append(texto("O nome do arquivo e o que aparece na imagem ou no texto não mudam. Confira se eles também não contam demais.",
+        self.passos = lista()
+        for icone, titulo, detalhe in (
+                ("ph-image-symbolic", "1. Escolha a foto", "Pode ser também um documento, como o seu currículo"),
+                ("ph-magnifying-glass-symbolic", "2. Veja o que ela conta sobre você", "Lugar, data, celular usado, seu nome"),
+                ("ph-shield-check-symbolic", "3. Poste a cópia", "Ela é igual à original, só que sem as informações. A sua foto continua guardada como estava")):
+            linha = Adw.ActionRow(title=titulo, subtitle=detalhe)
+            linha.add_prefix(Gtk.Image(icon_name=icone, pixel_size=24))
+            self.passos.append(linha)
+        self.append(self.passos)
+        self.append(texto("O Faxina não muda o que aparece na foto. Se der para ler uma placa ou o número da casa, isso continua lá.",
                           "apoio", "menor", wrap=True, justify=Gtk.Justification.CENTER))
 
     def ao_soltar(self, _alvo, valor, _x, _y):
@@ -117,6 +130,7 @@ class DadosEscondidos(Gtk.Box):
     def mostrar(self):
         tem = bool(self.olhadas)
         self.zona.set_visible(not tem)
+        self.passos.set_visible(not tem)
         for peca in (self.estado, self.lista, self.acoes):
             peca.set_visible(tem)
         self.lista.remove_all()
@@ -124,24 +138,24 @@ class DadosEscondidos(Gtk.Box):
             self.lista.append(self.criar_linha(o, n == 0 and len(self.olhadas) == 1))
         com, faltam = [o for o in self.olhadas if o.achados], len(self.pendentes())
         if self.feitas and not faltam:
-            titulo = "1 cópia pronta para compartilhar" if len(self.feitas) == 1 else f"{len(self.feitas)} cópias prontas para compartilhar"
+            titulo = "Pronto! Poste a cópia" if len(self.feitas) == 1 else f"Pronto! Poste as {len(self.feitas)} cópias"
         elif com:
-            titulo = "1 arquivo tem dados escondidos" if len(com) == 1 else f"{len(com)} arquivos têm dados escondidos"
+            titulo = "Este arquivo conta coisas sobre você" if len(self.olhadas) == 1 else f"{len(com)} de {len(self.olhadas)} arquivos contam coisas sobre você"
         else:
-            titulo = "Não achei dados escondidos" if all(not o.erro for o in self.olhadas) else "Nada para limpar"
+            titulo = "Pode postar! Não achei nada escondido" if all(not o.erro for o in self.olhadas) else "Nada para limpar"
         self.estado.set_label(titulo)
         self.limpar.set_visible(bool(faltam))
-        self.limpar.set_label("Criar cópia para compartilhar" if faltam == 1 else f"Criar {faltam} cópias para compartilhar")
+        self.limpar.set_label("Criar cópia para postar" if faltam == 1 else f"Criar {faltam} cópias para postar")
 
     def criar_linha(self, o, aberta):
         nome, copia = os.path.basename(o.caminho), self.feitas.get(o.caminho)
         if o.erro or not (o.achados or o.avisos):
-            linha = Adw.ActionRow(title=esc(nome), subtitle=esc(o.erro or "Nada escondido aqui"))
+            linha = Adw.ActionRow(title=esc(nome), subtitle=esc(o.erro or "Pode postar, nada escondido"))
             linha.add_prefix(self.sinal("ph-warning-fill-symbolic", "atencao") if o.erro else self.sinal("ph-check-circle-fill-symbolic", "bom"))
             return linha
         linha = Adw.ExpanderRow(title=esc(nome), expanded=aberta and not copia)
         if copia:
-            linha.set_subtitle(esc(f"Compartilhe esta: {os.path.basename(copia)}"))
+            linha.set_subtitle(esc(f"Poste esta: {os.path.basename(copia)}"))
             linha.add_prefix(self.sinal("ph-check-circle-fill-symbolic", "bom"))
             abrir = Gtk.Button(icon_name="ph-folder-open-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"], tooltip_text="Abrir a pasta")
             abrir.connect("clicked", lambda *_: Gtk.FileLauncher(file=Gio.File.new_for_path(copia)).open_containing_folder(self.janela, None, None))
@@ -151,15 +165,16 @@ class DadosEscondidos(Gtk.Box):
             linha.set_subtitle(esc(frase(o.achados)))
             linha.add_prefix(self.sinal("ph-warning-fill-symbolic", "atencao") if lugar else self.sinal("ph-info-symbolic", "info"))
         else:
-            linha.set_subtitle("Nada na ficha, mas veja o aviso")
+            linha.set_subtitle("Leia o aviso antes de enviar")
             linha.add_prefix(self.sinal("ph-info-symbolic", "info"))
         for tipo, titulo, valor in o.achados:
             item = Adw.ActionRow(title=esc(titulo), subtitle=esc(valor))
             if tipo == LUGAR:
-                item.set_title(esc(titulo + ": mostra onde você estava"))
+                item.set_title("O lugar exato no mapa")
+                item.set_subtitle(esc(f"Quem receber pode procurar {valor} em um mapa e ver onde você estava" if valor else "Dá para achar no mapa onde você estava"))
             linha.add_row(item)
         for aviso in o.avisos:
-            item = Adw.ActionRow(title="Continua na cópia", subtitle=esc(aviso))
+            item = Adw.ActionRow(title="Isto o Faxina não tira", subtitle=esc(aviso))
             item.add_prefix(self.sinal("ph-warning-fill-symbolic", "atencao"))
             linha.add_row(item)
         return linha
@@ -193,8 +208,8 @@ class DadosEscondidos(Gtk.Box):
             self.mostrar()
             if n := len(feitas):
                 # Sem os nomes: o histórico não deve contar quais arquivos a pessoa quis limpar.
-                self.janela.registrar(historico.PRIVACIDADE, "Criou 1 cópia sem dados escondidos" if n == 1 else f"Criou {n} cópias sem dados escondidos")
-                self.janela.avisar("Cópia limpa criada ao lado do original" if n == 1 else "Cópias limpas criadas ao lado dos originais")
+                self.janela.registrar(historico.PRIVACIDADE, "Criou 1 cópia para postar" if n == 1 else f"Criou {n} cópias para postar")
+                self.janela.avisar("A cópia está na mesma pasta da original" if n == 1 else "As cópias estão na mesma pasta das originais")
             if erros:
-                self.janela.mostrar_erro("Alguns arquivos não foram limpos", "\n".join(erros[:10]))
+                self.janela.mostrar_erro("Alguns arquivos não deram certo", "\n".join(erros[:10]))
         em_segundo_plano(tarefa, pronto)

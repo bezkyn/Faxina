@@ -136,9 +136,9 @@ def dados_escondidos(tela):
     m = metadados
     tela.abrir_aba("dados")
     tela.dados.olhadas = [
-        m.Olhada(CASA + "/Imagens/Praia.jpg", [(m.LUGAR, "Lugar da foto", "-22.98470, -43.19860"), (m.APARELHO, "Aparelho", "edge 50 fusion"),
+        m.Olhada(CASA + "/Imagens/Praia.jpg", [(m.LUGAR, "Lugar da foto", "-22.98470, -43.19860"), (m.APARELHO, "Modelo do celular ou câmera", "edge 50 fusion"),
                                                (m.QUANDO, "Tirada em", "14/11/2026 às 16:20")]),
-        m.Olhada(CASA + "/Documentos/Currículo.docx", [(m.PESSOA, "Autor", "Ana Souza"), (m.QUANDO, "Criado em", "03/12/2026 às 09:12")]),
+        m.Olhada(CASA + "/Documentos/Currículo.docx", [(m.PESSOA, "Nome de quem fez", "Ana Souza"), (m.QUANDO, "Criado em", "03/12/2026 às 09:12")]),
         m.Olhada(CASA + "/Imagens/Desenho.png")]
     tela.dados.feitas = {}
     tela.dados.mostrar()
