@@ -8,7 +8,7 @@ jobs:
   testes:
     uses: ./.github/workflows/testes.yml
     with:
-      versao: "0.14.0"
+      versao: "0.14.1"
   fotos:
     runs-on: ubuntu-24.04
     steps:

@@ -104,7 +104,7 @@ class Fotografo:
             minha, a.versao.versao = a.versao.versao, "9.0.0"
             novaversao.forma = lambda: novaversao.DEB
             a.versao.mostrar()
-            yield tema, "atualizacoes", nome_de_arquivo(len(secoes) + 11, "Versão nova do Faxina")
+            yield tema, "atualizacoes", nome_de_arquivo(len(secoes) + 16, "Versão nova do Faxina")
             a.versao.versao = minha
             a.versao.mostrar()
             for peca, sim in ((a.botao, False), (a.de_novo, False), (a.andando, True)):

@@ -53,6 +53,8 @@ bash ferramentas/montar-appimage.sh    # AppImage em dist/. Precisa de um Ubuntu
 
 Sem o `--so-montar`, o primeiro também instala.
 
+Trocou ou acrescentou um ícone em `dados/icons`? Rode `bash ferramentas/juntar-icones.sh`. O Faxina lê todos de um arquivo só.
+
 ## Como sai uma versão
 
 Ninguém publica na mão:
