@@ -28,11 +28,30 @@ PROTEGIDOS = {
     "mate-session-manager", "mate-panel", "mate-control-center", "mate-settings-daemon", "marco", "caja",
     "lxqt-session", "lxqt-panel", "pcmanfm-qt", "budgie-desktop", "budgie-core", "budgie-control-center",
 }
+# O que a pessoa perde ao remover cada ferramenta que vem com o sistema.
 FERRAMENTAS = {
-    "update-manager", "software-properties-gtk", "network-manager-gnome", "gnome-software", "gnome-terminal", "yelp",
-    "gnome-startup-applications", "gnome-disk-utility", "gnome-system-monitor", "gnome-logs", "gnome-power-manager",
-    "gnome-language-selector", "language-selector-gnome", "system-config-printer", "seahorse", "gnome-tweaks",
-    "mintupdate", "mintinstall", "plasma-discover", "konsole", "xfce4-terminal", "mate-terminal",
+    "update-manager": "O sistema para de avisar quando há atualizações, inclusive as de segurança.",
+    "mintupdate": "O sistema para de avisar quando há atualizações, inclusive as de segurança.",
+    "gnome-software": "Some a loja de aplicativos deste computador.",
+    "mintinstall": "Some a loja de aplicativos deste computador.",
+    "plasma-discover": "Some a loja de aplicativos deste computador.",
+    "gnome-terminal": "Some o terminal. Se for o único, fica difícil consertar o computador se algo der errado.",
+    "konsole": "Some o terminal. Se for o único, fica difícil consertar o computador se algo der errado.",
+    "xfce4-terminal": "Some o terminal. Se for o único, fica difícil consertar o computador se algo der errado.",
+    "mate-terminal": "Some o terminal. Se for o único, fica difícil consertar o computador se algo der errado.",
+    "software-properties-gtk": "Some a janela que escolhe de onde vêm os programas e instala drivers, como o da placa de vídeo.",
+    "network-manager-gnome": "Somem as configurações avançadas de rede e, em alguns sistemas, o ícone do Wi-Fi.",
+    "yelp": "O botão Ajuda dos programas para de abrir.",
+    "gnome-startup-applications": "Some a janela que escolhe o que abre junto com o computador. A tela Inicialização do Faxina continua.",
+    "gnome-disk-utility": "Some o programa que formata pendrives e mostra a saúde dos discos.",
+    "gnome-system-monitor": "Some o programa que mostra o que está pesando e fecha o que travou.",
+    "gnome-logs": "Some a janela que ajuda a descobrir por que algo deu errado.",
+    "gnome-power-manager": "Somem os gráficos da bateria. A bateria continua funcionando igual.",
+    "gnome-language-selector": "Some a janela que instala idiomas e corretores de texto.",
+    "language-selector-gnome": "Some a janela que instala idiomas e corretores de texto.",
+    "system-config-printer": "Some a janela que adiciona impressoras e mostra por que uma não imprime.",
+    "seahorse": "Some a janela que mostra as senhas guardadas. Elas continuam salvas.",
+    "gnome-tweaks": "Some a janela de ajustes extras de aparência. O que você já ajustou continua.",
 }
 PREFIXOS_SISTEMA = ("zorin-", "ubuntu-desktop", "ubuntu-standard", "ubuntu-minimal", "gnome-core", "mint-meta-", "cinnamon-desktop", "kde-plasma-desktop",
                     "kubuntu-desktop", "xubuntu-desktop", "task-")
@@ -71,6 +90,7 @@ class App:
 class Previa:
     outros: list = field(default_factory=list)
     bloqueio: str = ""
+    de_fabrica: bool = False  # veio com o sistema
 
 
 def rodar(args, tempo=60, pasta=None):
@@ -386,13 +406,32 @@ def prever(app):
     if ruins or r.returncode != 0:
         return Previa(bloqueio="A remoção levaria junto partes essenciais do sistema"
                                + (f": {', '.join(ruins[:4])}." if ruins else "."))
-    return Previa(outros=[p for p in saem if p.split(":")[0] != app.id.split(":")[0]])
+    r = rodar(["dpkg-query", "-W", "-f=${binary:Package}\t${Depends}, ${Recommends}\n"])
+    return Previa(outros=[p for p in saem if p.split(":")[0] != app.id.split(":")[0]],
+                  de_fabrica=app.id.split(":")[0] in vieram_com_o_sistema(r.stdout))
 
 
-def parte_do_sistema(app, outros=()):
-    """Ferramentas que vêm com o Zorin: podem sair, mas com um aviso a mais."""
-    nomes = [p.split(":")[0] for p in (app.id, *outros)]
-    return app.tipo == DEB and (nomes[0] in FERRAMENTAS or any(n.startswith(PREFIXOS_SISTEMA) for n in nomes))
+def vieram_com_o_sistema(texto):
+    """Nomes que os pacotes-lista da distribuição pedem, como o zorin-os-desktop."""
+    nomes = set()
+    for linha in texto.splitlines():
+        pacote, _, pedidos = linha.partition("\t")
+        if pacote.startswith(PREFIXOS_SISTEMA):
+            nomes |= {re.split(r"[ :(]", p.strip(), maxsplit=1)[0] for p in re.split(r"[,|]", pedidos)}
+    return nomes - {""}
+
+
+def consequencias(app, outros=()):
+    """O que deixa de funcionar, em frases simples. Vazio para um programa comum."""
+    if app.tipo != DEB:
+        return []
+    eu, *resto = [p.split(":")[0] for p in (app.id, *outros)]
+    frases = [FERRAMENTAS[n] for n in (eu, *resto) if n in FERRAMENTAS]
+    if eu.startswith(PREFIXOS_SISTEMA):
+        frases.append("Ele faz parte do próprio sistema. Alguma configuração ou parte da aparência pode parar de funcionar.")
+    if lista := next((n for n in resto if n.startswith(PREFIXOS_SISTEMA)), ""):
+        frases.append(f"Sai junto o {lista}, que mantém o sistema completo. Nas próximas atualizações grandes, peças novas podem não chegar.")
+    return list(dict.fromkeys(frases))
 
 
 # Texto fixo: $1 é o pacote. Se o Faxina sumir no meio, o apt continua até o fim em vez de parar pela metade.

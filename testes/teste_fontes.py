@@ -107,9 +107,10 @@ class Remocao(unittest.TestCase):
     def test_previa_mostra_outros(self):
         with mock.patch.object(f, "rodar", side_effect=[
                 resposta(saida="Remv vlc [3]\nRemv vlc-plugin [3]\n"),
-                resposta(saida="vlc\tno\tno\toptional\nvlc-plugin\tno\t\toptional\n")]):
+                resposta(saida="vlc\tno\tno\toptional\nvlc-plugin\tno\t\toptional\n"),
+                resposta(saida="zorin-os-desktop\tapt, vlc\n")]):
             p = f.prever(self.deb)
-        self.assertEqual((p.outros, p.bloqueio), (["vlc-plugin"], ""))
+        self.assertEqual((p.outros, p.bloqueio, p.de_fabrica), (["vlc-plugin"], "", True))
 
     def test_bloqueia_essenciais(self):
         for linha in ("coreutils\tyes\tno\trequired", "gnome-shell\tno\tno\toptional", "linux-image-6\tno\tno\toptional"):
@@ -137,9 +138,16 @@ class Remocao(unittest.TestCase):
             self.assertRaisesRegex(f.Falha, "continua instalado", f.remover, app)
 
     def test_avisa_sobre_ferramentas_do_sistema(self):
-        self.assertTrue(f.parte_do_sistema(f.App(f.DEB, "update-manager", "")))
-        self.assertTrue(f.parte_do_sistema(self.deb, ["zorin-os-desktop"]))
-        self.assertFalse(f.parte_do_sistema(self.deb, ["vlc-plugin"]))
+        self.assertIn("atualizações", f.consequencias(f.App(f.DEB, "update-manager:amd64", ""))[0])
+        self.assertIn("zorin-os-desktop", f.consequencias(self.deb, ["zorin-os-desktop:amd64"])[0])
+        self.assertEqual(len(f.consequencias(self.deb, ["yelp", "gnome-tweaks", "zorin-os-desktop"])), 3)
+        self.assertEqual(f.consequencias(self.deb, ["vlc-plugin"]), [])
+        self.assertEqual(f.consequencias(f.App(f.FLATPAK, "yelp", "")), [])
+        self.assertFalse(set(f.FERRAMENTAS) & f.PROTEGIDOS)
+
+    def test_sabe_o_que_veio_com_o_sistema(self):
+        lista = "zorin-os-desktop\tapt (>= 2), gnome-calculator, evince | okular:any, \nvlc\tvlc-bin, \ntask-x\t, totem\n"
+        self.assertEqual(f.vieram_com_o_sistema(lista), {"apt", "gnome-calculator", "evince", "okular", "totem"})
 
     def test_comandos(self):
         app = f.App(f.FLATPAK, "org.x.Y", "Y", escopo="user")
