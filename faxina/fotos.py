@@ -7,7 +7,7 @@ import sys
 import traceback
 import unicodedata
 
-from . import demonstracao, fontes, limpeza, telas_sistema
+from . import demonstracao, fontes, limpeza, novaversao, telas_sistema
 from .base import Gdk, GLib, Graphene, Gsk, Gtk
 from .janela import AVANCADO, ID, MENU, RAIZ, Aplicativo
 from .tela_lentidao import Lentidao
@@ -101,6 +101,12 @@ class Fotografo:
             self.filtrar_espaco("Arquivos grandes")
             self.janela.abrir("atualizacoes")
             a = t["atualizacoes"]
+            minha, a.versao.versao = a.versao.versao, "9.0.0"
+            novaversao.forma = lambda: novaversao.DEB
+            a.versao.mostrar()
+            yield tema, "atualizacoes", nome_de_arquivo(len(secoes) + 16, "Versão nova do Faxina")
+            a.versao.versao = minha
+            a.versao.mostrar()
             for peca, sim in ((a.botao, False), (a.de_novo, False), (a.andando, True)):
                 peca.set_visible(sim)
             a.frase.set_label("Não desligue o computador. Pode levar vários minutos.")

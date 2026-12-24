@@ -2,6 +2,16 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.14.0
+
+O Faxina agora avisa quando sai uma versão nova dele e se atualiza por aqui mesmo.
+
+- **Versão nova em um clique.** No fim da tela **Atualizações** tem uma parte só dele. Quando sai uma versão, ele avisa, e você clica em **Atualizar**. Vale para o `.deb` e para o AppImage.
+- **Você decide se ele procura.** Ele olha uma vez por dia, e a chave **Procurar sozinho** desliga isso. O botão continua funcionando.
+- Antes de instalar, ele confere se o arquivo é igual ao que foi publicado. Se vier incompleto, a versão que você tem fica no lugar.
+
+Da 0.13 para esta ainda é preciso baixar na mão. É a última vez.
+
 ## 0.13.0
 
 A tela **Privacidade** cresceu e ganhou duas abas.

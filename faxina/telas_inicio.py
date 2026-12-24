@@ -9,6 +9,7 @@ import time
 from . import atualizacoes, espaco, fontes, historico, limpeza, sistema, verificacao
 from .base import Adw, Barra, Gio, GLib, Gtk, coluna, em_segundo_plano, esc, linhas, lista, pagina, texto
 from .tela_lentidao import Lentidao
+from .tela_novaversao import NovaVersao
 from .tela_repetidos import Repetidos
 from .telas import icone_app, pilulas, tamanho
 
@@ -365,7 +366,7 @@ class Atualizacoes(Adw.Bin):
 
     def __init__(self, janela):
         super().__init__()
-        self.janela, self.lendo, self.busca = janela, False, None
+        self.janela, self.lendo, self.busca, self.versao = janela, False, None, None
         tudo = coluna(20)
         topo = coluna(8, margin_top=8)
         self.titulo = texto("Procurando…", "grande", wrap=True, justify=Gtk.Justification.CENTER)
@@ -389,6 +390,9 @@ class Atualizacoes(Adw.Bin):
         tudo.append(topo)
         self.corpo = coluna(20)
         tudo.append(self.corpo)
+        self.versao = NovaVersao(janela, lambda nova: tudo.reorder_child_after(self.versao, topo if nova else self.corpo) if self.versao else None)
+        tudo.append(self.versao)
+        self.versao.mostrar()
         self.set_child(pagina(tudo, 636))
 
     def carregar(self):

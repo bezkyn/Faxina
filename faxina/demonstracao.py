@@ -3,8 +3,8 @@
 
 import time
 
-from . import (atualizacoes, backups, config, emuso, espaco, fontes, historico, inicio, lentidao, limpeza, metadados, navegadores, processos, repetidos, repositorios, servicos,
-               sistema, sobras, triturador, verificacao)
+from . import (VERSAO, atualizacoes, backups, config, emuso, espaco, fontes, historico, inicio, lentidao, limpeza, metadados, navegadores, novaversao, processos, repetidos, repositorios,
+               servicos, sistema, sobras, triturador, verificacao)
 from .fontes import APPIMAGE, DEB, FLATPAK, LOCAL, SNAP, App
 
 MB, GB = 10**6, 10**9
@@ -161,6 +161,7 @@ def ativar(telas_sistema=None):
     fontes.listar_tudo = lambda: (list(APPS), [])
     limpeza.itens = lambda cat: list(ITENS[cat])
     atualizacoes.procurar = _atualizacoes
+    novaversao.lembrada, novaversao.esta_na_hora, novaversao.sozinho = lambda: (VERSAO, time.time() - 3600), lambda: False, lambda: True
     espaco.retratar = _retrato
     navegadores.listar, navegadores.aberto = _navegadores, lambda nav: nav.nome == "Firefox"
     config.cookies_mantidos = lambda: ["google.com", "github.com"]

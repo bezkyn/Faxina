@@ -51,7 +51,7 @@ Version: $VERSAO
 Architecture: all
 Maintainer: Juscelino <faxina@localhost>
 Installed-Size: $(du -sk "$R/usr" | cut -f1)
-Depends: python3 (>= 3.12), python3-gi, gir1.2-gtk-4.0 (>= 4.14), gir1.2-adw-1 (>= 1.5), libglib2.0-bin, pkexec, qpdf
+Depends: python3 (>= 3.12), python3-gi, gir1.2-gtk-4.0 (>= 4.14), gir1.2-adw-1 (>= 1.5), libglib2.0-bin, pkexec, qpdf, ca-certificates
 Section: utils
 Priority: optional
 Description: Limpeza do sistema e remoção de aplicativos

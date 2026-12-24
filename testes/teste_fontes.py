@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Testes da lógica. Nenhum deles remove nada do sistema."""
 
+import hashlib
+import http.server
 import json
 import os
 import random
@@ -10,6 +12,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import zipfile
@@ -17,7 +20,7 @@ import zlib
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-from faxina import atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, lembrete, lentidao, limpeza, maquina, metadados, navegadores, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao  # noqa: E402
+from faxina import atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, lembrete, lentidao, limpeza, maquina, metadados, navegadores, novaversao, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao  # noqa: E402
 
 
 def resposta(codigo=0, saida="", erro=""):
@@ -1392,6 +1395,123 @@ class Lembrete(ComPastaPropria):
                     mock.patch("builtins.print"):
                 lembrete.principal()
                 self.assertEqual(avisar.call_count, vezes)
+
+
+class NovaVersao(ComPastaPropria):
+    PACOTE = b"pacote novo" * 90_000
+
+    def setUp(self):
+        super().setUp()
+        os.environ["no_proxy"] = "127.0.0.1"
+
+    def lancar(self, versao="v99.0.0", conteudo=None, soma=None):
+        """Publica um lançamento em um servidor deste computador."""
+        conteudo = self.PACOTE if conteudo is None else conteudo
+        soma = soma or hashlib.sha256(self.PACOTE).hexdigest()
+
+        class Site(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                corpo = conteudo
+                if self.path == "/api":
+                    corpo = json.dumps({"tag_name": versao, "assets": [
+                        {"name": n, "size": len(NovaVersao.PACOTE), "digest": "sha256:" + soma, "browser_download_url": f"{onde}/{n}"}
+                        for n in ("faxina.deb", "Faxina.AppImage")] + [
+                        {"name": "de-fora", "size": 5, "digest": "sha256:" + soma, "browser_download_url": "https://outro.example/x"},
+                        {"name": "sem-soma", "size": 5, "digest": None, "browser_download_url": f"{onde}/y"}]}).encode()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(corpo)
+
+            def log_message(self, *_):
+                pass
+        site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+        onde = f"http://127.0.0.1:{site.server_port}"
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        self.addCleanup(site.server_close)
+        self.addCleanup(site.shutdown)
+        for nome, valor in (("API", onde + "/api"), ("ORIGEM", onde + "/")):
+            troca = mock.patch.object(novaversao, nome, valor)
+            troca.start()
+            self.addCleanup(troca.stop)
+
+    def appimage(self):
+        caminho = os.path.join(self.t, "Meus programas", "Faxina.AppImage")
+        gravar(caminho, "antigo")
+        os.chmod(caminho, 0o755)
+        return caminho, mock.patch.dict(os.environ, FAXINA_APPIMAGE="1", APPIMAGE=caminho)
+
+    def test_compara_versoes(self):
+        with mock.patch.object(novaversao, "VERSAO", "0.9.10"):
+            for versao, certo in (("v0.10.0", True), ("0.9.11", True), ("0.9.10", False), ("0.9.9", False), ("", False), ("v1.0.0-beta", False), (None, False)):
+                self.assertEqual(novaversao.mais_nova(versao), certo, versao)
+
+    def test_so_aceita_arquivo_do_projeto_e_com_soma(self):
+        self.lancar()
+        achado = novaversao.procurar()
+        self.assertEqual((achado.versao, sorted(achado.arquivos)), ("99.0.0", ["Faxina.AppImage", "faxina.deb"]))
+
+    def test_resposta_estranha_vira_aviso(self):
+        self.lancar(versao="qualquer")
+        self.assertRaises(f.Falha, novaversao.procurar)
+        with mock.patch.object(novaversao, "API", "http://127.0.0.1:1/"):
+            self.assertRaisesRegex(f.Falha, "internet", novaversao.procurar)
+
+    def test_uma_vez_por_dia_e_so_se_a_pessoa_quiser(self):
+        self.assertTrue(novaversao.esta_na_hora())
+        novaversao.lembrar(novaversao.Lancamento("99.0.0", {}))
+        self.assertEqual((novaversao.lembrada()[0], novaversao.esta_na_hora()), ("99.0.0", False))
+        config.mudar(versao_quando=time.time() - 86400)
+        self.assertTrue(novaversao.esta_na_hora())
+        config.mudar(versao_quando=time.time() + 10**7)  # o relógio estava adiantado
+        self.assertTrue(novaversao.esta_na_hora())
+        config.mudar(procurar_versao=False)
+        self.assertFalse(novaversao.esta_na_hora())
+        gravar(config.arquivo(), "{")
+        self.assertFalse(novaversao.esta_na_hora())
+
+    def test_troca_o_appimage_no_mesmo_lugar(self):
+        self.lancar()
+        caminho, dentro = self.appimage()
+        andou = []
+        with dentro:
+            self.assertEqual(novaversao.atualizar(andou.append), "99.0.0")
+            self.assertEqual(novaversao.reabertura()[0], [caminho])
+        with open(caminho, "rb") as arq:
+            self.assertEqual(arq.read(), self.PACOTE)
+        self.assertTrue(os.access(caminho, os.X_OK))
+        self.assertEqual((andou[-2:], os.listdir(os.path.dirname(caminho))), ([1.0, None], ["Faxina.AppImage"]))
+
+    def test_o_antigo_fica_se_algo_der_errado(self):
+        for conteudo in (self.PACOTE[:-5], self.PACOTE + b"x", b"y" * len(self.PACOTE)):
+            with self.subTest(len(conteudo)):
+                self.lancar(conteudo=conteudo)
+                caminho, dentro = self.appimage()
+                with dentro:
+                    self.assertRaises(f.Falha, novaversao.atualizar)
+                    self.assertRaises(f.Cancelado, novaversao.atualizar, parar=lambda: True)
+                with open(caminho, "rb") as arq:
+                    self.assertEqual(arq.read(), b"antigo")
+                self.assertEqual(os.listdir(os.path.dirname(caminho)), ["Faxina.AppImage"])
+
+    def test_nao_volta_para_versao_antiga(self):
+        self.lancar(versao="v0.0.1")
+        self.assertRaisesRegex(f.Falha, "mais nova", novaversao.atualizar)
+
+    def test_administrador_confere_de_novo_antes_de_instalar(self):
+        pacote, programas = os.path.join(self.t, "x.deb"), os.path.join(self.t, "bin")
+        gravar(pacote, "bom")
+        soma = hashlib.sha256(b"bom").hexdigest()
+        for nome, corpo in (("apt-get", 'for a; do u=$a; done; cat "$u" > "$SAIU"'), ("dpkg-deb", 'echo "${QUEM:-faxina}"')):
+            gravar(os.path.join(programas, nome), "#!/bin/sh\n" + corpo)
+            os.chmod(os.path.join(programas, nome), 0o755)
+        saiu, sobra = os.path.join(self.t, "saiu"), os.path.join(self.t, "tmp")
+        os.mkdir(sobra)
+        for conteudo, quem, codigo in (("trocado", "faxina", 3), ("bom", "outro", 3), ("bom", "faxina", 0)):
+            gravar(pacote, conteudo)
+            r = subprocess.run(["/bin/sh", "-c", novaversao.INSTALAR, "faxina", pacote, soma],
+                               env={"PATH": programas + ":/usr/bin:/bin", "SAIU": saiu, "QUEM": quem, "TMPDIR": sobra}, check=False)
+            self.assertEqual((r.returncode, os.path.exists(saiu)), (codigo, codigo == 0))
+        self.assertEqual(os.listdir(sobra), [])
 
 
 if __name__ == "__main__":
