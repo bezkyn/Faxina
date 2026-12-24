@@ -1,0 +1,73 @@
+name: Testes
+
+on:
+  pull_request:
+  workflow_call:
+    inputs:
+      versao:
+        description: Número que vai dentro dos pacotes
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  montar:
+    name: Lógica e pacotes
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Ferramentas
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common libgtk-4-common libglib2.0-dev-bin \
+            libgdk-pixbuf2.0-bin desktop-file-utils appstream zsync >/dev/null
+      - name: Carimbar a versão
+        if: inputs.versao != ''
+        env:
+          VERSAO: ${{ inputs.versao }}
+        run: bash ferramentas/carimbar.sh "$VERSAO"
+      - name: Testes da lógica e pacote .deb
+        run: |
+          bash empacotar.sh --so-montar
+          mv dist/faxina_*_all.deb dist/faxina.deb
+      - name: AppImage
+        run: bash ferramentas/montar-appimage.sh
+      - name: Ficha do aplicativo
+        run: appstreamcli validate --no-net dados/local.faxina.Faxina.metainfo.xml
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pacotes
+          path: dist/
+          retention-days: 14
+
+  abrir:
+    name: Abre no ${{ matrix.nome }} (.${{ matrix.formato }})
+    needs: montar
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        sistema: ["ubuntu:24.04", "debian:13", "linuxmintd/mint22-amd64"]
+        formato: [deb, appimage]
+        include:
+          - { sistema: "ubuntu:24.04", nome: "Ubuntu 24.04" }
+          - { sistema: "debian:13", nome: "Debian 13" }
+          - { sistema: "linuxmintd/mint22-amd64", nome: "Linux Mint 22" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: pacotes
+          path: dist/
+      - name: Instalar, abrir e passar por todas as telas
+        run: docker run --rm -v "$PWD:/faxina" "${{ matrix.sistema }}" bash /faxina/ferramentas/testar-instalado.sh ${{ matrix.formato }}
+      - name: Guardar as imagens das telas
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: telas-${{ matrix.nome }}-${{ matrix.formato }}
+          path: telas-${{ matrix.formato }}/
+          if-no-files-found: ignore
+          retention-days: 7

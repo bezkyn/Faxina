@@ -1,0 +1,110 @@
+<p align="center">
+  <img src="docs/imagens/capa.png" alt="Faxina: cuida do seu Linux e mostra tudo antes de apagar" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/bezkyn/Faxina/releases/latest"><img src="https://img.shields.io/github/v/release/bezkyn/Faxina?label=vers%C3%A3o&color=0a8f41" alt="Versão mais recente"></a>
+  <a href="https://github.com/bezkyn/Faxina/actions/workflows/publicar.yml"><img src="https://img.shields.io/github/actions/workflow/status/bezkyn/Faxina/publicar.yml?label=testes&color=0a8f41" alt="Resultado dos testes"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-ffd800" alt="Licença MIT"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/bezkyn/Faxina/releases/latest/download/faxina.deb"><b>Baixar .deb</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/bezkyn/Faxina/releases/latest/download/Faxina.AppImage"><b>Baixar AppImage</b></a>
+  &nbsp;·&nbsp;
+  <a href="docs/guia.md">Guia de uso</a>
+  &nbsp;·&nbsp;
+  <a href="docs/perguntas.md">Perguntas frequentes</a>
+</p>
+
+Quem veio do Windows costuma sentir falta de um CCleaner ou de um PrivaZer. No Linux dá para fazer tudo aquilo, só que espalhado em vários comandos e programas.
+
+O Faxina junta essas tarefas em uma janela, em português, para quem nunca abriu um terminal. Ele limpa, mostra o que ocupa espaço, atualiza e remove aplicativos. E sempre conta o que vai fazer antes de fazer.
+
+<p align="center">
+  <img src="docs/imagens/limpeza.gif" alt="A limpeza: escolher, conferir a lista e ver a vassoura trabalhar" width="88%">
+</p>
+
+<p align="center"><a href="docs/imagens/passeio.mp4"><b>▶ Ver o passeio completo</b></a> (36 segundos, sem som)</p>
+
+## O que ele faz
+
+**Diz se está tudo bem.** A primeira tela olha atualizações, disco, espaço e memória, e põe no alto o que pede atenção.
+
+**Limpa sem susto.** Lixeira, miniaturas, pacotes baixados, sobras e cache. Cada item aparece com nome, lugar e tamanho antes de sair.
+
+**Mostra para onde foi o espaço.** Arquivos grandes, esquecidos em Downloads e fotos repetidas, mesmo com nomes diferentes.
+
+**Remove aplicativos com volta.** Vale para `.deb`, Flatpak, Snap e AppImage. O backup já vem marcado, e se bater o arrependimento é só restaurar.
+
+**Atualiza tudo em um botão.** Sistema, Flatpak e Snap, com as correções de segurança primeiro.
+
+**Apaga os rastros do navegador.** São dez navegadores, e você escolhe os sites em que quer continuar conectado. Senhas e favoritos nunca são tocados.
+
+**Explica por que está lento.** Ele observa o computador por alguns segundos e aponta quem está pesando.
+
+**Tritura o que ninguém pode recuperar.** Com direito a maquininha:
+
+<p align="center">
+  <img src="docs/imagens/triturador.gif" alt="O Triturador em ação" width="88%">
+</p>
+
+## Por dentro
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/imagens/visao-geral.png" alt="Visão geral"><p align="center">Visão geral</p></td>
+    <td width="50%"><img src="docs/imagens/espaco.png" alt="Espaço"><p align="center">Espaço</p></td>
+  </tr>
+  <tr>
+    <td><img src="docs/imagens/revisao.png" alt="Lista do que vai ser apagado"><p align="center">Você confere antes de apagar</p></td>
+    <td><img src="docs/imagens/remover.png" alt="Remover com backup"><p align="center">Remover com backup</p></td>
+  </tr>
+  <tr>
+    <td><img src="docs/imagens/privacidade.png" alt="Privacidade"><p align="center">Privacidade</p></td>
+    <td><img src="docs/imagens/visao-geral-claro.png" alt="Tema claro"><p align="center">Também tem tema claro</p></td>
+  </tr>
+</table>
+
+As imagens usam dados de exemplo.
+
+## Instalar
+
+Funciona no **Ubuntu 24.04** ou mais novo, **Zorin OS 18**, **Linux Mint 22** e **Debian 13**.
+
+1. Baixe o [**faxina.deb**](https://github.com/bezkyn/Faxina/releases/latest/download/faxina.deb).
+2. Dê dois cliques no arquivo e clique em Instalar.
+3. Abra o Faxina pelo menu de aplicativos.
+
+Pelo terminal também dá:
+
+```bash
+sudo apt install ./faxina.deb
+```
+
+Quer só experimentar, sem instalar? Use o [**AppImage**](https://github.com/bezkyn/Faxina/releases/latest/download/Faxina.AppImage). O [guia de instalação](docs/instalar.md) mostra cada passo e o que fazer se algo não der certo.
+
+## Dá para confiar?
+
+É a pergunta certa para um programa que apaga coisas.
+
+- Nada sai sem você ver a lista e confirmar.
+- Sozinho, ele não limpa nada. O lembrete, se você ligar, só avisa.
+- Não há conta, propaganda nem envio de dados.
+- Ele se recusa a remover o que o sistema precisa para funcionar.
+- A senha é pedida pela janela do próprio sistema. O Faxina não a vê.
+
+A página [o que é apagado](docs/o-que-e-apagado.md) explica cada botão, inclusive os limites. É um projeto novo, então vale o conselho de sempre: tenha cópia do que é importante.
+
+## Participe
+
+Achou um defeito, não entendeu um texto ou teve uma ideia? [Conte aqui](https://github.com/bezkyn/Faxina/issues/new/choose). Não precisa saber programar.
+
+Se quiser mexer no código, comece pelo [guia de desenvolvimento](docs/desenvolver.md) e por [como ajudar](CONTRIBUTING.md). O que mudou em cada versão está em [Novidades](NOVIDADES.md).
+
+## Agradecimentos
+
+O Faxina foi escrito do zero, em Python com GTK 4 e libadwaita, com inspiração no [Stacer](https://github.com/oguzhaninan/Stacer), no [BleachBit](https://www.bleachbit.org), no CCleaner e no PrivaZer. Os ícones são do [Phosphor](https://phosphoricons.com) (MIT).
+
+A licença é a [MIT](LICENSE): use, estude, mude e passe adiante. O AppImage leva junto bibliotecas de outros projetos, cada uma com a sua licença, em `usr/share/licencas`.

@@ -1,0 +1,64 @@
+# Para quem quer mexer no código
+
+Python 3.12, GTK 4 e libadwaita, sem dependência baixada da internet e sem etapa de compilação.
+
+## Rodar
+
+```bash
+git clone https://github.com/bezkyn/Faxina.git
+cd Faxina
+sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
+python3 faxina.py
+```
+
+Para testar sem risco, com dados inventados:
+
+```bash
+bash fotos.sh                       # uma foto de cada tela, em fotos/
+python3 testes/teste_fontes.py      # testes da lógica: não removem nada do sistema
+python3 faxina.py --autoteste       # abre a janela, passa pelas telas e fecha
+```
+
+## Como está organizado
+
+A lógica não sabe que existe janela. Isso deixa os testes rápidos e permite reaproveitar tudo em outra interface.
+
+| Arquivos | O que fazem |
+|---|---|
+| `fontes.py`, `sobras.py`, `backups.py` | Acham, removem, guardam e restauram aplicativos |
+| `limpeza.py`, `navegadores.py`, `triturador.py` | O que apaga |
+| `espaco.py`, `repetidos.py`, `lentidao.py`, `verificacao.py` | O que só olha |
+| `atualizacoes.py`, `servicos.py`, `repositorios.py`, `processos.py`, `inicio.py` | O que conversa com o sistema |
+| `config.py`, `historico.py`, `lembrete.py` | Preferências, histórico e aviso |
+| `janela.py`, `telas*.py`, `tela_*.py`, `base.py` | A interface |
+| `vassoura.py`, `maquina.py`, `animacao.py` | As animações, desenhadas com formas simples |
+| `appimage.py` | Cuidados para rodar de dentro do AppImage |
+
+## Combinados
+
+- **O que apaga mostra antes.** Sem exceção.
+- **Comando com senha é texto fixo.** Nada lido do sistema entra no meio do texto. Quando um nome precisa ir, vai como argumento separado e já conferido.
+- **Na dúvida, não apaga.** Se um arquivo de preferências estiver ilegível, a limpeza para em vez de supor que não há nada protegido.
+- **Texto de tela é para quem nunca abriu um terminal.** Se precisar de termo técnico, explique ao lado.
+- **Correção vem com teste** que falharia sem ela.
+
+## Montar os pacotes
+
+```bash
+bash empacotar.sh --so-montar          # .deb em dist/
+bash ferramentas/montar-appimage.sh    # AppImage em dist/. Precisa de um Ubuntu 24.04
+```
+
+Sem o `--so-montar`, o primeiro também instala.
+
+## Como sai uma versão
+
+Ninguém publica na mão:
+
+1. Você abre um pull request. O GitHub testa a lógica, monta os dois pacotes e abre cada um em um Ubuntu 24.04, um Debian 13 e um Linux Mint 22 limpos, passando por todas as telas.
+2. No merge para a `main`, tudo é testado de novo.
+3. Passou? Ele cria a tag e publica o lançamento com o `.deb` e o AppImage. Falhou? Nada é publicado.
+
+O número sobe sozinho no final: de `0.12.0` para `0.12.1`. Para uma mudança maior, escreva o número que quiser em `faxina/__init__.py`, no mesmo pull request, e ele vale.
+
+Se houver um trecho com esse número em [NOVIDADES.md](../NOVIDADES.md), ele vira o texto do lançamento. Mudanças só de documentação não geram versão.
