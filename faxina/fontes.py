@@ -156,9 +156,15 @@ def aparece_no_menu(d):
         return False
     if "true" in (d.get("NoDisplay", "").lower(), d.get("Hidden", "").lower()):
         return False
-    so_em = [x for x in d.get("OnlyShowIn", "").split(";") if x]
-    ambientes = {"GNOME", "zorin", "Zorin"} | {x for x in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":") if x}
-    return not so_em or bool(ambientes & set(so_em))
+    xdg = [x.strip() for x in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":") if x.strip()]
+    ambientes = set(xdg) if xdg else {"GNOME", "zorin", "Zorin"}
+    so_em = {x.strip() for x in d.get("OnlyShowIn", "").split(";") if x.strip()}
+    if so_em and not (ambientes & so_em):
+        return False
+    nao_em = {x.strip() for x in d.get("NotShowIn", "").split(";") if x.strip()}
+    if nao_em and (ambientes & nao_em):
+        return False
+    return True
 
 
 def tamanho_em_bytes(texto):
@@ -240,9 +246,27 @@ def listar_deb(pasta="/usr/share/applications"):
 
 
 def interpretar_donos_rpm(caminhos, saida):
-    """Lê o resultado de `rpm -qf --qf '%{NAME}\\n'`: {caminho: pacote}."""
+    """Lê donos de `rpm -qf`: {caminho: pacote}. Aceita registro exato (\\x1f/\\x1e), TAB ou linha a linha alinhada."""
+    desejados = set(caminhos)
     donos = {}
-    for caminho, linha in zip(caminhos, saida.splitlines()):
+    if "\x1f" in saida:
+        for registro in saida.split("\x1e"):
+            caminho, sep, pacote = registro.partition("\x1f")
+            pacote = pacote.strip()
+            if sep and caminho in desejados and pacote and caminho not in donos:
+                donos[caminho] = pacote
+        return donos
+    linhas = saida.splitlines()
+    if any("\t" in linha for linha in linhas):
+        for linha in linhas:
+            caminho, sep, pacote = linha.partition("\t")
+            pacote = pacote.strip()
+            if sep and caminho in desejados and pacote and caminho not in donos:
+                donos[caminho] = pacote
+        return donos
+    if len(linhas) != len(caminhos) or any("\n" in c for c in caminhos):
+        return {}
+    for caminho, linha in zip(caminhos, linhas):
         pacote = linha.strip()
         if pacote and "is not owned by any package" not in pacote:
             donos[caminho] = pacote
@@ -255,7 +279,10 @@ def listar_rpm(pasta="/usr/share/applications"):
     if not arquivos or not shutil.which("rpm"):
         return []
     lista_caminhos = list(arquivos)
-    donos = interpretar_donos_rpm(lista_caminhos, rodar(["rpm", "-qf", "--qf", "%{NAME}\n", *lista_caminhos]).stdout)
+    donos = interpretar_donos_rpm(
+        lista_caminhos,
+        rodar(["rpm", "-qf", "--qf", "[%{FILENAMES}\x1f%{=NAME}\x1e]", "--", *lista_caminhos]).stdout,
+    )
     apps = {}
     for caminho in sorted(donos, key=lambda c: (len(c), c)):
         pacote = donos[caminho]
@@ -266,7 +293,7 @@ def listar_rpm(pasta="/usr/share/applications"):
             apps[pacote] = App(RPM, pacote, d["Name"], icone=d.get("Icon", ""),
                                nomes=[pacote, *nomes_do_atalho(caminho, d)])
     if apps:
-        r = rodar(["rpm", "-q", "--qf", "%{NAME}\t%{SIZE}\n", *apps])
+        r = rodar(["rpm", "-q", "--qf", "%{NAME}\t%{SIZE}\n", "--", *apps])
         for linha in r.stdout.splitlines():
             nome, bytes_ = (linha.split("\t") + [""])[:2]
             if nome in apps and bytes_.isdigit():
@@ -400,8 +427,14 @@ def listar_local(atalhos=None):
 def listar_tudo():
     """Devolve (aplicativos, erros). Uma fonte com problema não derruba as outras."""
     apps, erros = [], []
-    for nome, funcao in ((".deb", listar_deb), (".rpm", listar_rpm), ("Flatpak", listar_flatpak),
-                         ("Snap", listar_snap), ("AppImage", listar_appimage), ("Locais", listar_local)):
+    fontes_ativas = []
+    if base_debian():
+        fontes_ativas.append((".deb", listar_deb))
+    if base_fedora():
+        fontes_ativas.append((".rpm", listar_rpm))
+    fontes_ativas += [("Flatpak", listar_flatpak), ("Snap", listar_snap),
+                      ("AppImage", listar_appimage), ("Locais", listar_local)]
+    for nome, funcao in fontes_ativas:
         try:
             apps += funcao()
         except Exception as e:  # noqa: BLE001
@@ -416,10 +449,17 @@ def interpretar_simulacao(saida):
 
 
 def interpretar_simulacao_dnf(saida):
-    """Lê os pacotes listados em `Removing:` e `Removing unused dependencies:` do DNF5."""
+    """Lê os pacotes listados nas seções de remoção do DNF5."""
+    secoes = (
+        "Removing:",
+        "Removing unused dependencies:",
+        "Removing dependent packages:",
+        "Removing groups:",
+        "Removing environmental groups:",
+    )
     nomes, dentro = [], False
     for linha in saida.splitlines():
-        if linha in ("Removing:", "Removing unused dependencies:"):
+        if linha.strip() in secoes and not linha.startswith(" "):
             dentro = True
             continue
         if dentro:
