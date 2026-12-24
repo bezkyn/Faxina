@@ -1,4 +1,4 @@
-# A cada merge na main: testa, cria a tag e publica o .deb e o AppImage.
+# A cada merge na main: testa, cria a tag e publica o .deb, o .rpm e o AppImage.
 # Mudou só documentação? Então não sai versão nova.
 name: Publicar
 
