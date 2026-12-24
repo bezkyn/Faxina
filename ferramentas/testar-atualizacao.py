@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Usado no GitHub: publica uma versão 99.0.0 de mentira neste computador e faz o Faxina instalado se atualizar para ela.
-Uso: testar-atualizacao.py deb|appimage"""
+Uso: testar-atualizacao.py deb|rpm|appimage"""
 
 import hashlib
 import http.server
@@ -15,7 +15,7 @@ import threading
 forma, obra = sys.argv[1], tempfile.mkdtemp()
 os.chmod(obra, 0o755)
 AQUI = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-sys.path.insert(0, "/usr/share/faxina" if forma == "deb" else AQUI)
+sys.path.insert(0, "/usr/share/faxina" if forma in ("deb", "rpm") else AQUI)
 sys.dont_write_bytecode = True
 from faxina import VERSAO, novaversao  # noqa: E402
 
@@ -36,6 +36,36 @@ if forma == "deb":
             arq.write(re.sub(rf'(?m)^(Version: |VERSAO = "){re.escape(VERSAO)}', r"\g<1>99.0.0", texto))
     rodar("dpkg-deb", "--root-owner-group", "--build", f"{obra}/raiz", novo)
     # Sem uma sessão aberta não há quem peça a senha. O teste já roda como administrador.
+    with open(f"{obra}/pkexec", "w", encoding="utf-8") as arq:
+        arq.write('#!/bin/sh\nexec "$@"\n')
+    os.chmod(f"{obra}/pkexec", 0o755)
+    os.environ["PATH"] = obra + ":" + os.environ["PATH"]
+elif forma == "rpm":
+    raiz = f"{obra}/faxina-99.0.0"
+    os.makedirs(raiz)
+    cpio = subprocess.Popen(["rpm2cpio", f"{AQUI}/dist/{nome}"], stdout=subprocess.PIPE)
+    subprocess.run(["cpio", "-idmu"], stdin=cpio.stdout, cwd=raiz, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    cpio.wait()
+    init = f"{raiz}/usr/share/faxina/faxina/__init__.py"
+    with open(init, encoding="utf-8") as arq:
+        texto = arq.read()
+    with open(init, "w", encoding="utf-8") as arq:
+        arq.write(re.sub(rf'(?m)^VERSAO = "{re.escape(VERSAO)}"', 'VERSAO = "99.0.0"', texto))
+    top = f"{obra}/rpmbuild"
+    for p in ("BUILD", "BUILDROOT", "RPMS", "SOURCES", "SPECS", "SRPMS"):
+        os.makedirs(f"{top}/{p}")
+    rodar("tar", "-czf", f"{top}/SOURCES/faxina-99.0.0.tar.gz", "-C", obra, "faxina-99.0.0")
+    with open(f"{top}/SPECS/faxina.spec", "w", encoding="utf-8") as arq:
+        arq.write(
+            "Name: faxina\nVersion: 99.0.0\nRelease: 1\nSummary: Faxina\nLicense: MIT\nBuildArch: noarch\n"
+            "Source0: %{name}-%{version}.tar.gz\n%description\nFaxina\n"
+            "%prep\n%setup -q -n faxina-%{version}\n%install\ncp -a usr %{buildroot}/\n"
+            "%files\n/usr/bin/faxina\n/usr/share/faxina\n/usr/share/applications/local.faxina.Faxina.desktop\n"
+            "/usr/share/metainfo/local.faxina.Faxina.metainfo.xml\n/usr/share/icons/hicolor/*/apps/local.faxina.Faxina.*\n/usr/share/doc/faxina\n"
+        )
+    rodar("rpmbuild", "--define", f"_topdir {top}", "-bb", f"{top}/SPECS/faxina.spec")
+    pronto = [f"{r}/{n}" for r, _, ns in os.walk(f"{top}/RPMS") for n in ns if n.endswith(".rpm")][0]
+    rodar("cp", pronto, novo)
     with open(f"{obra}/pkexec", "w", encoding="utf-8") as arq:
         arq.write('#!/bin/sh\nexec "$@"\n')
     os.chmod(f"{obra}/pkexec", 0o755)
@@ -76,5 +106,5 @@ if forma == "appimage":
         assert arq.read() == conteudo
     ambiente["APPIMAGE_EXTRACT_AND_RUN"] = "1"  # aqui não dá para montar AppImages
 saida = subprocess.run([*comando, "--versao"], env=ambiente, check=True, capture_output=True, text=True).stdout.strip()
-assert saida == ("Faxina 99.0.0" if forma == "deb" else f"Faxina {VERSAO}"), saida
+assert saida == ("Faxina 99.0.0" if forma in ("deb", "rpm") else f"Faxina {VERSAO}"), saida
 print(f"Do {VERSAO} para o 99.0.0 ({forma}): atualizou e abriu")
