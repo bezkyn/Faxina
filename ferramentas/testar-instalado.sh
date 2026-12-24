@@ -18,12 +18,13 @@ else
   # Sem GTK 4 instalado: o AppImage precisa trazer tudo.
   if dpkg-query -W gir1.2-adw-1 >/dev/null 2>&1; then echo "Aviso: este sistema já tem a libadwaita"; fi
   # Peças que todo computador com área de trabalho tem, e que este sistema de teste não traz.
-  apt-get install -y -qq libglib2.0-bin libharfbuzz0b libfontconfig1 libfreetype6 libexpat1 libwayland-client0 libwayland-egl1 libx11-6 libx11-xcb1 >/dev/null
+  apt-get install -y -qq libglib2.0-bin libharfbuzz0b libfontconfig1 libfreetype6 libexpat1 libwayland-client0 libwayland-egl1 libgles2 libx11-6 libx11-xcb1 >/dev/null
   chmod +x dist/Faxina.AppImage
   ABRIR=(dist/Faxina.AppImage --appimage-extract-and-run)
   (cd /tmp && "$AQUI/dist/Faxina.AppImage" --appimage-extract >/dev/null)
   FALTAM=$(find /tmp/squashfs-root/usr/lib -name '*.so*' -exec env LD_LIBRARY_PATH=/tmp/squashfs-root/usr/lib ldd {} \; 2>/dev/null | awk '/not found/{print $1}' | sort -u)
   echo "Bibliotecas que faltam: ${FALTAM:-nenhuma}"
+  [ -z "$FALTAM" ]
 fi
 "${ABRIR[@]}" --versao
 timeout 300 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- "${ABRIR[@]}" --autoteste
