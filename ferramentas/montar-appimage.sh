@@ -83,7 +83,7 @@ export GI_TYPELIB_PATH="$A/usr/lib/girepository-1.0" GDK_PIXBUF_MODULE_FILE="$A/
 export XDG_DATA_DIRS="$A/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 if [ -z "${SSL_CERT_FILE:-}" ]; then
   for ca in /etc/ssl/certs/ca-certificates.crt /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/ssl/certs/ca-bundle.crt; do
-    if [ -r "$ca" ]; then export SSL_CERT_FILE="$ca"; break; fi
+    if [ -f "$ca" ] && [ -r "$ca" ] && [ -s "$ca" ]; then export SSL_CERT_FILE="$ca"; break; fi
   done
 fi
 exec "$A/usr/bin/python3.12" "$A/usr/share/faxina/faxina.py" "$@"

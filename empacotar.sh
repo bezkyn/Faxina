@@ -94,7 +94,7 @@ AppImage e controla inicialização, processos, serviços e repositórios.
 cp -a usr %{buildroot}/
 
 %postun
-if [ "\$1" -eq 0 ]; then
+if [ "\${1:-}" = 0 ]; then
   rm -rf /usr/share/faxina/__pycache__ /usr/share/faxina/faxina/__pycache__
   rmdir /usr/share/faxina/faxina /usr/share/faxina 2>/dev/null || true
 fi
