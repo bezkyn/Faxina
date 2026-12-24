@@ -2,6 +2,13 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.15.0
+
+- **Mais cuidado com o que veio com o sistema.** Ao remover a loja de aplicativos, o terminal ou outra ferramenta assim, o Faxina conta em palavras simples o que vai deixar de funcionar. O botão só libera depois que você marcar **Entendi e quero remover mesmo assim**, e o sistema ainda pede a sua senha. O backup continua valendo.
+- Programas comuns que vieram junto, como a calculadora, mostram que dá para remover sem susto.
+
+O que é essencial continua bloqueado, como antes.
+
 ## 0.14.1
 
 - **Os ícones não somem mais.** Se os arquivos do Faxina saíssem do lugar com ele aberto, os desenhos dos botões viravam uma folhinha com aviso até você abrir de novo.
