@@ -85,7 +85,9 @@ try:
         with open(init, "w", encoding="utf-8") as arq:
             arq.write(re.sub(rf'(?m)^VERSAO = "{re.escape(VERSAO)}"', 'VERSAO = "99.0.0"', texto))
         with open(f"{obra}/PKGBUILD", "w", encoding="utf-8") as arq:
-            arq.write('pkgname=faxina\npkgver=99.0.0\npkgrel=1\narch=(any)\noptions=(!strip !debug)\npackage() { cp -a "$startdir/raiz/usr" "$pkgdir/"; }\n')
+            arq.write('pkgname=faxina\npkgver=99.0.0\npkgrel=1\narch=(any)\noptions=(!strip !debug)\ninstall=faxina.install\npackage() { cp -a "$startdir/raiz/usr" "$pkgdir/"; }\n')
+        with open(f"{obra}/faxina.install", "w", encoding="utf-8") as arq:
+            arq.write("post_remove() {\n  rm -rf /usr/share/faxina\n}\n")
         rodar("chown", "-R", "nobody", obra)
         subprocess.run(["runuser", "-u", "nobody", "--", "env", f"HOME={obra}", f"PKGDEST={obra}", "PKGEXT=.pkg.tar.zst", "makepkg", "-d", "--noconfirm"],
                        cwd=obra, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
