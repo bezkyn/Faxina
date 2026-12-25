@@ -2,6 +2,18 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.21.0
+
+O que ficou para trás dos programas que você já tirou. A ideia veio de quem testou e comentou. 💙
+
+- **Sobras de programas removidos.** Em **Limpeza**, o Faxina acha as pastas de programas que já saíram, mesmo os que você tirou sem ele. Vale para Flatpak, Snap e os programas do sistema.
+- **Você escolhe uma por uma.** Nada vem marcado. Cada pasta mostra o nome, o lugar, o tamanho e a data, e dá para abrir e olhar antes.
+- **Ele avisa quando pode ter algo importante**, como senhas, conversas, e-mails ou jogos salvos, e pede uma confirmação a mais.
+- **Vai para a lixeira, e dá para desfazer** na hora.
+- **Só aparece o que ele tem certeza.** Se algum programa ainda usa a pasta, ou se ela mudou depois da remoção, ela nem entra na lista.
+- **Peças do Flatpak sem uso.** Quando você remove um Flatpak, as peças que vieram com ele ficam, e podem passar de 1 GB. Agora dá para limpar.
+- "Pacotes que sobraram" agora diz também **órfãos**, que é o nome que muita gente procura.
+
 ## 0.20.0
 
 Duas novidades grandes: dá para **instalar** programas pelo Faxina, e ele chegou ao **Arch**! 🎉
