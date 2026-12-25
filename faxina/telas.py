@@ -159,6 +159,7 @@ class Limpeza(Adw.Bin):
         tudo.append(pe)
 
         self.pilha = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=250)
+        self.pilha.set_hhomogeneous(False)  # a vassoura é larga, e apertaria a lista na janela estreita
         self.pilha.add_named(pagina(tudo, 636), "lista")
         cena = coluna(10, valign=Gtk.Align.CENTER, margin_start=24, margin_end=24, margin_bottom=48)
         self.vassoura = Animacao(vassoura, vassoura.desligar)

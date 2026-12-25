@@ -261,7 +261,7 @@ def interpretar_snaps(saida):
 
 
 def snaps_antigos():
-    return interpretar_snaps(rodar(["snap", "list", "--all"]).stdout) if shutil.which("snap") else []
+    return interpretar_snaps(rodar(["snap", "list", "--all"]).stdout) if fontes.snap_responde() else []
 
 
 def interpretar_sem_uso(saida):

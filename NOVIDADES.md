@@ -13,6 +13,8 @@ O que ficou para trás dos programas que você já tirou. A ideia veio de quem t
 - **Só aparece o que ele tem certeza.** Se algum programa ainda usa a pasta, ou se ela mudou depois da remoção, ela nem entra na lista.
 - **Peças do Flatpak sem uso.** Quando você remove um Flatpak, as peças que vieram com ele ficam, e podem passar de 1 GB. Agora dá para limpar.
 - "Pacotes que sobraram" agora diz também **órfãos**, que é o nome que muita gente procura.
+- **Abre mais rápido com o Snap parado.** Se o Snap estava instalado e desligado, o Faxina ficava esperando por ele.
+- Na janela bem estreita, a Limpeza não corta mais a borda.
 
 ## 0.20.0
 

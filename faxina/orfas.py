@@ -99,17 +99,23 @@ def flatpaks_instalados():
     return {x.strip() for x in r.stdout.splitlines() if x.strip()} if r.returncode == 0 else None
 
 
-def snaps_instalados():
+def snaps_instalados(tomada="/run/snapd.socket", guardados="/var/lib/snapd/snaps"):
     if not shutil.which("snap"):
         return set()
+    if not os.path.exists(tomada):  # com o serviço parado, o comando espera um tempão e não responde
+        try:
+            return {n.rsplit("_", 1)[0] for n in os.listdir(guardados) if n.endswith(".snap")}
+        except FileNotFoundError:
+            return set()
+        except OSError:
+            return None
     r = rodar(["snap", "list", "--all"])
     if r.returncode != 0:
         return None
     return {x.split()[0] for x in r.stdout.splitlines()[1:] if x.split()}
 
 
-def de_flatpak(protegidas):
-    tem = flatpaks_instalados()
+def de_flatpak(protegidas, tem):
     if tem is None:
         return []
     achadas = []
@@ -120,8 +126,7 @@ def de_flatpak(protegidas):
     return achadas
 
 
-def de_snap(protegidas):
-    tem = snaps_instalados()
+def de_snap(protegidas, tem):
     if tem is None:
         return []
     achadas = []
@@ -234,8 +239,8 @@ def ainda_usado(nome, pacotes, de_apps):
     return shutil.which(nome, path=onde) is not None or bool(glob.glob(f"/opt/{glob.escape(nome)}*"))
 
 
-def do_sistema(protegidas, apps, erros):
-    sabe, flats, snaps = do_gerenciador(), flatpaks_instalados(), snaps_instalados()
+def do_sistema(protegidas, apps, erros, flats, snaps):
+    sabe = do_gerenciador()
     if sabe is None or erros or flats is None or snaps is None:
         return []
     removidos, pacotes = sabe
@@ -280,7 +285,8 @@ def do_sistema(protegidas, apps, erros):
 def procurar():
     protegidas = [*limpeza.sempre_protegidas(), *config.protegidas()]
     apps, erros = fontes.listar_tudo()
-    achadas = de_flatpak(protegidas) + de_snap(protegidas) + do_sistema(protegidas, apps, erros)
+    flats, snaps = flatpaks_instalados(), snaps_instalados()
+    achadas = de_flatpak(protegidas, flats) + de_snap(protegidas, snaps) + do_sistema(protegidas, apps, erros, flats, snaps)
     return sorted(achadas, key=lambda o: (-o.tamanho, o.nome.casefold()))
 
 

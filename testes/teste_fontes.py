@@ -508,6 +508,9 @@ class Inicio(unittest.TestCase):
             self.assertFalse(inicio.listar(t + "/meu", t + "/nada")[0].ativo)
 
 
+SNAPS = orfas.snaps_instalados  # o de verdade, antes de ser imitado
+
+
 class Orfas(unittest.TestCase):
     ANTIGO = 1_700_000_000
 
@@ -614,6 +617,16 @@ class Orfas(unittest.TestCase):
         self.assertEqual(orfas.removidos_dnf(self.t + "/h.sqlite"), {"nano": 90.0})
         gravar(self.t + "/ruim.sqlite", "nada")
         self.assertEqual(orfas.removidos_dnf(self.t + "/ruim.sqlite"), {})
+
+    def test_snap_parado_nao_trava(self):
+        gravar(self.t + "/snaps/spotify_12.snap", "")
+        gravar(self.t + "/snaps/um_dois_3.snap", "")
+        with mock.patch.object(orfas.shutil, "which", side_effect=None, return_value="/usr/bin/snap"), mock.patch.object(orfas, "rodar") as rodar:
+            self.assertEqual(SNAPS(self.t + "/nada", self.t + "/snaps"), {"spotify", "um_dois"})
+            self.assertEqual(SNAPS(self.t + "/nada", self.t + "/nenhum"), set())
+            rodar.assert_not_called()
+            rodar.return_value = resposta(1)
+            self.assertIsNone(SNAPS(self.t))  # ligado, mas sem resposta
 
     def test_nomes(self):
         for ident, nome in (("org.telegram.desktop", "Telegram"), ("com.spotify.Client", "Spotify"), ("org.gimp.GIMP", "GIMP"), ("obs-studio", "Obs studio")):
