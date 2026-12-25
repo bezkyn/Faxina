@@ -307,7 +307,7 @@ def secoes(texto):
                 minhas.append(j)
                 if not linhas[j].lstrip("# ").startswith(("SigLevel", "Usage")):
                     endereco = endereco or a["valor"].strip()
-        if endereco and not endereco.startswith("file://"):
+        if endereco.startswith("/") or re.match(r"(https?|ftp|rsync)://", endereco):  # os exemplos do arquivo não contam
             achadas.append((m["nome"], not fora, minhas, endereco))
     return achadas
 
