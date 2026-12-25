@@ -1127,6 +1127,11 @@ class Arch(unittest.TestCase):
             self.assertIn("não conseguiu", f.prever(app).bloqueio)
         self.assertIn("já não está", f.prever(f.App(f.PACMAN, "nada", "Nada")).bloqueio)
 
+    def test_explica_as_ferramentas_do_xfce(self):
+        for pacote, frase in (("xfce4-notifyd", "avisos"), ("xfce4-screensaver", "bloquear"), ("nm-connection-editor", "rede")):
+            self.assertIn(frase, " ".join(f.consequencias(f.App(f.PACMAN, pacote, pacote))))
+        self.assertEqual(f.consequencias(f.App(f.PACMAN, "mousepad", "Mousepad")), [])
+
     def test_sobras_e_pacotes_velhos(self):
         self.pacote("solto", "2.0-1", 3000, 1)
         self.pacote("linux", "6.1-1", 3000, 1)
@@ -1182,6 +1187,22 @@ class Arch(unittest.TestCase):
                             (":: installing icu (76-1) breaks dependency 'libicu.so=75-64' required by foo", "AUR"),
                             ("error: failed retrieving file 'core.db' from x", "internet")):
             self.assertIn(frase, f.resumo_erro(resposta(1, erro=erro)))
+
+    def test_hora_da_busca_e_a_de_agora(self):
+        gravar(self.t + "/sync/core.db", "x")
+        os.utime(self.t + "/sync/core.db", (1000, 1000))  # a data do servidor
+        with mock.patch.dict(os.environ, XDG_CACHE_HOME=self.t + "/cache"), mock.patch.object(arch.shutil, "which", return_value="/usr/bin/checkupdates"), \
+                mock.patch.object(f, "rodar", return_value=resposta(2)):
+            self.assertEqual(arch.ultima_busca(), 1000)
+            self.assertEqual(arch.novidades(), [])
+            self.assertLess(abs(time.time() - arch.ultima_busca()), 5)
+
+    def test_pecas_do_xfce(self):
+        gravar(self.t + "/auto/xfsettingsd.desktop", "[Desktop Entry]\nType=Application\nName=Daemon de configurações\nExec=x\n")
+        gravar(self.t + "/auto/notas.desktop", "[Desktop Entry]\nType=Application\nName=Notas\nExec=x\n")
+        self.assertEqual([(i.nome, bool(i.perde)) for i in inicio.listar(self.t + "/nada", self.t + "/auto")], [("Aparência e teclado", True), ("Notas", False)])
+        for nome in ("wrapper-2.0", "nm-applet", "glycin-image-rs", "gpg-agent"):
+            self.assertTrue(processos.protegido(nome), nome)
 
     def test_reiniciar_depois_do_kernel(self):
         os.makedirs(self.t + "/modulos/9.9.9-arch1-1")

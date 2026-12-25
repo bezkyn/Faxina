@@ -160,7 +160,7 @@ def interpretar_pacman(texto, arquivo):
             maquina = urlsplit(endereco).hostname or ""
         except ValueError:
             maquina = ""
-        achados.append(Repositorio(arquivo, n, nome, maquina or os.path.basename(endereco), nome, ativo, arch.oficial(nome), texto))
+        achados.append(Repositorio(arquivo, n, nome, maquina or "Servidores escolhidos pelo sistema", nome, ativo, arch.oficial(nome), texto))
     return achados
 
 

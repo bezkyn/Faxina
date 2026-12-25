@@ -675,6 +675,13 @@ class Inicializacao(Adw.Bin):
         ativo = linha.get_active()
         if ativo == item.ativo:
             return
+        if not ativo and item.perde:
+            self.janela.perguntar(f"Desligar {item.nome}?", f"{item.perde}\n\nDá para ligar de novo aqui.", "Desligar", lambda: self.alternar(linha, item, False),
+                                  desistir=lambda: linha.set_active(True))
+            return
+        self.alternar(linha, item, ativo)
+
+    def alternar(self, linha, item, ativo):
         try:
             inicio.alternar(item, ativo)
             item.ativo = ativo

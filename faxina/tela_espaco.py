@@ -140,7 +140,7 @@ class Mapa(Gtk.Widget):
         """[(nome, bytes, classe, ícone, aviso, ao_clicar)], do maior para o menor."""
         self.limpar()
         # Em um disco quase vazio, o sistema engole a tela. Ninguém pode ficar pequeno demais para ler e clicar.
-        minimo = sum(b[1] for b in blocos) * (0.06 if len(blocos) <= 6 else 0.03)
+        minimo = sum(b[1] for b in blocos) * (0.14 if len(blocos) <= 3 else 0.06 if len(blocos) <= 6 else 0.03)
         for nome, bytes_, classe, icone, aviso, ao_clicar in blocos:
             valor = tamanho(bytes_)
             fala = ", ".join(x for x in (nome, valor, AVISOS[aviso][0] if aviso else "") if x)

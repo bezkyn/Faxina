@@ -260,6 +260,8 @@ def novidades():
     lugar = pasta_das_novidades()
     os.makedirs(os.path.dirname(lugar), mode=0o700, exist_ok=True)
     r = fontes.rodar(["env", f"CHECKUPDATES_DB={lugar}", "checkupdates", "--nocolor"], tempo=180)
+    if r.returncode in (0, 2):
+        anotar_busca()
     if r.returncode == 2:  # nada novo
         return []
     if r.returncode != 0:
@@ -268,13 +270,21 @@ def novidades():
     return interpretar_novidades(r.stdout, pesos)
 
 
+def anotar_busca():
+    """A data dos arquivos da lista é a do servidor, e não a de quando a pessoa procurou."""
+    try:
+        with open(pasta_das_novidades() + ".quando", "w", encoding="utf-8"):
+            pass
+        os.utime(pasta_das_novidades() + ".quando")
+    except OSError:
+        pass
+
+
 def ultima_busca():
-    def hora(pasta):
-        try:
-            return max((os.stat(c).st_mtime for c in glob.glob(f"{pasta}/sync/*.db")), default=0.0)
-        except OSError:
-            return 0.0
-    return max(hora(pasta_das_novidades()), hora(os.path.dirname(BANCO)))
+    try:
+        return os.stat(pasta_das_novidades() + ".quando").st_mtime
+    except OSError:
+        return max((os.stat(c).st_mtime for c in glob.glob(f"{os.path.dirname(BANCO)}/sync/*.db")), default=0.0)
 
 
 def falta_reiniciar(modulos="/usr/lib/modules"):

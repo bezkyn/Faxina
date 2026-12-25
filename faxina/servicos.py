@@ -80,6 +80,17 @@ EXPLICACOES = {
     "teamviewerd": ("TeamViewer", "Acesso remoto. Desligue se não usa."),
     "anydesk": ("AnyDesk", "Acesso remoto. Desligue se não usa."),
     "warp-svc": ("Cloudflare WARP", "Conexão protegida da Cloudflare."),
+    "lightdm": ("Tela de entrada", "Mostra a tela de senha e abre a área de trabalho."),
+    "sddm": ("Tela de entrada", "Mostra a tela de senha e abre a área de trabalho."),
+    "dbus-broker": ("Comunicação entre programas", "Os programas usam para conversar entre si."),
+    "systemd-timesyncd": ("Hora certa", "Mantém o relógio acertado pela internet."),
+    "systemd-resolved": ("Endereços da internet", "Descobre onde fica cada site que você abre."),
+    "systemd-networkd": ("Rede do sistema", "Cuida da conexão em alguns sistemas."),
+    "rtkit-daemon": ("Som sem falhas", "Dá prioridade ao som para ele não engasgar."),
+    "iptables": ("Firewall antigo", "Regras de conexão feitas à mão. Se você nunca mexeu, deixe como está."),
+    "ip6tables": ("Firewall antigo (IPv6)", "Regras de conexão feitas à mão. Se você nunca mexeu, deixe como está."),
+    "nftables": ("Regras de firewall", "Regras de conexão feitas à mão. Se você nunca mexeu, deixe como está."),
+    "lm_sensors": ("Sensores de temperatura", "Permite ver a temperatura das peças do computador."),
     "tailscaled": ("Tailscale", "Liga seus aparelhos em uma rede particular."),
 }
 

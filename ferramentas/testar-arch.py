@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 sys.dont_write_bytecode = True
@@ -151,7 +152,7 @@ rodar("pacman", "-U", "--noconfirm", montar("galculator", "0.1", atalho=True))
 antes = listas_do_sistema()
 busca = atualizacoes.procurar(fontes.listar_tudo()[0])
 print([(i.id, i.nome, i.de, i.para, i.tamanho) for i in busca.itens], busca.erros)
-assert not busca.erros and busca.quando
+assert not busca.erros and time.time() - busca.quando < 60, busca.quando
 item = next(i for i in busca.itens if i.id == "galculator")
 assert (item.de, item.para) == ("0.1-1", certo) and item.tamanho >= 0 and item.aplicativo
 assert antes == listas_do_sistema(), "a busca mexeu na lista do sistema"

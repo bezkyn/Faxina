@@ -214,7 +214,7 @@ class Janela(Adw.ApplicationWindow):
         self.esperar(sim)
 
     def ao_fechar(self, *_):
-        """Fechar no meio poderia interromper o apt pela metade."""
+        """Fechar no meio poderia interromper a instalação pela metade."""
         if self.alterando:
             self.avisar("Espere terminar antes de fechar")
         return self.alterando
