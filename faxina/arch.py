@@ -33,7 +33,8 @@ INSTALAR = """trap '' PIPE; autos=$1; shift
 # senão um computador parado há meses recusa os pacotes novos.
 ATUALIZAR = ("echo faxina:baixar; { /usr/bin/pacman -Sy --needed --noconfirm archlinux-keyring || /usr/bin/pacman -Sy; } "
              "&& /usr/bin/pacman -Su --noconfirm || r=1")
-TIRAR_SOBRAS = 'o=$(/usr/bin/pacman -Qdtq); [ -z "$o" ] || /usr/bin/pacman -Rs --noconfirm -- $o || r=1'
+# O que tem ícone no menu fica: mesmo que tenha vindo com outro, a pessoa pode estar usando.
+TIRAR_SOBRAS = 'a=$(/usr/bin/pacman -Qoq /usr/share/applications/*.desktop 2>/dev/null); o=$(/usr/bin/pacman -Qdtq | /usr/bin/grep -vxF -e "$a"); [ -z "$o" ] || /usr/bin/pacman -Rs --noconfirm -- $o || r=1'
 
 
 @dataclass
@@ -135,7 +136,9 @@ def prever(app):
 
 def sobras():
     """[Pacote] que entraram como peça de outro e ninguém usa mais, com as peças deles."""
-    orfaos = nomes(fontes.rodar(["pacman", "-Qdtq"]).stdout)
+    atalhos = glob.glob("/usr/share/applications/*.desktop")
+    com_icone = set(nomes(fontes.rodar(["pacman", "-Qoq", "--", *atalhos]).stdout)) if atalhos else set()
+    orfaos = [n for n in nomes(fontes.rodar(["pacman", "-Qdtq"]).stdout) if n not in com_icone]
     if not orfaos:
         return []
     r = fontes.rodar(["pacman", "-Rs", "--print", "--print-format", "%n", "--", *orfaos])

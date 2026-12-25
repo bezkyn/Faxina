@@ -1130,10 +1130,18 @@ class Arch(unittest.TestCase):
     def test_sobras_e_pacotes_velhos(self):
         self.pacote("solto", "2.0-1", 3000, 1)
         self.pacote("linux", "6.1-1", 3000, 1)
-        with mock.patch.object(f, "rodar", return_value=resposta(saida="solto\n")):
-            self.assertEqual(limpeza.sobras(), {"solto": ("2.0-1", 3000)})
-        with mock.patch.object(f, "rodar", return_value=resposta(saida="solto\nlinux\n")):
-            self.assertEqual(limpeza.sobras(), {})
+        self.pacote("com-icone", motivo=1)
+
+        def sobrou(orfaos, saem):
+            def rodar(c, **_):
+                if "-Rs" in c:
+                    self.assertNotIn("com-icone", c)
+                return resposta(saida="com-icone\n" if "-Qoq" in c else orfaos if "-Qdtq" in c else saem)
+            with mock.patch.object(f, "rodar", side_effect=rodar), mock.patch.object(arch.glob, "glob", side_effect=lambda p, g=arch.glob.glob: ["/x.desktop"] if p.startswith("/usr") else g(p)):
+                return limpeza.sobras()
+        self.assertEqual(sobrou("solto\ncom-icone\n", "solto\n"), {"solto": ("2.0-1", 3000)})
+        self.assertEqual(sobrou("com-icone\n", ""), {})
+        self.assertEqual(sobrou("solto\n", "solto\nlinux\n"), {})
         for n in ("solto-2.0-1-x86_64.pkg.tar.zst", "solto-1.0-1-x86_64.pkg.tar.zst", "solto-1.0-1-x86_64.pkg.tar.zst.sig"):
             gravar(f"{self.t}/pkg/{n}", "x")
         self.assertEqual([(i.nome, i.detalhe) for i in limpeza.itens("pacotes")], [("solto", "Versão 1.0-1")])

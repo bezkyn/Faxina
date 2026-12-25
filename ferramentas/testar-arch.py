@@ -126,6 +126,7 @@ soltos, velhos = limpeza.itens("sobras"), limpeza.itens("pacotes")
 print("sobras:", [(i.nome, i.detalhe) for i in soltos])
 print("pacotes velhos:", len(velhos), [(i.nome, i.detalhe) for i in velhos][:6])
 assert "peca-solta" in {i.nome for i in soltos}
+assert arch.instalados()["galculator"].automatico and "galculator" not in {i.nome for i in soltos}, "tem ícone no menu"
 assert ("peca-solta", "Versão 0.5-1") in {(i.nome, i.detalhe) for i in velhos}
 
 
@@ -136,7 +137,7 @@ def guardados():
 saem = {i.nome for i in soltos}
 devem_ficar = guardados() & {arch.nome_do_arquivo(p) for p in arch.instalados().values() if p.nome not in saem}
 limpeza.limpar({"sobras": soltos, "pacotes": velhos})
-assert "peca-solta" not in arch.instalados()
+assert "peca-solta" not in arch.instalados() and app("galculator")
 assert devem_ficar <= guardados(), devem_ficar - guardados()
 assert not {c for c in arch.baixados_velhos() if arch.partes_do_arquivo(c)[0] not in saem}, arch.baixados_velhos()
 
