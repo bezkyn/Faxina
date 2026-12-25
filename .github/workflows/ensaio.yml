@@ -5,47 +5,25 @@ on:
 permissions:
   contents: write
 jobs:
-  testes:
-    uses: ./.github/workflows/testes.yml
-    with:
-      versao: "0.21.0"
-  fotos:
+  flat:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - run: |
-          mkdir -p saida; exec > >(tee saida/fotos.txt) 2>&1; set +e
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common xvfb dbus-x11 fonts-inter papirus-icon-theme qpdf pipewire pipewire-pulse wireplumber pipewire-bin pulseaudio-utils cheese >/dev/null
-          mkdir -p ~/.config/gtk-4.0; printf '[Settings]\ngtk-icon-theme-name=Papirus\ngtk-font-name=Inter 11\n' > ~/.config/gtk-4.0/settings.ini
-          FAXINA_FOTOS="$PWD/saida/fotos" GSK_RENDERER=cairo timeout 600 xvfb-run -a -s "-screen 0 1400x1000x24" dbus-run-session -- /usr/bin/python3 -B -m faxina.fotos | tail -3
-          cat > som.sh <<'X'
-          export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 $XDG_RUNTIME_DIR
-          pipewire & sleep 1; wireplumber & sleep 2; pipewire-pulse & sleep 2
-          olhar() { /usr/bin/python3 -B -c 'from faxina import emuso; r=emuso.Olheiro().olhar(); print("CAMERA",r.camera,"MIC",r.microfone); print("PULSE", emuso.pulse())'; }
-          pw-cli create-node adapter '{ factory.name=support.null-audio-sink node.name=mic media.class=Audio/Source/Virtual object.linger=true audio.position=[FL FR] }'
-          sleep 2; echo "== ninguem"; olhar
-          pw-record --target mic /tmp/a.wav & P=$!; sleep 3; echo "== pw-record"; olhar; kill $P
-          parecord --device=mic /tmp/b.wav & P=$!; sleep 3; echo "== parecord"; olhar; kill $P; sleep 1
-          pactl load-module module-null-sink sink_name=caixa; parecord --device=caixa.monitor /tmp/c.wav & P=$!; sleep 3; echo "== so o que toca"; olhar; kill $P
-          pw-dump | grep -E 'media.class|"state"' | sort | uniq -c
+          mkdir -p saida; set +e
+          cat > p.py <<'X'
+          import sys,os; sys.path.insert(0,"/f")
+          import subprocess as s
+          from faxina import limpeza, orfas
+          os.makedirs(os.path.expanduser("~/.var/app/org.gnome.clocks/config"),exist_ok=True); open(os.path.expanduser("~/.var/app/org.gnome.clocks/config/a"),"w").write("x"*9000)
+          print("com o programa:", limpeza.itens("flatpaks"), [o.id for o in orfas.procurar()])
+          print(s.run("flatpak uninstall -y --noninteractive --system org.gnome.clocks",shell=True,capture_output=True,text=True).stdout[-300:])
+          i=limpeza.itens("flatpaks"); print("depois:", [(x.nome,x.detalhe,x.tamanho,x.dados) for x in i], [o.nome for o in orfas.procurar()])
+          print("olhar removeu algo?", len(limpeza.itens("flatpaks"))!=len(i))
+          print("ficaram", limpeza.limpar({"flatpaks":i})); print("agora:", limpeza.itens("flatpaks")); print(s.run("flatpak list --all",shell=True,capture_output=True,text=True).stdout)
           X
-          timeout 60 dbus-run-session -- bash som.sh
-      - uses: actions/upload-artifact@v7
-        with: { name: fotos, path: saida }
-  anotar:
-    needs: [testes, fotos]
-    if: always()
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with: { path: saida }
-        continue-on-error: true
-      - env: { GH_TOKEN: "${{ github.token }}", R: "${{ needs.testes.result }}" }
-        run: |
-          mkdir -p saida; echo "$R" > saida/resultado.txt
-          gh run view "$GITHUB_RUN_ID" --json jobs --jq '.jobs[]|[.name,.conclusion]|@tsv' >> saida/resultado.txt || true
-          ls -la saida/pacotes >> saida/resultado.txt; mv saida/pacotes /tmp/ || true
+          for x in "archlinux:latest|pacman -Syu --noconfirm python flatpak" "fedora:latest|dnf5 install -y python3 flatpak"; do
+            sudo docker run --rm --privileged -v "$PWD:/f" "${x%%|*}" sh -c "${x#*|} >/dev/null 2>&1; echo '=== ${x%%|*}'; flatpak --version; flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo; flatpak install -y --noninteractive --system flathub org.gnome.clocks 2>&1 | tail -2; python3 -B /f/p.py" >> saida/1.txt 2>&1
+          done
           git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
           git checkout --orphan s; git reset -q; git add -f saida; git commit -qm ensaio; git push -f origin s:saida-imagens

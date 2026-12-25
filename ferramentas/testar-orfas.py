@@ -19,7 +19,7 @@ POR, TIRAR = {"deb": (["apt-get", "install", "-y"], ["apt-get", "remove", "-y"])
 
 
 def rodar(comando):
-    r = subprocess.run([*comando, "tree"], capture_output=True, text=True, check=False)
+    r = subprocess.run([*comando, "figlet"], capture_output=True, text=True, check=False)
     if r.returncode:
         sys.exit(r.stdout[-2000:] + r.stderr[-2000:])
 
@@ -34,14 +34,14 @@ def achadas():
     return {o.id: o for o in orfas.procurar()}
 
 
-for c in (".config/tree", ".cache/tree", ".config/bash", ".config/nunca-existiu", ".var/app/org.exemplo.Saiu/config"):
+for c in (".config/figlet", ".cache/figlet", ".config/bash", ".config/nunca-existiu", ".var/app/org.exemplo.Saiu/config"):
     pasta(c)
 rodar(POR)
 assert set(achadas()) == {"org.exemplo.Saiu"}, achadas()
 rodar(TIRAR)
 tem = achadas()
-assert set(tem) == {"tree", "org.exemplo.Saiu"}, tem
-assert len(tem["tree"].pastas) == 2 and abs(tem["tree"].removido - time.time()) < 2 * orfas.DIA, tem
+assert set(tem) == {"figlet", "org.exemplo.Saiu"}, tem
+assert len(tem["figlet"].pastas) == 2 and abs(tem["figlet"].removido - time.time()) < 2 * orfas.DIA, tem
 rodar(POR)
-assert "tree" not in achadas(), "o programa voltou, e a pasta ainda aparecia como sobra"
+assert "figlet" not in achadas(), "o programa voltou, e a pasta ainda aparecia como sobra"
 print("Sobras certas:", sys.argv[1])
