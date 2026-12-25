@@ -151,6 +151,9 @@ class Leitura(unittest.TestCase):
         # Na data: mais recentes primeiro, desempate por nome, sem data sempre no final.
         self.assertEqual([a.nome for a in f.ordenar_apps(apps, "data")], ["Beta", "gama", "Zeta", "Alfa"])
         self.assertEqual([a.nome for a in f.ordenar_apps(apps, "data", reverso=True)], ["Zeta", "Beta", "gama", "Alfa"])
+        com_acento = [f.App(f.DEB, n, n) for n in ("Discos", "Contatos", "Câmera", "Calendário", "Ícones", "Imagens", "ação")]
+        self.assertEqual([a.nome for a in f.ordenar_apps(com_acento)], ["ação", "Calendário", "Câmera", "Contatos", "Discos", "Ícones", "Imagens"])
+        self.assertLess(f.comparar_apps(com_acento[2], com_acento[1], "nome"), 0)
         # comparar_apps deve coincidir com ordenar_apps em todos os modos.
         self.assertLess(f.comparar_apps(apps[1], apps[0], "nome"), 0)
         self.assertGreater(f.comparar_apps(apps[1], apps[0], "nome", True), 0)

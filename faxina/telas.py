@@ -424,10 +424,10 @@ class Aplicativos(Adw.Bin):
         self.filtrar()
 
     def visivel(self, linha):
-        procura, app = self.busca.get_text().strip().casefold(), linha.app
+        procura, app = fontes.sem_acento(self.busca.get_text().strip()), linha.app
         tipos = self.filtro if isinstance(self.filtro, tuple) else (self.filtro,)
         return (self.filtro is None or app.tipo in tipos) and \
-            (procura in app.nome.casefold() or procura in os.path.basename(app.id).casefold())
+            (procura in fontes.sem_acento(app.nome) or procura in fontes.sem_acento(os.path.basename(app.id)))
 
     def filtrar(self):
         self.lista.invalidate_filter()
