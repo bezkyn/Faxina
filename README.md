@@ -110,6 +110,13 @@ Achou um defeito, não entendeu um texto ou teve uma ideia? [Conte aqui](https:/
 
 Se quiser mexer no código, comece pelo [guia de desenvolvimento](docs/desenvolver.md) e por [como ajudar](CONTRIBUTING.md). O que mudou em cada versão está em [Novidades](NOVIDADES.md).
 
+## Quem faz
+
+- [@bezkyn](https://github.com/bezkyn) idealizou o Faxina e cuida do projeto
+- [@jesga06](https://github.com/jesga06) trouxe o suporte ao Fedora
+
+Ajudou com alguma coisa? O seu @ entra aqui e nos créditos do aplicativo.
+
 ## Agradecimentos
 
 O Faxina foi escrito do zero, em Python com GTK 4 e libadwaita, com inspiração no [Stacer](https://github.com/oguzhaninan/Stacer), no [BleachBit](https://www.bleachbit.org), no CCleaner e no PrivaZer. Os ícones são do [Phosphor](https://phosphoricons.com) (MIT).

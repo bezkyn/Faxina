@@ -1703,11 +1703,13 @@ class NovaVersao(ComPastaPropria):
         with mock.patch.object(novaversao, "API", "http://127.0.0.1:1/"):
             self.assertRaisesRegex(f.Falha, "internet", novaversao.procurar)
 
-    def test_uma_vez_por_dia_e_so_se_a_pessoa_quiser(self):
+    def test_uma_vez_por_hora_e_so_se_a_pessoa_quiser(self):
         self.assertTrue(novaversao.esta_na_hora())
         novaversao.lembrar(novaversao.Lancamento("99.0.0", {}))
         self.assertEqual((novaversao.lembrada()[0], novaversao.esta_na_hora()), ("99.0.0", False))
-        config.mudar(versao_quando=time.time() - 86400)
+        config.mudar(versao_quando=time.time() - 3500)
+        self.assertFalse(novaversao.esta_na_hora())
+        config.mudar(versao_quando=time.time() - 3700)
         self.assertTrue(novaversao.esta_na_hora())
         config.mudar(versao_quando=time.time() + 10**7)  # o relógio estava adiantado
         self.assertTrue(novaversao.esta_na_hora())

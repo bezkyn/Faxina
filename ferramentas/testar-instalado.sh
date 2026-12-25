@@ -8,7 +8,9 @@ export DEBIAN_FRONTEND=noninteractive FAXINA_TELAS="$PWD/telas-$1"
 mkdir -p "$FAXINA_TELAS"; chmod 777 "$FAXINA_TELAS"
 exec > >(tee "$FAXINA_TELAS/registro.txt") 2>&1
 . /etc/os-release; echo "== $PRETTY_NAME, $1"
-if [ "$1" = rpm ] || { [ "$1" = appimage ] && command -v dnf5 >/dev/null 2>&1; }; then
+# Os servidores do Fedora às vezes não respondem: tenta de novo antes de desistir.
+dnf5() { for espera in 20 60 120 0; do command dnf5 "$@" && return 0; [ "$espera" = 0 ] || { echo "Tentando de novo em $espera s" >&2; sleep "$espera"; }; done; return 1; }
+if [ "$1" = rpm ] || { [ "$1" = appimage ] && type -P dnf5 >/dev/null; }; then
   dnf5 install -y -q xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon xterm hicolor-icon-theme dejavu-sans-fonts mesa-libEGL mesa-dri-drivers libxkbcommon python3 >/dev/null
   if [ "$1" = rpm ]; then
     dnf5 install -y ./dist/faxina.rpm | tail -5

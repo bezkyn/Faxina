@@ -111,7 +111,7 @@ def procurar():
 # ----- busca sozinha -----
 
 def sozinho():
-    """Procurar uma vez por dia? Na dúvida, não usa a internet."""
+    """Procurar ao abrir? Na dúvida, não usa a internet."""
     try:
         return config.ler().get("procurar_versao", True) is True
     except (OSError, ValueError):
@@ -133,7 +133,7 @@ def lembrar(lancamento):
 
 
 def esta_na_hora():
-    return sozinho() and not 0 <= time.time() - lembrada()[1] < 20 * 3600
+    return sozinho() and not 0 <= time.time() - lembrada()[1] < 3600
 
 
 # ----- troca -----

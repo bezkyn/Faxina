@@ -2,6 +2,11 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.17.0
+
+- **Créditos de quem faz.** Em **Sobre o Faxina**, Créditos, agora aparecem o [@bezkyn](https://github.com/bezkyn), que idealizou o projeto, e quem contribuiu. O primeiro é o [@jesga06](https://github.com/jesga06), que trouxe o Fedora.
+- **Versão nova aparece mais rápido.** O Faxina procura quando você abre, no máximo uma vez por hora. Antes era uma vez por dia.
+
 ## 0.16.0
 
 O Faxina chegou ao **Fedora**! 🎉 Quem trouxe foi o [Jessé (@jesga06)](https://github.com/jesga06). Muito obrigado!
