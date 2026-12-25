@@ -1127,6 +1127,11 @@ class Arch(unittest.TestCase):
             self.assertIn("não conseguiu", f.prever(app).bloqueio)
         self.assertIn("já não está", f.prever(f.App(f.PACMAN, "nada", "Nada")).bloqueio)
 
+    def test_explica_as_ferramentas_do_xfce(self):
+        for pacote, frase in (("xfce4-notifyd", "avisos"), ("xfce4-screensaver", "bloquear"), ("nm-connection-editor", "rede")):
+            self.assertIn(frase, " ".join(f.consequencias(f.App(f.PACMAN, pacote, pacote))))
+        self.assertEqual(f.consequencias(f.App(f.PACMAN, "mousepad", "Mousepad")), [])
+
     def test_sobras_e_pacotes_velhos(self):
         self.pacote("solto", "2.0-1", 3000, 1)
         self.pacote("linux", "6.1-1", 3000, 1)
