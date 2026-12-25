@@ -295,6 +295,9 @@ def flatpaks_sem_uso(levantar=False):
             iguais = tem.get((onde, peca, ramo), [])
             if len(iguais) == 1:  # com duas arquiteturas, não dá para saber qual delas está sem uso
                 ref, nome, bytes_ = iguais[0]
+                if peca.endswith(".Locale"):  # o Flatpak soma todos os idiomas, até os que não baixou
+                    base = "/var/lib/flatpak" if onde == "system" else casa(".local/share/flatpak")
+                    bytes_ = min(bytes_, ocupado(os.path.realpath(f"{base}/runtime/{ref}/active")))
                 achados.append((onde, ref, nome or peca, ramo, bytes_))
     return achados
 
