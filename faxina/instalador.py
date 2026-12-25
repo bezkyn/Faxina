@@ -179,8 +179,9 @@ def _nome_bonito(caminho):
     return re.sub(r"[-_.](x86_64|amd64|aarch64|arm64|linux)\b", "", nome, flags=re.I) or os.path.basename(caminho)
 
 
+# O caminho inteiro porque o Mint pode ter outro dpkg-deb na frente, que se perde com espaços no nome.
 def _ler_deb(a):
-    r = rodar(["dpkg-deb", "-f", a.caminho, "Package", "Version", "Architecture", "Installed-Size", "Homepage", "Description"])
+    r = rodar(["/usr/bin/dpkg-deb", "-f", a.caminho, "Package", "Version", "Architecture", "Installed-Size", "Homepage", "Description"])
     if r.returncode != 0:
         raise Falha("O arquivo está incompleto ou com defeito. Baixe de novo.")
     c = dict(x.split(": ", 1) for x in r.stdout.splitlines() if ": " in x and not x.startswith(" "))
@@ -229,7 +230,7 @@ def atalho_de_dentro(a):
     """O .desktop que vem no pacote, para mostrar o nome que a pessoa vai ver no menu."""
     if a.tipo == DEB:
         with tempfile.TemporaryFile() as saida:
-            subprocess.run(["dpkg-deb", "--fsys-tarfile", a.caminho], stdout=saida, stderr=subprocess.DEVNULL, check=False, timeout=300)
+            subprocess.run(["/usr/bin/dpkg-deb", "--fsys-tarfile", a.caminho], stdout=saida, stderr=subprocess.DEVNULL, check=False, timeout=300)
             saida.seek(0)
             with tarfile.open(fileobj=saida) as tar:
                 for m in tar:
