@@ -1088,7 +1088,7 @@ class Instalador(unittest.TestCase):
         for nome, conteudo, certo in (("a.deb", deb, f.DEB), ("foto.jpg", deb, f.DEB), ("a.rpm", b"\xed\xab\xee\xdb", f.RPM), ("x", elf, f.APPIMAGE),
                                       ("a.deb", b"MZ\x90", instalador.WINDOWS), ("a.run", b"\x7fELF", instalador.ROTEIRO), ("a.txt", b"#!/bin/sh", instalador.ROTEIRO),
                                       ("a-1-1-any.pkg.tar.zst", b"\x28\xb5\x2f\xfd", f.PACMAN), ("a.pkg.tar.zst", b"nada", instalador.OUTRO), ("a.zip", b"PK\3\4", instalador.COMPACTADO),
-                                      ("a.flatpakref", b"[Flatpak Ref]\nName=a.b.c", f.FLATPAK), ("a.deb", b"<html>", instalador.OUTRO), ("a.snap", b"hsqs", instalador.SNAP_AVULSO)):
+                                      ("a.flatpakref", b"[Flatpak Ref]\nName=a.b.c", f.FLATPAK), ("a.deb", b"<html>", instalador.OUTRO), ("a.snap", b"hsqs", f.SNAP)):
             self.assertEqual(instalador.identificar(self.arq(nome, conteudo)), certo, nome)
         self.assertEqual(instalador.maquina_do_elf(self.arq("x", elf)), "x86_64")
 
@@ -1184,18 +1184,37 @@ class Instalador(unittest.TestCase):
         c = self.arq("a.flatpakref", "[Flatpak Ref]\nName=com.github.johnfactotum.Foliate\nTitle=com.github.johnfactotum.Foliate from flathub\n")
         with mock.patch.object(instalador.shutil, "which", return_value=None):
             a = instalador.olhar(c)
-            self.assertTrue(a.impede and instalador.falta_o_flatpak(a))
+            self.assertTrue(a.impede and instalador.falta_apoio(a))
             self.assertNotIn("Flatpak", instalador.procure_por())
             with mock.patch.object(instalador, "rodar", return_value=resposta(126)):
-                self.assertRaises(f.Cancelado, instalador.por_o_flatpak)
+                self.assertRaises(f.Cancelado, instalador.por_apoio, f.FLATPAK)
             with mock.patch.object(instalador, "do_sistema", return_value=f.PACMAN), \
                     mock.patch.object(instalador, "rodar", return_value=resposta(1, erro="error: failed retrieving file 'x' : The requested URL returned error: 404")):
-                self.assertRaisesRegex(f.Falha, "tela Atualizações", instalador.por_o_flatpak)
-        self.assertNotIn("-Sy", instalador.POR_O_FLATPAK[f.PACMAN])
+                self.assertRaisesRegex(f.Falha, "tela Atualizações", instalador.por_apoio, f.FLATPAK)
+        self.assertNotIn("-Sy", instalador.APOIO[f.FLATPAK][2][f.PACMAN])
         with mock.patch.object(instalador.shutil, "which", return_value="/usr/bin/flatpak"):
             a = instalador.olhar(c)
-            self.assertFalse(a.impede or instalador.falta_o_flatpak(a))
-            self.assertEqual(a.pacote, "com.github.johnfactotum.Foliate")
+            self.assertFalse(a.impede or instalador.falta_apoio(a))
+            self.assertEqual((a.pacote, a.nome), ("com.github.johnfactotum.Foliate", "Foliate"))
+
+    def test_snap(self):
+        c = self.arq("nano.snap", b"hsqs")
+        with mock.patch.object(instalador.shutil, "which", return_value=None):
+            self.assertTrue(instalador.falta_apoio(instalador.olhar(c)))
+            with mock.patch.object(instalador, "do_sistema", return_value=f.PACMAN):
+                a = instalador.olhar(c)
+                self.assertIn("Arch", a.impede)
+                self.assertFalse(instalador.falta_apoio(a))
+            with mock.patch.object(instalador, "BLOQUEIO_DO_MINT", c), mock.patch.object(instalador, "rodar") as r:  # existe: é o Mint
+                self.assertIn("Mint bloqueia", instalador.olhar(c).impede)
+                self.assertRaisesRegex(f.Falha, "Mint", instalador.por_apoio, f.SNAP)
+            r.assert_not_called()
+        info = 'path:       "x"\nname:       nano\nsummary:    Small, friendly text editor\nversion:    9.4 classic\nnotes:\n  private:     false\n  confinement: classic\n'
+        with mock.patch.object(instalador.shutil, "which", return_value="/usr/bin/snap"), mock.patch.object(instalador, "rodar", return_value=resposta(saida=info)):
+            a = instalador.olhar(c)
+        self.assertEqual((a.nome, a.versao, a.descricao, a.solto), ("nano", "9.4", "Small, friendly text editor", True))
+        self.assertIn("--dangerous --classic", instalador.INSTALAR_SOLTO)
+        self.assertNotIn("--classic", instalador.INSTALAR[f.SNAP])
 
     def test_downloads(self):
         os.makedirs(self.t + "/Downloads")

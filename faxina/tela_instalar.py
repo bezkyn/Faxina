@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Instalar um arquivo, dentro de Aplicativos. Nada é instalado sem passar pela tela de conferência."""
 
+import glob
 import os
 import subprocess
 
@@ -66,7 +67,7 @@ class Instalar(Adw.Bin):
         zona.append(icone("package", "info", 64))
         zona.append(texto("Arraste o arquivo para cá", "chamada", wrap=True, justify=Gtk.Justification.CENTER))
         zona.append(botao("Escolher arquivo", "principal", self.escolher, halign=Gtk.Align.CENTER))
-        zona.append(texto(".deb, .rpm, pacote do Arch, AppImage, Flatpak, ou um .zip com um deles dentro", "apoio", "menor", wrap=True,
+        zona.append(texto(".deb, .rpm, pacote do Arch, AppImage, Flatpak, Snap, ou um .zip com um deles dentro", "apoio", "menor", wrap=True,
                           justify=Gtk.Justification.CENTER))
         solta = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
         solta.connect("drop", self.ao_soltar)
@@ -150,7 +151,7 @@ class Instalar(Adw.Bin):
             a, dentro, motivo, plano = resultado
             if motivo:
                 self.explicar(*instalador.NAO_DA[motivo])
-            elif dentro and not any(d.serve for d in dentro) and dentro[0].tipo == instalador.FLATPAK:
+            elif dentro and not any(d.serve for d in dentro) and dentro[0].tipo in instalador.APOIO:
                 self.tirar(a.caminho, dentro[0])
             elif dentro and not any(d.serve for d in dentro):
                 self.explicar("O instalador é de outro sistema", self.outro_sistema(dentro))
@@ -167,8 +168,6 @@ class Instalar(Adw.Bin):
     @staticmethod
     def outro_sistema(dentro):
         tipo = dentro[0].tipo
-        if tipo == instalador.FLATPAK:
-            return "Ele é um Flatpak, e o seu computador ainda não tem o Flatpak instalado."
         return f"O que veio dentro foi feito para {instalador.DE_QUEM[tipo]}. No seu computador, instalar à força poderia quebrar o sistema."
 
     def qual_deles(self, a, dentro):
@@ -241,8 +240,8 @@ class Instalar(Adw.Bin):
         return fila
 
     def conferir(self, a, plano, voltar=None):
-        if instalador.falta_o_flatpak(a):
-            self.oferecer_flatpak(a)
+        if instalador.falta_apoio(a):
+            self.oferecer_apoio(a)
             return
         if a.impede:
             self.explicar("Este arquivo é de outro sistema" if a.tipo in instalador.DE_QUEM else "Este arquivo não serve aqui", a.impede)
@@ -255,7 +254,9 @@ class Instalar(Adw.Bin):
         versao = f"Versão {a.versao} · " if a.versao else ""
         tudo.append(self.cabeca("package", a.nome, versao + os.path.basename(a.caminho)))
         olhado = lista()
-        olhado.append(linha("Serve neste computador", instalador.O_QUE_E[a.tipo], icone("check-circle-fill", "bom")))
+        if a.tipo == instalador.SNAP:
+            olhado.append(linha("Não se atualiza sozinho", "Snap instalado por arquivo fica parado nesta versão. O da loja se atualiza", icone("info", "info")))
+        olhado.prepend(linha("Serve neste computador", instalador.O_QUE_E[a.tipo], icone("check-circle-fill", "bom")))
         if plano.atual:
             olhado.append(linha("Você já tem este programa", f"Ele vai da versão {plano.atual} para a {a.versao}", icone("arrows-clockwise", "info")))
         elif guardar and plano.mudam:
@@ -273,7 +274,11 @@ class Instalar(Adw.Bin):
             olhado.append(linha("1 peça vai ser atualizada" if len(mudam) == 1 else f"{len(mudam)} peças vão ser atualizadas", nomes(mudam), icone("arrows-clockwise", "info")))
         if a.tipo == instalador.FLATPAK:
             olhado.append(linha("Pode baixar mais coisas", "O Flatpak traz sozinho o que o programa precisa", icone("plus", "info")))
-        if a.assinado:
+        if a.solto:
+            olhado.append(linha("Pede acesso a todo o computador", "A maioria dos Snaps fica isolada do resto. Este, não", icone("warning-fill", "atencao")))
+        if a.loja:
+            olhado.append(linha(f"Vem do {a.loja}", "É uma loja conhecida, e o próprio Flatpak confere a assinatura", icone("check-circle-fill", "bom")))
+        elif a.assinado:
             olhado.append(linha("Assinatura conferida", "Ele foi assinado por alguém em quem o seu sistema já confia", icone("check-circle-fill", "bom")))
         else:
             olhado.append(linha("Não dá para confirmar quem fez", "Só continue se você baixou do site oficial do programa", icone("warning-fill", "atencao")))
@@ -301,16 +306,18 @@ class Instalar(Adw.Bin):
                           justify=Gtk.Justification.CENTER))
         self.montar(tudo, "Conferir antes de instalar", voltar or self.comecar)
 
-    # ----- falta o Flatpak -----
+    # ----- falta uma peça do sistema: Flatpak ou Snap -----
 
-    def oferecer_flatpak(self, a):
+    def oferecer_apoio(self, a):
+        peca = instalador.APOIO[a.tipo][0]
+        sobre = "um tipo de programa que funciona em qualquer Linux" if a.tipo == instalador.FLATPAK else "um tipo de programa criado pelo pessoal do Ubuntu"
         tudo = coluna(18, margin_top=24)
         cartao = coluna(12, css_classes=["cartao", "cartao-folgado"])
         cartao.append(icone("package", "info", 64))
-        cartao.append(texto("Falta só o Flatpak", "titulo-medio", wrap=True, justify=Gtk.Justification.CENTER))
-        cartao.append(texto(f"{a.nome} é um Flatpak, um tipo de programa que funciona em qualquer Linux. O seu computador ainda não tem a peça que abre esses programas. "
+        cartao.append(texto(f"Falta só o {peca}", "titulo-medio", wrap=True, justify=Gtk.Justification.CENTER))
+        cartao.append(texto(f"{a.nome} é um {peca}, {sobre}. O seu computador ainda não tem a peça que abre esses programas. "
                             "O Faxina pode instalar para você e depois continuar daqui.", "apoio", wrap=True, justify=Gtk.Justification.CENTER, max_width_chars=60))
-        cartao.append(botao("Instalar o Flatpak", "principal", lambda: self.pedir_flatpak(a), halign=Gtk.Align.CENTER, margin_top=6))
+        cartao.append(botao(f"Instalar o {peca}", "principal", lambda: self.pedir_apoio(a), halign=Gtk.Align.CENTER, margin_top=6))
         tudo.append(cartao)
         opcoes = lista()
         opcoes.append(linha("Vem do seu próprio sistema", "É o pacote oficial, o mesmo que você instalaria pelo terminal", icone("check-circle-fill", "bom")))
@@ -318,39 +325,45 @@ class Instalar(Adw.Bin):
         tudo.append(opcoes)
         self.montar(tudo, voltar=self.comecar)
 
-    def pedir_flatpak(self, a):
+    def pedir_apoio(self, a):
         if self.janela.ocupado:
             return
+        peca, pacote, _ = instalador.APOIO[a.tipo]
         self.janela.esperar(True)
 
-        def pronto(vem, erro):
+        def pronto(resultado, erro):
             self.janela.esperar(False)
             if erro:
                 self.janela.anotar(erro)
-            junto = [n for n in vem or [] if n != "flatpak"]
+            entram, saem = resultado or ([], [])
+            if saem:  # não deveria acontecer: a peça vem do próprio sistema
+                self.explicar(f"O {peca} não pode ser instalado agora", f"Para entrar, ele tiraria {nomes(saem)}. Atualize o sistema na tela Atualizações e tente de novo.", ajuda=False)
+                return
+            junto = [n for n in entram if n != pacote]
             corpo = "Ele vem do seu próprio sistema, e nenhum programa seu sai."
             if junto:
                 corpo += ("\n\nVem junto 1 peça: " if len(junto) == 1 else f"\n\nVêm junto {len(junto)} peças: ") + nomes(junto) + "."
-            self.janela.perguntar("Instalar o Flatpak?", corpo, "Instalar", lambda: self.por_flatpak(a), perigo=False)
-        em_segundo_plano(instalador.o_que_vem_com_o_flatpak, pronto)
+            self.janela.perguntar(f"Instalar o {peca}?", corpo, "Instalar", lambda: self.por_apoio(a), perigo=False)
+        em_segundo_plano(lambda: instalador.o_que_vem_com_o_apoio(a.tipo), pronto)
 
-    def por_flatpak(self, a):
-        self.mostrar_andamento("Instalando o Flatpak…")
+    def por_apoio(self, a):
+        peca = instalador.APOIO[a.tipo][0]
+        self.mostrar_andamento(f"Instalando o {peca}…")
         self.janela.trabalhar(True)
 
         def pronto(_resultado, erro):
             self.janela.trabalhar(False)
             if isinstance(erro, fontes.Cancelado):
-                self.oferecer_flatpak(a)
+                self.oferecer_apoio(a)
                 self.janela.avisar("Nada foi instalado")
             elif erro:
-                self.janela.registrar(historico.FALHA, "Não instalou o Flatpak", str(erro))
-                self.explicar("O Flatpak não foi instalado", str(erro), ajuda=False)
+                self.janela.registrar(historico.FALHA, f"Não instalou o {peca}", str(erro))
+                self.explicar(f"O {peca} não foi instalado", str(erro), ajuda=False)
             else:
-                self.janela.registrar(historico.INSTALACAO, "Instalou o Flatpak", "Para abrir programas desse tipo")
-                self.janela.avisar("Flatpak instalado")
+                self.janela.registrar(historico.INSTALACAO, f"Instalou o {peca}", "Para abrir programas desse tipo")
+                self.janela.avisar(f"{peca} instalado")
                 self.abrir(self.original)
-        em_segundo_plano(instalador.por_o_flatpak, pronto)
+        em_segundo_plano(lambda: instalador.por_apoio(a.tipo), pronto)
 
     # ----- 4. por que não -----
 
@@ -424,8 +437,8 @@ class Instalar(Adw.Bin):
         tudo.append(imagem)
         tudo.append(texto(f"{nome} instalado", "titulo-medio", wrap=True, justify=Gtk.Justification.CENTER))
         no_menu = "Ele já está no menu de aplicativos."
-        if app and app.tipo == fontes.FLATPAK and not instalador.menu_ve_flatpaks():
-            no_menu = "Ele aparece no menu quando você sair da conta e entrar de novo. Isso só acontece com o primeiro Flatpak."
+        if app and app.tipo in instalador.APOIO and not instalador.menu_ve(app.tipo):
+            no_menu = "Ele aparece no menu quando você sair da conta e entrar de novo. Isso só acontece com o primeiro programa desse tipo."
         tudo.append(texto(no_menu if app else "Ele não tem ícone no menu. Alguns programas só trabalham por trás ou pelo terminal.", "apoio",
                           wrap=True, justify=Gtk.Justification.CENTER))
         if app and (atalho := self.atalho(app)):
@@ -444,6 +457,8 @@ class Instalar(Adw.Bin):
         """O .desktop do programa que acabou de chegar."""
         if app.tipo == fontes.APPIMAGE:
             return next((c for c in app.atalhos if c.endswith(".desktop")), "")
+        if app.tipo == fontes.SNAP:
+            return next(iter(sorted(glob.glob(f"/var/lib/snapd/desktop/applications/{app.id}_*.desktop"), key=len)), "")
         for nome in app.nomes or [app.id]:
             for pasta in ("/usr/share/applications", "/var/lib/flatpak/exports/share/applications", os.path.expanduser("~/.local/share/flatpak/exports/share/applications")):
                 if os.path.isfile(f"{pasta}/{nome}.desktop"):

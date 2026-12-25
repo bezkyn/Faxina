@@ -142,13 +142,20 @@ if os.path.isfile(appimage):
     assert app.nome == "Faxina" and not os.path.exists(baixado) and os.access(app.id, os.X_OK)
     assert len(app.atalhos) == 2 and os.path.getsize(app.atalhos[1]) > 100, app.atalhos
 
-passo("pôr o Flatpak")
-if not shutil.which("flatpak"):
-    vem = instalador.o_que_vem_com_o_flatpak()
-    print("  ", len(vem), vem[:8])
-    assert "flatpak" in vem
-    instalador.por_o_flatpak()
-    assert shutil.which("flatpak")
+for tipo in (fontes.FLATPAK, fontes.SNAP):
+    nome, pacote, _ = instalador.APOIO[tipo]
+    passo(f"pôr o {nome}")
+    if motivo := instalador.sem_apoio(tipo):
+        print("  ", motivo)
+        assert (tipo, forma) == (fontes.SNAP, "pacman") or os.path.exists(instalador.BLOQUEIO_DO_MINT)
+        continue
+    if not instalador.tem_apoio(tipo):
+        assert instalador.falta_apoio(instalador.Arquivo("", tipo, ""))
+        vem, saem = instalador.o_que_vem_com_o_apoio(tipo)
+        print("  ", len(vem), vem[:8], saem)
+        assert pacote in vem and not saem
+        instalador.por_apoio(tipo)
+    assert instalador.tem_apoio(tipo)
 
 for nome in ("faxina-teste", "faxina-zip", "faxina-briga"):
     tirar = {"deb": ["dpkg", "-P"], "rpm": ["rpm", "-e"], "pacman": ["pacman", "-R", "--noconfirm"]}[forma]

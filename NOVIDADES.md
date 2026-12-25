@@ -8,7 +8,8 @@ Duas novidades grandes: dá para **instalar** programas pelo Faxina, e ele chego
 
 ### Instalar um arquivo
 
-- Baixou um programa e não sabe o que fazer com ele? Em **Aplicativos**, clique em **Instalar um arquivo**. Funciona com `.deb`, `.rpm`, pacote do Arch, AppImage e Flatpak.
+- Baixou um programa e não sabe o que fazer com ele? Em **Aplicativos**, clique em **Instalar um arquivo**. Funciona com `.deb`, `.rpm`, pacote do Arch, AppImage, Flatpak e Snap.
+- **Falta o Flatpak ou o Snap no computador?** Ele oferece instalar e continua de onde parou, sem terminal.
 - **Pode estar dentro de um `.zip`.** Ele abre, acha o instalador e já marca o melhor para o seu computador.
 - **Você vê tudo antes.** O que entra, o que sai, quanto ocupa e se dá para confirmar quem fez. Se fosse tirar algo essencial do sistema, ele bloqueia.
 - **É de outro sistema?** Ele explica por que não serve e diz qual arquivo procurar.

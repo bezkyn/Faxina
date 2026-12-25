@@ -21,13 +21,14 @@ import zipfile
 from dataclasses import dataclass, field
 
 from . import appimage, arch, espaco, fontes
-from .fontes import APPIMAGE, DEB, FLATPAK, PACMAN, RPM, Cancelado, Falha, resumo_erro, rodar
+from .fontes import APPIMAGE, DEB, FLATPAK, PACMAN, RPM, SNAP, Cancelado, Falha, resumo_erro, rodar
 
-COMPACTADO, WINDOWS, ROTEIRO, SNAP_AVULSO, CODIGO, PRONTO, FECHADO, OUTRO = (
-    "compactado", "windows", "roteiro", "snap", "codigo", "pronto", "fechado", "outro")
-INSTALAVEIS = (DEB, RPM, PACMAN, APPIMAGE, FLATPAK)
+COMPACTADO, WINDOWS, ROTEIRO, CODIGO, PRONTO, FECHADO, OUTRO = (
+    "compactado", "windows", "roteiro", "codigo", "pronto", "fechado", "outro")
+INSTALAVEIS = (DEB, RPM, PACMAN, APPIMAGE, FLATPAK, SNAP)
 O_QUE_E = {DEB: "Pacote do Ubuntu, Zorin, Mint e Debian", RPM: "Pacote do Fedora e parecidos", PACMAN: "Pacote do Arch",
-           APPIMAGE: "AppImage. Funciona em qualquer Linux", FLATPAK: "Flatpak. Funciona em qualquer Linux"}
+           APPIMAGE: "AppImage. Funciona em qualquer Linux", FLATPAK: "Flatpak. Funciona em qualquer Linux",
+           SNAP: "Snap"}
 DE_QUEM = {DEB: "Ubuntu, Zorin, Mint e Debian", RPM: "Fedora e parecidos", PACMAN: "Arch e derivados"}
 FINAIS = {DEB: ".deb", RPM: ".rpm", PACMAN: ".pkg.tar.zst"}
 # Por que não dá para instalar cada um: (título, explicação).
@@ -35,7 +36,6 @@ NAO_DA = {
     WINDOWS: ("Este programa é do Windows", "Arquivos .exe e .msi não funcionam no Linux. Procure no site do programa a versão para Linux."),
     ROTEIRO: ("Este arquivo é uma lista de comandos", "Ele pode fazer qualquer coisa no computador, e não dá para mostrar antes o que ele vai mudar. "
               "Por segurança, o Faxina não roda. Procure no site do programa um pacote para o seu sistema."),
-    SNAP_AVULSO: ("Este é um Snap avulso", "Fora da loja, ninguém conferiu de onde ele veio. Se você usa Snap, procure o programa pelo nome na loja de aplicativos."),
     CODIGO: ("Aqui dentro está o código do programa", "É a receita, e não o programa pronto: alguém ainda precisa montar. Procure no site do programa um pacote para o seu sistema."),
     PRONTO: ("Este programa não precisa ser instalado", "Ele já vem pronto. Extraia para uma pasta sua, abra essa pasta e siga o arquivo LEIAME ou README, se houver."),
     FECHADO: ("Não dá para olhar dentro deste arquivo", "Ele tem senha, está com defeito ou usa um formato que o seu sistema não abre. "
@@ -63,6 +63,8 @@ INSTALAR = {
     PACMAN: _roteiro("pacote.pkg.tar.zst", '/usr/bin/pacman -U --noconfirm -- "$d/pacote.pkg.tar.zst"'),
 }
 # Só usado quando a pessoa viu na tela o que vai sair.
+INSTALAR[SNAP] = _roteiro("pacote.snap", 'timeout 120 /usr/bin/snap wait system seed.loaded; /usr/bin/snap install --dangerous "$d/pacote.snap"')
+INSTALAR_SOLTO = INSTALAR[SNAP].replace("--dangerous", "--dangerous --classic")
 INSTALAR_TIRANDO = INSTALAR[DEB].replace(" --no-remove", "")
 
 
@@ -83,6 +85,8 @@ class Arquivo:
     soma: str = ""
     briga: list = field(default_factory=list)  # pacman: com o que ele não convive
     assinado: bool = False
+    loja: str = ""  # quando o arquivo só aponta para uma loja conhecida
+    solto: bool = False  # snap sem o isolamento de costume
     pasta: object = None  # pasta temporária, apagada quando ninguém mais usa
 
 
@@ -124,7 +128,7 @@ def identificar(caminho):
     if cabeca.startswith(b"flatpak") or re.match(rb"\s*\[Flatpak (Ref|Repo)\]", cabeca):
         return FLATPAK
     if cabeca.startswith(b"hsqs") and nome.endswith(".snap"):
-        return SNAP_AVULSO
+        return SNAP
     if arch.partes_do_arquivo(caminho) or arch.FIM_DE_PACOTE.search(nome):
         return PACMAN if cabeca[:4] in (b"\x28\xb5\x2f\xfd", b"\xfd7zX") or cabeca[:2] in (b"\x1f\x8b", b"BZ") or cabeca[257:262] == b"ustar" else OUTRO
     if cabeca.startswith((b"PK\x03\x04", b"PK\x05\x06", b"\x1f\x8b", b"BZh", b"\xfd7zXZ", b"\x28\xb5\x2f\xfd", b"7z\xbc\xaf\x27\x1c", b"Rar!")) or cabeca[257:262] == b"ustar":
@@ -136,7 +140,7 @@ def identificar(caminho):
 
 def pelo_nome(nome):
     n = nome.lower()
-    for tipo, finais in ((DEB, (".deb",)), (RPM, (".rpm",)), (APPIMAGE, (".appimage",)), (FLATPAK, (".flatpak", ".flatpakref"))):
+    for tipo, finais in ((DEB, (".deb",)), (RPM, (".rpm",)), (APPIMAGE, (".appimage",)), (FLATPAK, (".flatpak", ".flatpakref")), (SNAP, (".snap",))):
         if n.endswith(finais):
             return tipo
     return PACMAN if arch.FIM_DE_PACOTE.search(n) else ""
@@ -147,7 +151,7 @@ def do_sistema():
 
 
 def serve_aqui(tipo):
-    return tipo == APPIMAGE or tipo == do_sistema() or (tipo == FLATPAK and bool(shutil.which("flatpak")))
+    return tipo == APPIMAGE or tipo == do_sistema() or (tipo in APOIO and tem_apoio(tipo))
 
 
 def maquina_do_elf(caminho):
@@ -164,7 +168,7 @@ def mesma_maquina(maquina, esta=None):
 def procure_por():
     """Que arquivo a pessoa deve baixar para este sistema."""
     final = FINAIS.get(do_sistema(), "")
-    nomes = [x for x in (final, "AppImage", "Flatpak" if shutil.which("flatpak") else "") if x]
+    nomes = [x for x in (final, "AppImage", "Flatpak" if tem_apoio(FLATPAK) else "") if x]
     return ", ".join(nomes[:-1]) + (" ou " if len(nomes) > 1 else "") + nomes[-1]
 
 
@@ -176,7 +180,7 @@ def somar(caminho):
 # ----- ler cada tipo -----
 
 def _nome_bonito(caminho):
-    nome = re.sub(r"\.(appimage|flatpak|flatpakref)$", "", os.path.basename(caminho), flags=re.I)
+    nome = re.sub(r"\.(appimage|flatpak|flatpakref|snap)$", "", os.path.basename(caminho), flags=re.I)
     return re.sub(r"[-_.](x86_64|amd64|aarch64|arm64|linux)\b", "", nome, flags=re.I) or os.path.basename(caminho)
 
 
@@ -224,7 +228,21 @@ def _ler_flatpakref(a):
     if not re.fullmatch(r"[A-Za-z_][\w-]*(\.[\w-]+)+", ref.get("Name", "")):
         raise Falha("Este arquivo não diz que programa ele é.")
     titulo = re.sub(r"\s+from\s+\S+$", "", ref.get("Title", ""), flags=re.I)
-    a.pacote, a.nome, a.descricao, a.site = ref["Name"], titulo or ref["Name"], ref.get("Comment", ""), ref.get("Homepage", "")
+    if titulo in ("", ref["Name"]):
+        titulo = ref["Name"].rsplit(".", 1)[-1]  # com.github.fulano.Foliate vira Foliate
+    if re.match(r"https://(dl\.)?flathub\.org/", ref.get("Url", "")):
+        a.loja = "Flathub"
+    a.pacote, a.nome, a.descricao, a.site = ref["Name"], titulo, ref.get("Comment", ""), ref.get("Homepage", "")
+
+
+def _ler_snap(a):
+    r = rodar(["snap", "info", "--verbose", "--", a.caminho])
+    c = dict((x.strip() for x in linha.split(":", 1)) for linha in r.stdout.splitlines() if re.match(r"(name|summary|version|  confinement):", linha))
+    if r.returncode != 0 or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", c.get("name", "")):
+        raise Falha("O arquivo está incompleto ou com defeito. Baixe de novo.")
+    a.pacote = a.nome = c["name"]
+    a.versao, a.descricao = (c.get("version", "").split() or [""])[0], c.get("summary", "").strip("'\"")
+    a.solto = c.get("confinement") != "strict"
 
 
 def atalho_de_dentro(a):
@@ -271,8 +289,10 @@ def olhar(caminho, veio_de="", pasta=None):
     a = Arquivo(caminho, tipo, _nome_bonito(caminho), tamanho=s.st_size, veio_de=veio_de, pasta=pasta)
     if tipo not in INSTALAVEIS:
         return a
-    if tipo == FLATPAK and not shutil.which("flatpak"):
-        a.impede = "Este programa é um Flatpak, e o seu computador ainda não tem o Flatpak instalado."
+    if tipo in APOIO and not tem_apoio(tipo):
+        if tipo == FLATPAK and _comeco(caminho, 7) != b"flatpak":
+            _ler_flatpakref(a)  # o nome já ajuda a pessoa a saber o que é
+        a.impede = sem_apoio(tipo) or f"Este programa é um {APOIO[tipo][0]}, e o seu computador ainda não tem o {APOIO[tipo][0]} instalado."
         return a
     if not serve_aqui(tipo):
         a.impede = f"Ele foi feito para {DE_QUEM[tipo]}. No seu computador, instalar à força poderia quebrar o sistema."
@@ -282,6 +302,8 @@ def olhar(caminho, veio_de="", pasta=None):
     if tipo == FLATPAK:
         if _comeco(caminho, 7) != b"flatpak":
             _ler_flatpakref(a)
+    elif tipo == SNAP:
+        _ler_snap(a)
     elif tipo == APPIMAGE:
         a.maquina, a.ocupa = maquina_do_elf(caminho), s.st_size
     else:
@@ -389,6 +411,9 @@ def versao_instalada(a):
     if a.tipo == PACMAN:
         p = arch.instalados().get(a.pacote)
         return p.versao if p else ""
+    if a.tipo == SNAP:
+        linhas = rodar(["snap", "list", a.pacote]).stdout.splitlines()
+        return linhas[1].split()[1] if len(linhas) > 1 and len(linhas[1].split()) > 2 else ""
     return ""
 
 
@@ -444,6 +469,10 @@ def simular(a):
             return Plano(bloqueio="Este programa já está instalado. Para atualizar, use a tela Atualizações.")
         return Plano(entram=[a.pacote or a.nome])
     atual = versao_instalada(a)
+    if a.tipo == SNAP:  # as versões de Snap são texto livre: só dá para saber se é a mesma
+        if atual == a.versao:
+            return Plano(atual=atual, bloqueio="Você já tem este programa, nesta mesma versão.")
+        return Plano(mudam=[a.pacote], atual=atual) if atual else Plano(entram=[a.pacote])
     if atual:
         ordem = comparar(a, atual)
         if ordem == 0:
@@ -503,7 +532,7 @@ def instalar(a, plano):
         return guardar_appimage(a)
     if a.tipo == FLATPAK:
         return instalar_flatpak(a)
-    roteiro = INSTALAR_TIRANDO if a.tipo == DEB and agora.saem else INSTALAR[a.tipo]
+    roteiro = INSTALAR_SOLTO if a.tipo == SNAP and a.solto else INSTALAR_TIRANDO if a.tipo == DEB and agora.saem else INSTALAR[a.tipo]
     r = rodar(["pkexec", "/bin/sh", "-c", roteiro, "faxina", a.caminho, a.soma], tempo=None)
     if r.returncode == 126:
         raise Cancelado()
@@ -513,48 +542,76 @@ def instalar(a, plano):
         raise Falha(resumo_erro(r))
     if versao_instalada(a) != a.versao:
         raise Falha("A instalação terminou, mas o programa não apareceu no sistema.")
+    if a.tipo == SNAP:
+        return next((x for x in fontes.listar_snap() if x.id == a.pacote), None)
     return next((x for x in fontes.listar_sistema() if x.id.split(":")[0] == a.pacote), None)
 
 
-# Textos fixos. No Arch não há -y: baixar a lista sem atualizar o resto quebraria o sistema.
-POR_O_FLATPAK = {
-    DEB: "trap '' PIPE; export DEBIAN_FRONTEND=noninteractive; /usr/bin/apt-get -o DPkg::Lock::Timeout=60 update || true; "
-         "exec /usr/bin/apt-get -o DPkg::Lock::Timeout=60 install -y --no-remove flatpak",
-    RPM: "trap '' PIPE; exec /usr/bin/dnf5 install -y flatpak",
-    PACMAN: "trap '' PIPE; exec /usr/bin/pacman -S --needed --noconfirm flatpak",
+# Peças que alguns programas pedem: (nome, programa, {sistema: comando}). Textos fixos.
+# No Arch não há -y: baixar a lista sem atualizar o resto quebraria o sistema.
+_APT = ("trap '' PIPE; export DEBIAN_FRONTEND=noninteractive; /usr/bin/apt-get -o DPkg::Lock::Timeout=60 update || true; "
+        "/usr/bin/apt-get -o DPkg::Lock::Timeout=60 install -y --no-remove ")
+# O serviço do Snap precisa estar de pé antes do primeiro programa. Sem ele, o próximo passo explica.
+_LIGAR_SNAP = " || exit 1; /usr/bin/systemctl enable --now snapd.socket; [ -e /snap ] || ln -s /var/lib/snapd/snap /snap; timeout 120 /usr/bin/snap wait system seed.loaded; exit 0"
+APOIO = {
+    FLATPAK: ("Flatpak", "flatpak", {DEB: _APT + "flatpak", RPM: "trap '' PIPE; /usr/bin/dnf5 install -y flatpak",
+                                     PACMAN: "trap '' PIPE; /usr/bin/pacman -S --needed --noconfirm flatpak"}),
+    SNAP: ("Snap", "snapd", {DEB: _APT + "snapd" + _LIGAR_SNAP.replace(" [ -e /snap ] || ln -s /var/lib/snapd/snap /snap;", ""),
+                             RPM: "trap '' PIPE; /usr/bin/dnf5 install -y snapd" + _LIGAR_SNAP}),
 }
+BLOQUEIO_DO_MINT = "/etc/apt/preferences.d/nosnap.pref"
 
 
-def falta_o_flatpak(a):
-    return a.tipo == FLATPAK and not shutil.which("flatpak") and do_sistema() in POR_O_FLATPAK
+def tem_apoio(tipo):
+    return bool(shutil.which({FLATPAK: "flatpak", SNAP: "snap"}[tipo]))
 
 
-def o_que_vem_com_o_flatpak():
-    """Nomes do que entraria no sistema junto com ele. Não altera nada."""
+def sem_apoio(tipo):
+    """Por que o Faxina não oferece instalar a peça neste sistema, ou vazio se oferece."""
+    if tipo == SNAP and do_sistema() == PACMAN:
+        return "Este programa é um Snap, e o Arch não traz o Snap nos repositórios oficiais. Procure o programa como AppImage, Flatpak ou na AUR."
+    if tipo == SNAP and os.path.exists(BLOQUEIO_DO_MINT):
+        return "Este programa é um Snap, e o Linux Mint bloqueia o Snap de propósito. O Faxina respeita essa escolha do sistema. Procure o programa como Flatpak, que já vem pronto no Mint."
+    return ""
+
+
+def falta_apoio(a):
+    """Dá para resolver instalando uma peça do próprio sistema?"""
+    return a.tipo in APOIO and not tem_apoio(a.tipo) and do_sistema() in APOIO[a.tipo][2] and not sem_apoio(a.tipo)
+
+
+def o_que_vem_com_o_apoio(tipo):
+    """(entram, saem) no sistema. Não altera nada."""
+    pacote = APOIO[tipo][1]
     if do_sistema() == DEB:
-        return interpretar_apt(rodar(["apt-get", "-s", "install", "flatpak"], tempo=120).stdout)[0]
-    if do_sistema() == RPM:
-        r = rodar(["dnf5", "install", "--assumeno", "flatpak"], tempo=180)
-        return interpretar_dnf(r.stdout + "\n" + r.stderr)[0]
-    return arch.nomes(rodar(["pacman", "-S", "--print", "--print-format", "%n", "flatpak"], tempo=120).stdout)
+        entram, _, saem = interpretar_apt(rodar(["apt-get", "-s", "install", pacote], tempo=120).stdout)
+    elif do_sistema() == RPM:
+        r = rodar(["dnf5", "install", "--assumeno", pacote], tempo=180)
+        entram, _, saem = interpretar_dnf(r.stdout + "\n" + r.stderr)
+    else:
+        entram, saem = arch.nomes(rodar(["pacman", "-S", "--print", "--print-format", "%n", pacote], tempo=120).stdout), []
+    return entram, saem
 
 
-def por_o_flatpak():
-    r = rodar(["pkexec", "/bin/sh", "-c", POR_O_FLATPAK[do_sistema()]], tempo=None)
+def por_apoio(tipo):
+    nome = APOIO[tipo][0]
+    if sem_apoio(tipo):
+        raise Falha(sem_apoio(tipo))
+    r = rodar(["pkexec", "/bin/sh", "-c", APOIO[tipo][2][do_sistema()]], tempo=None)
     if r.returncode == 126:
         raise Cancelado()
     if r.returncode != 0:
         if do_sistema() == PACMAN and re.search(r"404|failed retrieving file", r.stdout + r.stderr):
             raise Falha("A lista de programas do sistema está velha. Atualize tudo na tela Atualizações e tente de novo.")
         raise Falha(resumo_erro(r))
-    if not shutil.which("flatpak"):
-        raise Falha("A instalação terminou, mas o Flatpak não apareceu no sistema.")
+    if not tem_apoio(tipo):
+        raise Falha(f"A instalação terminou, mas o {nome} não apareceu no sistema.")
 
 
-def menu_ve_flatpaks():
-    """O menu só passa a olhar a pasta dos Flatpaks quando a pessoa entra na conta de novo."""
-    pastas = os.environ.get("XDG_DATA_DIRS", "").split(":")
-    return any("flatpak/exports/share" in p for p in pastas)
+def menu_ve(tipo):
+    """O menu só passa a olhar a pasta dos Flatpaks e dos Snaps quando a pessoa entra na conta de novo."""
+    pasta = {FLATPAK: "flatpak/exports/share", SNAP: "snapd/desktop"}[tipo]
+    return any(pasta in p for p in os.environ.get("XDG_DATA_DIRS", "").split(":"))
 
 
 def instalar_flatpak(a):
