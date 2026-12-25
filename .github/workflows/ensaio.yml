@@ -5,47 +5,24 @@ on:
 permissions:
   contents: write
 jobs:
-  testes:
-    uses: ./.github/workflows/testes.yml
-    with:
-      versao: "0.20.0"
-  fotos:
+  flat:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - run: |
-          mkdir -p saida; exec > >(tee saida/fotos.txt) 2>&1; set +e
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common xvfb dbus-x11 fonts-inter papirus-icon-theme qpdf pipewire pipewire-pulse wireplumber pipewire-bin pulseaudio-utils cheese >/dev/null
-          mkdir -p ~/.config/gtk-4.0; printf '[Settings]\ngtk-icon-theme-name=Papirus\ngtk-font-name=Inter 11\n' > ~/.config/gtk-4.0/settings.ini
-          FAXINA_FOTOS="$PWD/saida/fotos" GSK_RENDERER=cairo timeout 600 xvfb-run -a -s "-screen 0 1400x1000x24" dbus-run-session -- /usr/bin/python3 -B -m faxina.fotos | tail -3
-          cat > som.sh <<'X'
-          export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 $XDG_RUNTIME_DIR
-          pipewire & sleep 1; wireplumber & sleep 2; pipewire-pulse & sleep 2
-          olhar() { /usr/bin/python3 -B -c 'from faxina import emuso; r=emuso.Olheiro().olhar(); print("CAMERA",r.camera,"MIC",r.microfone); print("PULSE", emuso.pulse())'; }
-          pw-cli create-node adapter '{ factory.name=support.null-audio-sink node.name=mic media.class=Audio/Source/Virtual object.linger=true audio.position=[FL FR] }'
-          sleep 2; echo "== ninguem"; olhar
-          pw-record --target mic /tmp/a.wav & P=$!; sleep 3; echo "== pw-record"; olhar; kill $P
-          parecord --device=mic /tmp/b.wav & P=$!; sleep 3; echo "== parecord"; olhar; kill $P; sleep 1
-          pactl load-module module-null-sink sink_name=caixa; parecord --device=caixa.monitor /tmp/c.wav & P=$!; sleep 3; echo "== so o que toca"; olhar; kill $P
-          pw-dump | grep -E 'media.class|"state"' | sort | uniq -c
-          X
-          timeout 60 dbus-run-session -- bash som.sh
-      - uses: actions/upload-artifact@v7
-        with: { name: fotos, path: saida }
-  anotar:
-    needs: [testes, fotos]
-    if: always()
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with: { path: saida }
-        continue-on-error: true
-      - env: { GH_TOKEN: "${{ github.token }}", R: "${{ needs.testes.result }}" }
-        run: |
-          mkdir -p saida; echo "$R" > saida/resultado.txt
-          gh run view "$GITHUB_RUN_ID" --json jobs --jq '.jobs[]|[.name,.conclusion]|@tsv' >> saida/resultado.txt || true
-          ls -la saida/pacotes >> saida/resultado.txt; mv saida/pacotes /tmp/ || true
+          mkdir -p saida; set +e
+          { sudo apt-get install -y flatpak >/dev/null 2>&1; flatpak --version
+          sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          sudo flatpak install -y --noninteractive --system flathub com.github.johnfactotum.Foliate 2>&1 | tail -3
+          flatpak install -y --noninteractive --user flathub org.gnome.clocks 2>&1 | tail -3
+          echo "== todas"; flatpak list --columns=ref,size,installation,name | cat -A
+          for e in system user; do echo "== $e nada sem uso"; LC_ALL=C.UTF-8 flatpak uninstall --$e --unused </dev/null | cat -A; echo "rc ${PIPESTATUS[0]}"; done
+          sudo flatpak uninstall -y --noninteractive --system com.github.johnfactotum.Foliate; flatpak uninstall -y --noninteractive --user org.gnome.clocks
+          for e in system user; do echo "== $e com sem uso"; LC_ALL=C.UTF-8 flatpak uninstall --$e --unused </dev/null | cat -A; echo "rc ${PIPESTATUS[0]}"; done
+          echo "== depois"; flatpak list --columns=ref,size,installation,name
+          ls -la /var/log/dpkg.log*; grep ' remove ' /var/log/dpkg.log | tail -3
+          } > saida/1.txt 2>&1
+          sudo docker run --rm fedora:latest sh -c 'cat /etc/os-release | head -2; dnf5 install -y nano sqlite tree >/dev/null 2>&1; dnf5 remove -y tree nano 2>&1 | tail -8; ls -laR /usr/lib/sysimage/libdnf5 /var/lib/dnf 2>&1 | head -40; for b in $(find / -xdev -name "*history*.sqlite" 2>/dev/null); do echo $b; sqlite3 $b .schema; sqlite3 -header $b "select * from trans_item order by rowid desc limit 5; select * from trans_item_action; select * from trans order by id desc limit 2; select * from rpm order by rowid desc limit 3"; done' > saida/2.txt 2>&1
           git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
           git checkout --orphan s; git reset -q; git add -f saida; git commit -qm ensaio; git push -f origin s:saida-imagens
