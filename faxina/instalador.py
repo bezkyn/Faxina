@@ -164,7 +164,8 @@ def mesma_maquina(maquina, esta=None):
 def procure_por():
     """Que arquivo a pessoa deve baixar para este sistema."""
     final = FINAIS.get(do_sistema(), "")
-    return ", ".join(x for x in (final, "AppImage") if x) + " ou Flatpak"
+    nomes = [x for x in (final, "AppImage", "Flatpak" if shutil.which("flatpak") else "") if x]
+    return ", ".join(nomes[:-1]) + (" ou " if len(nomes) > 1 else "") + nomes[-1]
 
 
 def somar(caminho):
@@ -513,6 +514,47 @@ def instalar(a, plano):
     if versao_instalada(a) != a.versao:
         raise Falha("A instalação terminou, mas o programa não apareceu no sistema.")
     return next((x for x in fontes.listar_sistema() if x.id.split(":")[0] == a.pacote), None)
+
+
+# Textos fixos. No Arch não há -y: baixar a lista sem atualizar o resto quebraria o sistema.
+POR_O_FLATPAK = {
+    DEB: "trap '' PIPE; export DEBIAN_FRONTEND=noninteractive; /usr/bin/apt-get -o DPkg::Lock::Timeout=60 update || true; "
+         "exec /usr/bin/apt-get -o DPkg::Lock::Timeout=60 install -y --no-remove flatpak",
+    RPM: "trap '' PIPE; exec /usr/bin/dnf5 install -y flatpak",
+    PACMAN: "trap '' PIPE; exec /usr/bin/pacman -S --needed --noconfirm flatpak",
+}
+
+
+def falta_o_flatpak(a):
+    return a.tipo == FLATPAK and not shutil.which("flatpak") and do_sistema() in POR_O_FLATPAK
+
+
+def o_que_vem_com_o_flatpak():
+    """Nomes do que entraria no sistema junto com ele. Não altera nada."""
+    if do_sistema() == DEB:
+        return interpretar_apt(rodar(["apt-get", "-s", "install", "flatpak"], tempo=120).stdout)[0]
+    if do_sistema() == RPM:
+        r = rodar(["dnf5", "install", "--assumeno", "flatpak"], tempo=180)
+        return interpretar_dnf(r.stdout + "\n" + r.stderr)[0]
+    return arch.nomes(rodar(["pacman", "-S", "--print", "--print-format", "%n", "flatpak"], tempo=120).stdout)
+
+
+def por_o_flatpak():
+    r = rodar(["pkexec", "/bin/sh", "-c", POR_O_FLATPAK[do_sistema()]], tempo=None)
+    if r.returncode == 126:
+        raise Cancelado()
+    if r.returncode != 0:
+        if do_sistema() == PACMAN and re.search(r"404|failed retrieving file", r.stdout + r.stderr):
+            raise Falha("A lista de programas do sistema está velha. Atualize tudo na tela Atualizações e tente de novo.")
+        raise Falha(resumo_erro(r))
+    if not shutil.which("flatpak"):
+        raise Falha("A instalação terminou, mas o Flatpak não apareceu no sistema.")
+
+
+def menu_ve_flatpaks():
+    """O menu só passa a olhar a pasta dos Flatpaks quando a pessoa entra na conta de novo."""
+    pastas = os.environ.get("XDG_DATA_DIRS", "").split(":")
+    return any("flatpak/exports/share" in p for p in pastas)
 
 
 def instalar_flatpak(a):

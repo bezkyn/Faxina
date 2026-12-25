@@ -142,6 +142,14 @@ if os.path.isfile(appimage):
     assert app.nome == "Faxina" and not os.path.exists(baixado) and os.access(app.id, os.X_OK)
     assert len(app.atalhos) == 2 and os.path.getsize(app.atalhos[1]) > 100, app.atalhos
 
+passo("pôr o Flatpak")
+if not shutil.which("flatpak"):
+    vem = instalador.o_que_vem_com_o_flatpak()
+    print("  ", len(vem), vem[:8])
+    assert "flatpak" in vem
+    instalador.por_o_flatpak()
+    assert shutil.which("flatpak")
+
 for nome in ("faxina-teste", "faxina-zip", "faxina-briga"):
     tirar = {"deb": ["dpkg", "-P"], "rpm": ["rpm", "-e"], "pacman": ["pacman", "-R", "--noconfirm"]}[forma]
     subprocess.run([*tirar, nome], capture_output=True, check=False)

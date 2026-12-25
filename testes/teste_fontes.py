@@ -1180,6 +1180,23 @@ class Instalador(unittest.TestCase):
             igual = instalador.Arquivo(self.arq("Downloads/Meu $App (1).AppImage", b"x"), f.APPIMAGE, "Meu App", soma=a.soma)
             self.assertIn("igualzinho", instalador.simular(igual).bloqueio)
 
+    def test_oferece_o_flatpak(self):
+        c = self.arq("a.flatpakref", "[Flatpak Ref]\nName=com.github.johnfactotum.Foliate\nTitle=com.github.johnfactotum.Foliate from flathub\n")
+        with mock.patch.object(instalador.shutil, "which", return_value=None):
+            a = instalador.olhar(c)
+            self.assertTrue(a.impede and instalador.falta_o_flatpak(a))
+            self.assertNotIn("Flatpak", instalador.procure_por())
+            with mock.patch.object(instalador, "rodar", return_value=resposta(126)):
+                self.assertRaises(f.Cancelado, instalador.por_o_flatpak)
+            with mock.patch.object(instalador, "do_sistema", return_value=f.PACMAN), \
+                    mock.patch.object(instalador, "rodar", return_value=resposta(1, erro="error: failed retrieving file 'x' : The requested URL returned error: 404")):
+                self.assertRaisesRegex(f.Falha, "tela Atualizações", instalador.por_o_flatpak)
+        self.assertNotIn("-Sy", instalador.POR_O_FLATPAK[f.PACMAN])
+        with mock.patch.object(instalador.shutil, "which", return_value="/usr/bin/flatpak"):
+            a = instalador.olhar(c)
+            self.assertFalse(a.impede or instalador.falta_o_flatpak(a))
+            self.assertEqual(a.pacote, "com.github.johnfactotum.Foliate")
+
     def test_downloads(self):
         os.makedirs(self.t + "/Downloads")
         self.arq("Downloads/a.rpm", b"\xed\xab\xee\xdb")

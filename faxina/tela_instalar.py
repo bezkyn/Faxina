@@ -150,6 +150,8 @@ class Instalar(Adw.Bin):
             a, dentro, motivo, plano = resultado
             if motivo:
                 self.explicar(*instalador.NAO_DA[motivo])
+            elif dentro and not any(d.serve for d in dentro) and dentro[0].tipo == instalador.FLATPAK:
+                self.tirar(a.caminho, dentro[0])
             elif dentro and not any(d.serve for d in dentro):
                 self.explicar("O instalador é de outro sistema", self.outro_sistema(dentro))
             elif len(dentro) == 1:
@@ -239,6 +241,9 @@ class Instalar(Adw.Bin):
         return fila
 
     def conferir(self, a, plano, voltar=None):
+        if instalador.falta_o_flatpak(a):
+            self.oferecer_flatpak(a)
+            return
         if a.impede:
             self.explicar("Este arquivo é de outro sistema" if a.tipo in instalador.DE_QUEM else "Este arquivo não serve aqui", a.impede)
             return
@@ -296,6 +301,57 @@ class Instalar(Adw.Bin):
                           justify=Gtk.Justification.CENTER))
         self.montar(tudo, "Conferir antes de instalar", voltar or self.comecar)
 
+    # ----- falta o Flatpak -----
+
+    def oferecer_flatpak(self, a):
+        tudo = coluna(18, margin_top=24)
+        cartao = coluna(12, css_classes=["cartao", "cartao-folgado"])
+        cartao.append(icone("package", "info", 64))
+        cartao.append(texto("Falta só o Flatpak", "titulo-medio", wrap=True, justify=Gtk.Justification.CENTER))
+        cartao.append(texto(f"{a.nome} é um Flatpak, um tipo de programa que funciona em qualquer Linux. O seu computador ainda não tem a peça que abre esses programas. "
+                            "O Faxina pode instalar para você e depois continuar daqui.", "apoio", wrap=True, justify=Gtk.Justification.CENTER, max_width_chars=60))
+        cartao.append(botao("Instalar o Flatpak", "principal", lambda: self.pedir_flatpak(a), halign=Gtk.Align.CENTER, margin_top=6))
+        tudo.append(cartao)
+        opcoes = lista()
+        opcoes.append(linha("Vem do seu próprio sistema", "É o pacote oficial, o mesmo que você instalaria pelo terminal", icone("check-circle-fill", "bom")))
+        opcoes.append(linha("Prefere não instalar?", f"No site do programa, procure por {instalador.procure_por()}", icone("download-simple", "info")))
+        tudo.append(opcoes)
+        self.montar(tudo, voltar=self.comecar)
+
+    def pedir_flatpak(self, a):
+        if self.janela.ocupado:
+            return
+        self.janela.esperar(True)
+
+        def pronto(vem, erro):
+            self.janela.esperar(False)
+            if erro:
+                self.janela.anotar(erro)
+            junto = [n for n in vem or [] if n != "flatpak"]
+            corpo = "Ele vem do seu próprio sistema, e nenhum programa seu sai."
+            if junto:
+                corpo += ("\n\nVem junto 1 peça: " if len(junto) == 1 else f"\n\nVêm junto {len(junto)} peças: ") + nomes(junto) + "."
+            self.janela.perguntar("Instalar o Flatpak?", corpo, "Instalar", lambda: self.por_flatpak(a), perigo=False)
+        em_segundo_plano(instalador.o_que_vem_com_o_flatpak, pronto)
+
+    def por_flatpak(self, a):
+        self.mostrar_andamento("Instalando o Flatpak…")
+        self.janela.trabalhar(True)
+
+        def pronto(_resultado, erro):
+            self.janela.trabalhar(False)
+            if isinstance(erro, fontes.Cancelado):
+                self.oferecer_flatpak(a)
+                self.janela.avisar("Nada foi instalado")
+            elif erro:
+                self.janela.registrar(historico.FALHA, "Não instalou o Flatpak", str(erro))
+                self.explicar("O Flatpak não foi instalado", str(erro), ajuda=False)
+            else:
+                self.janela.registrar(historico.INSTALACAO, "Instalou o Flatpak", "Para abrir programas desse tipo")
+                self.janela.avisar("Flatpak instalado")
+                self.abrir(self.original)
+        em_segundo_plano(instalador.por_o_flatpak, pronto)
+
     # ----- 4. por que não -----
 
     def explicar(self, titulo, corpo, ajuda=True):
@@ -321,17 +377,21 @@ class Instalar(Adw.Bin):
 
     # ----- 5. instalar -----
 
-    def instalar(self, a, plano):
-        if self.janela.ocupado:
-            return
+    def mostrar_andamento(self, frase):
+        """Sem botão de voltar: parar no meio deixaria a instalação pela metade."""
         self.pedido += 1
         tudo = coluna(18, margin_top=90)
         tudo.append(Gtk.Spinner(spinning=True, width_request=40, height_request=40, halign=Gtk.Align.CENTER))
-        tudo.append(texto(f"Instalando {a.nome}…", "chamada", wrap=True, justify=Gtk.Justification.CENTER))
+        tudo.append(texto(frase, "chamada", wrap=True, justify=Gtk.Justification.CENTER))
         tudo.append(texto("Pode levar alguns minutos. Não desligue o computador.", "apoio", wrap=True, justify=Gtk.Justification.CENTER))
         self.set_child(pagina(tudo, 716))
         self.janela.subtela(TITULO, "", None)
         self.janela.volta.set_visible(False)
+
+    def instalar(self, a, plano):
+        if self.janela.ocupado:
+            return
+        self.mostrar_andamento(f"Instalando {a.nome}…")
         self.janela.trabalhar(True)
 
         def pronto(app, erro):
@@ -363,7 +423,10 @@ class Instalar(Adw.Bin):
             imagem = icone("check-circle-fill", "bom", 80)
         tudo.append(imagem)
         tudo.append(texto(f"{nome} instalado", "titulo-medio", wrap=True, justify=Gtk.Justification.CENTER))
-        tudo.append(texto("Ele já está no menu de aplicativos." if app else "Ele não tem ícone no menu. Alguns programas só trabalham por trás ou pelo terminal.", "apoio",
+        no_menu = "Ele já está no menu de aplicativos."
+        if app and app.tipo == fontes.FLATPAK and not instalador.menu_ve_flatpaks():
+            no_menu = "Ele aparece no menu quando você sair da conta e entrar de novo. Isso só acontece com o primeiro Flatpak."
+        tudo.append(texto(no_menu if app else "Ele não tem ícone no menu. Alguns programas só trabalham por trás ou pelo terminal.", "apoio",
                           wrap=True, justify=Gtk.Justification.CENTER))
         if app and (atalho := self.atalho(app)):
             tudo.append(botao("Abrir agora", "principal", lambda: self.lancar(atalho), halign=Gtk.Align.CENTER))
