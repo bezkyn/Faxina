@@ -7,6 +7,7 @@ import time
 from . import backups, config, fontes, historico, inicio, lembrete, limpeza, novaversao, sobras, vassoura, vistos
 from .animacao import Animacao
 from .base import Adw, Gio, GLib, Gtk, Pango, coluna, em_segundo_plano, esc, linhas, lista, pagina, texto
+from .tela_instalar import Instalar
 
 ROTULOS = {fontes.DEB: "Sistema (.deb)", fontes.RPM: "Sistema (.rpm)", fontes.PACMAN: "Sistema (pacman)", fontes.FLATPAK: "Flatpak", fontes.SNAP: "Snap",
            fontes.APPIMAGE: "AppImage", fontes.LOCAL: "Instalado à mão"}
@@ -285,7 +286,18 @@ class Aplicativos(Adw.Bin):
         tudo = coluna(16)
         self.busca = Gtk.SearchEntry(placeholder_text="Buscar aplicativo", css_classes=["busca"])
         self.busca.connect("search-changed", lambda *_: self.filtrar())
-        tudo.append(self.busca)
+        self.busca.set_hexpand(True)
+        topo = Gtk.Box(spacing=12)
+        topo.append(self.busca)
+        conteudo = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
+        conteudo.append(Gtk.Image(icon_name="ph-download-simple-symbolic", pixel_size=20))
+        self.nome_instalar = texto("Instalar um arquivo")
+        conteudo.append(self.nome_instalar)
+        self.botao_instalar = Gtk.Button(child=conteudo, css_classes=["principal"], tooltip_text="Instalar um programa que você baixou")
+        self.botao_instalar.update_property([Gtk.AccessibleProperty.LABEL], ["Instalar um arquivo"])
+        self.botao_instalar.connect("clicked", lambda *_: self.abrir_instalar())
+        topo.append(self.botao_instalar)
+        tudo.append(topo)
 
         fila = Gtk.Box(spacing=8)
         filtros = pilulas(FILTROS, self.trocar_filtro)
@@ -335,7 +347,11 @@ class Aplicativos(Adw.Bin):
         self.estado = texto("Procurando aplicativos…", "apoio", margin_top=28)
         tudo.append(self.cartao_apps)
         tudo.append(self.estado)
-        self.set_child(pagina(tudo, 696))
+        self.pilha = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120, vhomogeneous=False, hhomogeneous=False)
+        self.pilha.add_named(pagina(tudo, 696), "lista")
+        self.instalar = Instalar(janela, self.ao_inicio)
+        self.pilha.add_named(self.instalar, "instalar")
+        self.set_child(self.pilha)
         self.atualizar_cabeca()
         self.filtrar()
 
@@ -389,9 +405,23 @@ class Aplicativos(Adw.Bin):
             corpo.append(peca)
         return linha
 
+    def ao_inicio(self):
+        if self.pilha.get_visible_child_name() != "lista":
+            self.pilha.set_visible_child_name("lista")
+            self.instalar.pedido += 1  # o que estiver sendo lido não aparece mais
+            self.instalar.set_child(None)
+            self.janela.subtela(None)
+
+    def abrir_instalar(self, arquivo=""):
+        if self.janela.ocupado:
+            return
+        self.pilha.set_visible_child_name("instalar")
+        self.instalar.abrir(arquivo) if arquivo else self.instalar.comecar()
+
     def apertar(self, sim):
         """Na janela estreita a data sai, para o nome caber."""
         self.sem_data = sim
+        self.nome_instalar.set_visible(not sim)
         self.botoes_ordem["data"][0].set_visible(not sim)
         for linha in linhas(self.lista):
             linha.colunas[0].set_visible(not sim)

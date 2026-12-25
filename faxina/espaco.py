@@ -126,7 +126,7 @@ def repetidos(arquivos):
 
 def deb_instalado(caminho):
     """Só vale se a versão instalada for a mesma ou mais nova: o arquivo pode ser justamente a atualização."""
-    r = rodar(["dpkg-deb", "-f", caminho, "Package", "Version"])
+    r = rodar(["/usr/bin/dpkg-deb", "-f", caminho, "Package", "Version"])
     campos = dict(x.split(": ", 1) for x in r.stdout.splitlines() if ": " in x)
     pacote, versao = campos.get("Package", ""), campos.get("Version", "")
     if r.returncode != 0 or not re.fullmatch(r"[a-z0-9][a-z0-9.+-]+", pacote):
