@@ -124,6 +124,6 @@ Ajudou com alguma coisa? O seu @ entra aqui e nos créditos do aplicativo.
 
 ## Agradecimentos
 
-O Faxina foi escrito do zero, em Python com GTK 4 e libadwaita, com inspiração no [Stacer](https://github.com/oguzhaninan/Stacer), no [BleachBit](https://www.bleachbit.org), no CCleaner e no PrivaZer. Os ícones são do [Phosphor](https://phosphoricons.com) (MIT).
+O Faxina foi feito com IA, do zero, em Python com GTK 4 e libadwaita, com inspiração no [Stacer](https://github.com/oguzhaninan/Stacer), no [BleachBit](https://www.bleachbit.org), no CCleaner e no PrivaZer. Os ícones são do [Phosphor](https://phosphoricons.com) (MIT).
 
 A licença é a [MIT](LICENSE): use, estude, mude e passe adiante. O AppImage leva junto bibliotecas de outros projetos, cada uma com a sua licença, em `usr/share/licencas`.
