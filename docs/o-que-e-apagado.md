@@ -17,8 +17,8 @@ Entregar a limpeza do computador para um programa pede confiança. Esta página 
 | Lixeira de pendrives e HDs | A sua lixeira em cada disco conectado | |
 | Miniaturas | Imagens pequenas das pastas. Voltam quando você abre a pasta | ✓ |
 | Cache de aplicativos | Arquivos temporários. Alguns programas abrem mais devagar na primeira vez | |
-| Pacotes baixados | Instaladores que o apt ou o dnf5 já usou | ✓ |
-| Pacotes que sobraram | Vieram com programas que você não tem mais | |
+| Pacotes baixados | Instaladores que o apt ou o dnf5 já usou. No Arch, só os de versões antigas | ✓ |
+| Pacotes que sobraram | Vieram com programas que você não tem mais. No Arch, quem tem ícone no menu fica | |
 | Versões antigas de Snap | Guardadas para voltar atrás | |
 | Relatórios de falha | Só interessam a quem desenvolve | |
 | Registros antigos | Com mais de 7 dias | |
@@ -44,13 +44,15 @@ Só sai arquivo da sua pasta pessoal, um por um, sempre com confirmação e semp
 
 ## Aplicativos
 
-Antes de remover, o Faxina pergunta ao apt ou ao dnf5 o que mais sairia junto e mostra a lista. Se a remoção levasse uma parte essencial do sistema, ele recusa.
+Antes de remover, o Faxina pergunta ao apt, ao dnf5 ou ao pacman o que mais sairia junto e mostra a lista. Se a remoção levasse uma parte essencial do sistema, ele recusa.
 
 O backup já vem marcado:
 
 | Tipo | O que o backup guarda | Como volta |
 |---|---|---|
 | `.deb` / `.rpm` | Os pacotes, na mesma versão (no Fedora, se ainda estiverem no cache ou nos repositórios) | Sem internet quando a cópia está guardada e as dependências existem |
+| Arch | Os pacotes, na mesma versão. Se não estiverem guardados, vêm do arquivo histórico do Arch, com a assinatura | Sem internet quando as dependências existem |
+| AUR | O arquivo que o yay ou o paru montou, se ainda existir | Do jeito que estava |
 | Flatpak e Snap | De onde veio e os dados que seriam apagados | Baixa a versão atual e devolve os dados |
 | AppImage e locais | O arquivo e o atalho | Do jeito que estava |
 

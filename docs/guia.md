@@ -111,6 +111,22 @@ Se for uma ferramenta que veio com o sistema, como a loja ou o terminal, o Faxin
 
 Para trazer de volta, use o botão **Backups**, no alto da lista, ou a tela **Histórico**.
 
+### Instalar um arquivo
+
+![Instalar um arquivo](imagens/instalar.png)
+
+Clique em **Instalar um arquivo**, ao lado da busca. Arraste o que você baixou ou escolha na lista de Downloads. Vale para `.deb`, `.rpm`, pacote do Arch, AppImage, Flatpak e Snap, soltos ou dentro de um `.zip`.
+
+Antes de instalar, o Faxina mostra o que entra, o que sai e quanto ocupa:
+
+![Conferir antes de instalar](imagens/instalar-conferir.png)
+
+- **Não dá para confirmar quem fez** aparece na maioria dos arquivos baixados. Não quer dizer que é perigoso, mas o Faxina não consegue garantir. Baixe sempre do site oficial.
+- **Arquivo de outro sistema** não é instalado. Converter um pacote de um sistema para outro é um jeito conhecido de quebrar o computador.
+- **Flatpak e Snap** precisam de uma peça do sistema. Se ela faltar, o Faxina oferece instalar e continua daí. O Snap tem duas exceções: o Linux Mint bloqueia de propósito, e o Arch não tem nos repositórios oficiais. Nesses dois, ele explica e sugere outro caminho.
+- **AppImage** vai para a pasta `AppImages`, na sua pasta pessoal, e entra no menu. Não precisa de senha.
+- **`.run`, `.sh` e `.exe`** não são instalados, e ele explica o motivo.
+
 ## Inicialização
 
 O que abre junto com o computador. Desligar aqui não desinstala nada, e dá para ligar de novo quando quiser.

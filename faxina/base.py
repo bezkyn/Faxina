@@ -116,6 +116,8 @@ def css(escuro):
 .faxina .parte-folder {{ background-color: #a6a6ae; }}
 .faxina .parte-hard-drive {{ background-color: #c9a0e8; }}
 .faxina .informacao > button {{ border-radius: 999px; min-width: 32px; min-height: 32px; padding: 0; background: {c['botao']}; color: {c['texto']}; }}
+.faxina .titulo-medio {{ font-size: 1.75em; font-weight: 800; }}
+.faxina .cartao-folgado {{ padding: 32px 28px; }}
 .faxina .adicionar {{ border-radius: 10px; min-height: 44px; padding: 0 18px; font-weight: 600; background: {c['botao']}; }}
 .faxina .tabela-apps {{ background: transparent; }}
 .faxina .tabela-apps > row {{ padding: 0; background: {c['cartao']}; color: {c['texto']}; opacity: 1; border-top: 1px solid {c['linha']}; }}

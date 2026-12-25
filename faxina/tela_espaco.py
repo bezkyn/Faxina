@@ -140,7 +140,7 @@ class Mapa(Gtk.Widget):
         """[(nome, bytes, classe, ícone, aviso, ao_clicar)], do maior para o menor."""
         self.limpar()
         # Em um disco quase vazio, o sistema engole a tela. Ninguém pode ficar pequeno demais para ler e clicar.
-        minimo = sum(b[1] for b in blocos) * (0.06 if len(blocos) <= 6 else 0.03)
+        minimo = sum(b[1] for b in blocos) * (0.14 if len(blocos) <= 3 else 0.06 if len(blocos) <= 6 else 0.03)
         for nome, bytes_, classe, icone, aviso, ao_clicar in blocos:
             valor = tamanho(bytes_)
             fala = ", ".join(x for x in (nome, valor, AVISOS[aviso][0] if aviso else "") if x)
@@ -645,7 +645,7 @@ class Espaco(Adw.Bin):
 
     # ----- apagar, sempre com confirmação -----
 
-    def pedir(self, itens):
+    def pedir(self, itens, depois=None):
         if not itens or self.janela.ocupado:
             return
         if len(itens) == 1:
@@ -658,9 +658,17 @@ class Espaco(Adw.Bin):
             if (faltam := len(itens) - len(nomes)) > 0:
                 nomes.append(f"e mais {faltam}")
             corpo = "\n".join(nomes) + f"\n\nSão {tamanho(sum(i.tamanho for i in itens))}. Dá para trazer de volta pela lixeira."
-        self.janela.perguntar(titulo, corpo, "Mandar para a lixeira", lambda: self.apagar(itens))
+        self.janela.perguntar(titulo, corpo, "Mandar para a lixeira", lambda: self.apagar(itens, depois))
 
-    def apagar(self, itens):
+    def pedir_para_tirar(self, caminho, depois):
+        """Para as outras telas: a mesma pergunta e as mesmas travas."""
+        try:
+            item = mapa.Item(os.path.basename(caminho), caminho, os.path.getsize(caminho), marca=mapa.marca(caminho))
+        except OSError:
+            return
+        self.pedir([item], depois)
+
+    def apagar(self, itens, depois=None):
         self.janela.esperar(True)
         certezas = dict(self.certezas)
 
@@ -685,6 +693,8 @@ class Espaco(Adw.Bin):
                 self.janela.mostrar_erro("O arquivo não foi apagado" if len(itens) == 1 else "Alguns arquivos ficaram", corpo)
             if foram:
                 self.registrar(foram, voltas)
+                if depois:
+                    depois()
             self.depois_de_mudar({i.caminho for i in foram})
         em_segundo_plano(tirar, pronto)
 
