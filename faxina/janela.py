@@ -149,8 +149,8 @@ class Janela(Adw.ApplicationWindow):
         if linha is self.cabeca:
             self.mostrar_avancado(not self.avancadas[0].get_visible())
         else:
-            if linha.chave == "espaco":
-                self.telas["espaco"].ao_inicio()
+            if linha.chave in ("espaco", "apps") and not self.alterando:
+                self.telas[linha.chave].ao_inicio()
             self.dividida.set_show_content(True)
 
     def estreitar(self, sim):
@@ -166,6 +166,8 @@ class Janela(Adw.ApplicationWindow):
             linha.imagem.set_from_icon_name(f"ph-{linha.icone}{'-fill' if linha is escolhida else '-duotone'}-symbolic")
         if escolhida.chave != "espaco" or self.telas["espaco"].trilha:
             self.telas["espaco"].ao_inicio()
+        if not self.alterando:
+            self.telas["apps"].ao_inicio()
         self.pilha.set_visible_child_name(escolhida.chave)
         self.titulo.set_title(escolhida.nome)
         self.conteudo.set_title(escolhida.nome)
@@ -272,7 +274,7 @@ class Aplicativo(Adw.Application):
     __gtype_name__ = "FaxinaAplicativo"
 
     def __init__(self, autoteste=False, inicial=""):
-        super().__init__(application_id=ID + ("Teste" if autoteste else ""))
+        super().__init__(application_id=ID + ("Teste" if autoteste else ""), flags=Gio.ApplicationFlags.HANDLES_OPEN)
         self.autoteste, self.inicial = autoteste, inicial
         self.falhou = self.terminou = False
         self.reabrir = False  # acabou de se atualizar
@@ -331,6 +333,14 @@ class Aplicativo(Adw.Application):
             janela.avisos.add_toast(aviso)
             GLib.timeout_add(1500, self.passo, janela)
 
+    def do_open(self, arquivos, _n, _dica):
+        """Dois cliques em um pacote, ou `faxina arquivo.deb`."""
+        self.do_activate()
+        caminho = arquivos[0].get_path() if arquivos else ""
+        if caminho and not self.falhou and (janela := self.get_active_window()):
+            janela.abrir("apps")
+            janela.telas["apps"].abrir_instalar(caminho)
+
     def passo(self, janela):
         """Um erro no teste precisa encerrar o programa, e não deixar a janela aberta esperando."""
         try:
@@ -385,7 +395,13 @@ class Aplicativo(Adw.Application):
             # Um grupo inventado confere a aparência dos repetidos sem ler os arquivos da pessoa.
             for dialogo in reversed(self.abertos):
                 dialogo.force_close()
+            self.atual = "instalar"
+            janela.abrir("apps")
+            janela.telas["apps"].abrir_instalar()
+            return GLib.SOURCE_CONTINUE
+        if proximo is None and self.atual == "instalar":
             self.atual = "dentro"
+            janela.telas["apps"].instalar.explicar("Exemplo", "Só para o teste")
             janela.abrir("espaco")
             janela.telas["espaco"].entrar("Outros arquivos seus", 0)
             return GLib.SOURCE_CONTINUE

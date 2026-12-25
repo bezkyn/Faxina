@@ -4,13 +4,25 @@ O que mudou em cada versão, contado para quem usa.
 
 ## 0.20.0
 
-O Faxina chegou ao **Arch**! 🎉
+Duas novidades grandes: dá para **instalar** programas pelo Faxina, e ele chegou ao **Arch**! 🎉
+
+### Instalar um arquivo
+
+- Baixou um programa e não sabe o que fazer com ele? Em **Aplicativos**, clique em **Instalar um arquivo**. Funciona com `.deb`, `.rpm`, pacote do Arch, AppImage e Flatpak.
+- **Pode estar dentro de um `.zip`.** Ele abre, acha o instalador e já marca o melhor para o seu computador.
+- **Você vê tudo antes.** O que entra, o que sai, quanto ocupa e se dá para confirmar quem fez. Se fosse tirar algo essencial do sistema, ele bloqueia.
+- **É de outro sistema?** Ele explica por que não serve e diz qual arquivo procurar.
+- AppImage vai para uma pasta só dele e aparece no menu, com nome e ícone.
+- A tela já mostra o que você tem em Downloads. E dá para abrir um pacote com o Faxina clicando nele com o botão direito.
+
+### Arch
 
 - Vê, remove com backup, limpa e atualiza os programas do Arch e dos derivados dele, como o EndeavourOS.
 - **AUR também.** O que você instalou por lá aparece marcado, sai com backup e volta. Atualizar continua com o yay ou o paru.
 - **Do jeito que o Arch pede.** A atualização é sempre completa, e procurar novidades não mexe na lista do sistema.
 - **Backup de qualquer versão.** Se o pacote não estiver mais guardado, ele busca no arquivo histórico do Arch.
 - Depois de atualizar o kernel, a Visão geral avisa que é hora de reiniciar.
+- **Mais cuidado com o Xfce.** O Faxina explica o que você perde ao remover ou desligar uma peça da área de trabalho, e pergunta antes.
 - Tem um pacote só para ele, o `faxina.pkg.tar.zst`, que também se atualiza pelo próprio Faxina.
 
 ## 0.19.0

@@ -36,6 +36,7 @@ if [ -d /var/lib/pacman/local ] && [ "$1" != rpm ]; then
   if [ "$1" = pacman ]; then
     pac -S --noconfirm --needed base-devel >/dev/null
     /usr/bin/python3 ferramentas/testar-arch.py
+    /usr/bin/python3 ferramentas/testar-instalador.py pacman
     /usr/bin/python3 ferramentas/testar-atualizacao.py "$1"
     pacman -R --noconfirm faxina | tail -3
     test ! -e /usr/share/faxina
@@ -67,6 +68,7 @@ if [ "$1" = rpm ] || { [ "$1" = appimage ] && type -P dnf5 >/dev/null; }; then
   grep -qE "Saiu o Faxina|é o mais novo|esperar um pouco|código" /tmp/nova.txt
   if [ "$1" = rpm ]; then
     dnf5 install -y -q rpm-build >/dev/null
+    /usr/bin/python3 ferramentas/testar-instalador.py rpm
     /usr/bin/python3 ferramentas/testar-atualizacao.py "$1"
     dnf5 remove -y faxina | tail -3
     test ! -e /usr/share/faxina
@@ -102,5 +104,6 @@ ls "$FAXINA_TELAS" | wc -l
 "${ABRIR[@]}" --nova-versao 2>&1 | tee /tmp/nova.txt || true
 grep -qE "Saiu o Faxina|é o mais novo|esperar um pouco|código" /tmp/nova.txt
 if [ "$1" = appimage ]; then apt-get install -y -qq python3 >/dev/null; fi
+if [ "$1" = deb ]; then /usr/bin/python3 ferramentas/testar-instalador.py deb; fi
 /usr/bin/python3 ferramentas/testar-atualizacao.py "$1"
 if [ "$1" = deb ]; then apt-get remove -y faxina | tail -1; test ! -e /usr/share/faxina; echo "Saiu sem deixar nada"; fi

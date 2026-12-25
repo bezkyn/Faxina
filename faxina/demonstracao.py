@@ -4,7 +4,7 @@
 import os
 import time
 
-from . import (VERSAO, atualizacoes, backups, config, emuso, espaco, fontes, historico, inicio, lentidao, limpeza, mapa, metadados, navegadores, novaversao, processos, repetidos, repositorios,
+from . import (VERSAO, atualizacoes, backups, config, emuso, espaco, fontes, historico, inicio, instalador, lentidao, limpeza, mapa, metadados, navegadores, novaversao, processos, repetidos, repositorios,
                servicos, sistema, sobras, triturador, verificacao, vistos)
 from .fontes import APPIMAGE, DEB, FLATPAK, LOCAL, SNAP, App
 
@@ -159,6 +159,18 @@ def grupos_repetidos():
                                      c(CASA + "/Downloads/Praia.jpg", agora - 6 * 10**7)])]
 
 
+def _em_downloads():
+    d = CASA + "/Downloads/"
+    return [(d + "estudio-de-som.zip", "Tem um instalador dentro", instalador.VER), (d + "Player-x86_64.AppImage", "AppImage. Funciona em qualquer Linux", instalador.VER),
+            (d + "editor-3.2.rpm", "Feito para Fedora e parecidos. Não serve neste computador", instalador.POR_QUE)]
+
+
+def para_instalar():
+    a = instalador.Arquivo(CASA + "/Downloads/estudio-de-som_3.4_amd64.deb", fontes.DEB, "Estúdio de Som", "estudio-de-som", "3.4", "Gravar e editar músicas",
+                           "https://exemplo.org", "amd64", 52 * MB, 148 * MB, veio_de=CASA + "/Downloads/estudio-de-som.zip")
+    return a, instalador.Plano(["estudio-de-som", "libsndfile1", "libflac12", "libmp3lame0"])
+
+
 def lentidao_exemplo():
     grupos = [processos.Grupo("Blender", "Blender", "blender", [(0, 0)], 1240 * MB, {}, .62), processos.Grupo("Firefox", "Firefox", "firefox", [(0, 0)], 6200 * MB, {}, .06)]
     return lentidao.avaliar(lentidao.Leitura(.7, grupos, (int(9.2 * 1024**3), int(15.5 * 1024**3)), (0, 0), (96 * GB, 240 * GB), 0, False, 8, 0))
@@ -203,6 +215,7 @@ def ativar(telas_sistema=None):
     espaco.retratar = _retrato
     mapa.abrir_parte, mapa.pode_sair = _parte, _que_podem_sair
     mapa.olhar = lambda caminho, *_: _parte(os.path.basename(caminho), 6 * GB)
+    instalador.em_downloads = _em_downloads
     mapa.guardar, mapa.lembrar = lambda _retrato: None, lambda: None
     repetidos.procurar = lambda *_, **__: grupos_repetidos()
     navegadores.listar, navegadores.aberto = _navegadores, lambda nav: nav.nome == "Firefox"

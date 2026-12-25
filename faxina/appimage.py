@@ -63,9 +63,9 @@ def da_conta(*partes):
     return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), *partes)
 
 
-def linha_exec():
+def linha_exec(programa=""):
     """Como a especificação dos atalhos pede: aspas, e barra dobrada por ser um texto dentro de outro."""
-    c = caminho()
+    c = programa or caminho()
     for especial in ("\\", '"', "`", "$"):
         c = c.replace(especial, "\\" + especial)
     return 'Exec="' + c.replace("%", "%%").replace("\\", "\\\\") + '"'

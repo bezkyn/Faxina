@@ -42,6 +42,8 @@ O Faxina junta essas tarefas em uma janela, em português, para quem nunca abriu
 
 **Remove aplicativos com volta.** Vale para `.deb`, `.rpm`, pacotes do Arch e da AUR, Flatpak, Snap e AppImage. O backup já vem marcado, e se bater o arrependimento é só restaurar.
 
+**Instala o que você baixou.** Arraste o arquivo, mesmo dentro de um `.zip`. O Faxina descobre o que é, diz se serve no seu computador e mostra o que entra e o que sai antes de instalar.
+
 **Atualiza tudo em um botão.** Sistema, Flatpak e Snap, com as correções de segurança primeiro.
 
 **Apaga os rastros do navegador.** São dez navegadores, e você escolhe os sites em que quer continuar conectado. Senhas e favoritos nunca são tocados.

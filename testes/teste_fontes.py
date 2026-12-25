@@ -12,6 +12,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import shlex
 import threading
 import time
 import unittest
@@ -21,7 +22,7 @@ from unittest import mock
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-from faxina import appimage, arch, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, lembrete, lentidao, limpeza, mapa, maquina, metadados, navegadores, novaversao, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
+from faxina import appimage, arch, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, instalador, lembrete, lentidao, limpeza, mapa, maquina, metadados, navegadores, novaversao, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
 
 
 def resposta(codigo=0, saida="", erro=""):
@@ -1066,6 +1067,129 @@ class Sobras(unittest.TestCase):
         self.assertFalse(os.path.exists(self.t + "/.cache/rotulo"))
 
 
+class Instalador(unittest.TestCase):
+    """Instalar de verdade é testado no GitHub, em cada sistema, por ferramentas/testar-instalador.py."""
+
+    def setUp(self):
+        pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        self.t = os.path.realpath(pasta.name)
+        limpo = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
+        for troca in (mock.patch.dict(os.environ, {**limpo, "HOME": self.t}, clear=True), mock.patch.object(instalador, "do_sistema", return_value=f.DEB)):
+            troca.start()
+            self.addCleanup(troca.stop)
+
+    def arq(self, nome, conteudo):
+        gravar(f"{self.t}/{nome}", conteudo)
+        return f"{self.t}/{nome}"
+
+    def test_reconhece_pelo_conteudo(self):
+        deb, elf = b"!<arch>\ndebian-binary   ", b"\x7fELF\2\1\1\0AI\2" + b"\0" * 5 + b"\2\0\x3e\0"
+        for nome, conteudo, certo in (("a.deb", deb, f.DEB), ("foto.jpg", deb, f.DEB), ("a.rpm", b"\xed\xab\xee\xdb", f.RPM), ("x", elf, f.APPIMAGE),
+                                      ("a.deb", b"MZ\x90", instalador.WINDOWS), ("a.run", b"\x7fELF", instalador.ROTEIRO), ("a.txt", b"#!/bin/sh", instalador.ROTEIRO),
+                                      ("a-1-1-any.pkg.tar.zst", b"\x28\xb5\x2f\xfd", f.PACMAN), ("a.pkg.tar.zst", b"nada", instalador.OUTRO), ("a.zip", b"PK\3\4", instalador.COMPACTADO),
+                                      ("a.flatpakref", b"[Flatpak Ref]\nName=a.b.c", f.FLATPAK), ("a.deb", b"<html>", instalador.OUTRO), ("a.snap", b"hsqs", instalador.SNAP_AVULSO)):
+            self.assertEqual(instalador.identificar(self.arq(nome, conteudo)), certo, nome)
+        self.assertEqual(instalador.maquina_do_elf(self.arq("x", elf)), "x86_64")
+
+    def test_de_outro_sistema_nao_instala(self):
+        a = instalador.olhar(self.arq("a.rpm", b"\xed\xab\xee\xdb"))
+        self.assertIn("Fedora", a.impede)
+        with mock.patch.object(instalador, "rodar") as r:
+            self.assertRaisesRegex(f.Falha, "Fedora", instalador.instalar, a, instalador.simular(a))
+        r.assert_not_called()
+        self.assertFalse(instalador.mesma_maquina("arm64", "x86_64"))
+        self.assertTrue(instalador.mesma_maquina("amd64", "x86_64") and instalador.mesma_maquina("all", "x86_64"))
+
+    def test_zip_escolhe_o_melhor_e_nao_escapa_da_pasta(self):
+        with zipfile.ZipFile(self.t + "/p.zip", "w") as z:
+            z.writestr("x/a.pkg.tar.zst", b"1")
+            z.writestr("B.AppImage", b"22")
+            z.writestr("../../../fora/c.deb", b"!<arch>\ndebian-binary   ")
+            z.writestr("__MACOSX/._c.deb", b"3")
+        dentro, _ = instalador.olhar_dentro(self.t + "/p.zip")
+        self.assertEqual([(d.nome, d.serve) for d in dentro], [("../../../fora/c.deb", True), ("B.AppImage", True), ("x/a.pkg.tar.zst", False)])
+        with mock.patch.object(instalador, "olhar", side_effect=lambda c, **_: c):
+            c = instalador.tirar_de_dentro(self.t + "/p.zip", dentro[0])
+        self.assertTrue(c.startswith(self.t + "/.cache/faxina/instalar-") and c.endswith("/c.deb"), c)
+        dentro[1].tamanho = 1  # diz que é menor do que é
+        self.assertRaisesRegex(f.Falha, "defeito", instalador.tirar_de_dentro, self.t + "/p.zip", dentro[1])
+
+    def test_explica_o_que_nao_e_instalador(self):
+        for nomes, certo in ((["p/configure", "p/a.c"], instalador.CODIGO), (["setup.exe"], instalador.WINDOWS), (["app/bin/app", "app/lib/x.so"], instalador.PRONTO), (["foto.jpg"], instalador.OUTRO)):
+            with zipfile.ZipFile(self.t + "/p.zip", "w") as z:
+                for n in nomes:
+                    z.writestr(n, "x")
+            self.assertEqual(instalador.olhar_dentro(self.t + "/p.zip"), ([], certo))
+        self.assertEqual(instalador.olhar_dentro(self.arq("ruim.zip", b"PK\3\4lixo")), ([], instalador.FECHADO))
+
+    def test_le_as_simulacoes(self):
+        self.assertEqual(instalador.interpretar_apt("Inst libum (1.0 Ubuntu)\nInst libtres [1.0] (2.0 Ubuntu)\nRemv antigo [1.0]\nInst ola (2.0 local)\nConf ola (2.0)\n"),
+                         (["libum", "ola"], ["libtres"], ["antigo"]))
+        dnf = ("Package  Arch  Version  Repository  Size\nInstalling:\n ola  noarch  2.0-1  @commandline  1 KiB\nInstalling dependencies:\n libum  x86_64  1-1  fedora  1 KiB\n"
+               "Upgrading:\n libtres  x86_64  2-1  updates  1 KiB\n   replacing libtres  x86_64  1-1  fedora  1 KiB\nRemoving:\n antigo  x86_64  1-1  fedora  1 KiB\n\nTransaction Summary:\n Installing: 2 packages\n")
+        self.assertEqual(instalador.interpretar_dnf(dnf), (["ola", "libum"], ["libtres"], ["antigo"]))
+
+    def pronto(self, **mais):
+        c = self.arq("a.deb", b"!<arch>\ndebian-binary   ")
+        return instalador.Arquivo(c, f.DEB, "Olá", pacote="ola", versao="2.0", soma=instalador.somar(c), **mais)
+
+    def test_bloqueia_o_que_quebraria(self):
+        a = self.pronto()
+        for saida, frase in (("Inst ola (2.0 x)\nRemv gnome-shell [1]\n", "essenciais"), ("", "não aceitou")):
+            with mock.patch.object(instalador, "versao_instalada", return_value=""), mock.patch.object(instalador, "rodar", return_value=resposta(saida=saida)):
+                self.assertIn(frase, instalador.simular(a).bloqueio)
+        with mock.patch.object(instalador, "versao_instalada", return_value="3.0"), mock.patch.object(instalador, "comparar", return_value=-1):
+            self.assertIn("mais nova", instalador.simular(a).bloqueio)
+        with mock.patch.object(instalador, "versao_instalada", return_value="2.0"):
+            self.assertIn("mesma versão", instalador.simular(a).bloqueio)
+        self.assertIn("peças que o seu sistema não tem", instalador.motivo_da_falha("The following packages have unmet dependencies:", resposta(1)))
+
+    def test_so_instala_o_que_a_pessoa_viu(self):
+        a, visto = self.pronto(), instalador.Plano(["ola"])
+        with mock.patch.object(instalador, "simular", return_value=instalador.Plano(["ola"], saem=["vlc"])), mock.patch.object(instalador, "rodar") as r:
+            self.assertRaisesRegex(f.Falha, "mudou desde", instalador.instalar, a, visto)
+        r.assert_not_called()
+        with mock.patch.object(instalador, "simular", return_value=visto), mock.patch.object(instalador, "rodar", return_value=resposta(126)) as r:
+            self.assertRaises(f.Cancelado, instalador.instalar, a, visto)
+        self.assertIn("--no-remove", r.call_args[0][0][3])
+        self.assertEqual(r.call_args[0][0][-2:], [a.caminho, a.soma])
+        gravar(a.caminho, b"!<arch>\ndebian-binary   outro")
+        self.assertRaisesRegex(f.Falha, "mudou depois que você conferiu", instalador.instalar, a, visto)
+
+    def test_appimage_vai_para_o_lugar_e_para_o_menu(self):
+        """Um programa de mentira que sabe extrair, como os de verdade."""
+        origem = self.arq("Downloads/Meu $App (1).AppImage", b"x")
+        a = instalador.Arquivo(origem, f.APPIMAGE, "Meu App", soma=instalador.somar(origem), tamanho=1)
+
+        def extrair(comando, tempo=0, pasta=None, **_):
+            raiz = pasta + "/squashfs-root/"
+            gravar(raiz + "meu.desktop", "[Desktop Entry]\nType=Application\nName=Meu Programa\nExec=meu --x %F\nIcon=meu\nCategories=Audio;\n")
+            gravar(raiz + "meu.svg", "<svg/>")
+            return resposta()
+        with mock.patch.object(instalador, "rodar", side_effect=extrair), mock.patch.object(f, "e_appimage", return_value=True):
+            plano = instalador.simular(a)
+            app = instalador.instalar(a, plano)
+            self.assertFalse(os.path.exists(origem))
+            self.assertEqual((app.nome, app.id), ("Meu Programa", self.t + "/AppImages/Meu _App (1).AppImage"))
+            self.assertTrue(os.access(app.id, os.X_OK))
+            self.assertEqual(len(app.atalhos), 2)  # o atalho e o ícone, para os dois saírem juntos
+            d = f.ler_desktop(app.atalhos[0])
+            self.assertEqual(shlex.split(d["Exec"])[0], app.id)
+            self.assertTrue(d["Exec"].endswith(" %U") and "--x" not in d["Exec"])
+            igual = instalador.Arquivo(self.arq("Downloads/Meu $App (1).AppImage", b"x"), f.APPIMAGE, "Meu App", soma=a.soma)
+            self.assertIn("igualzinho", instalador.simular(igual).bloqueio)
+
+    def test_downloads(self):
+        os.makedirs(self.t + "/Downloads")
+        self.arq("Downloads/a.rpm", b"\xed\xab\xee\xdb")
+        self.arq("Downloads/b.deb", b"!<arch>\ndebian-binary   ")
+        self.arq("Downloads/pagina.deb", b"<html>")
+        self.arq("Downloads/foto.jpg", b"x")
+        with mock.patch.object(espaco, "pacote_instalado", return_value=False):
+            self.assertEqual({os.path.basename(c): e for c, _, e in instalador.em_downloads()}, {"a.rpm": instalador.POR_QUE, "b.deb": instalador.VER})
+
+
 class Arch(unittest.TestCase):
     """O pacman de verdade é testado no GitHub, em ferramentas/testar-arch.py."""
 
@@ -1408,7 +1532,7 @@ class Confirmacao(unittest.TestCase):
         def ler(nome):
             with open(os.path.join(raiz, nome), encoding="utf-8") as arq:
                 return arq.read()
-        for nome, chamada, guarda in (("tela_espaco.py", "self.apagar(itens)", "self.janela.perguntar("), ("tela_repetidos.py", "self.mandar(escolhidas)", "self.janela.perguntar("),
+        for nome, chamada, guarda in (("tela_espaco.py", "self.apagar(itens, depois)", "self.janela.perguntar("), ("tela_instalar.py", "self.instalar(a, plano)", "self.cabeca("), ("tela_repetidos.py", "self.mandar(escolhidas)", "self.janela.perguntar("),
                                       ("tela_triturador.py", "self.triturar(plano, quantos_)", "janela_de_revisao("), ("telas.py", "self.limpar(grupos, soma)", "janela_de_revisao("),
                                       ("telas.py", "self.apagar_backup(b)", "self.janela.perguntar(")):
             s = ler(nome)

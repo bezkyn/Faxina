@@ -511,7 +511,9 @@ def listar_appimage(pastas=None, atalhos=None):
             icone = ""
             if ligados:
                 nome, icone = ligados[0][1]["Name"] or nome, ligados[0][1].get("Icon", "")
-            apps.append(App(APPIMAGE, real, nome, os.path.getsize(real), icone, atalhos=[c for c, _ in ligados],
+            # O ícone que o Faxina guardou ao instalar sai junto.
+            nosso = [icone] if os.path.dirname(icone).endswith("/faxina/icones") and os.path.isfile(icone) else []
+            apps.append(App(APPIMAGE, real, nome, os.path.getsize(real), icone, atalhos=[c for c, _ in ligados] + nosso,
                             nomes=[nome, *(n for c, d in ligados for n in nomes_do_atalho(c, d))],
                             instalado_em=data_instalacao_arquivo(real)))
     return apps
