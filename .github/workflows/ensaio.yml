@@ -5,24 +5,16 @@ on:
 permissions:
   contents: write
 jobs:
-  flat:
+  s:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - run: |
-          mkdir -p saida; set +e
-          sudo mkdir -p /root/x/Downloads; curl -sL -o f.flatpakref https://dl.flathub.org/repo/appstream/com.github.johnfactotum.Foliate.flatpakref; cat f.flatpakref | head -9 | cut -c1-120 > saida/1.txt
-          printf '#!/bin/sh\nexec "$@"\n' > pkexec; chmod +x pkexec
-          cat > t.py <<'X'
-          import sys,os,shutil; sys.path.insert(0,os.getcwd())
-          from faxina import instalador as i, fontes
-          a=i.olhar("f.flatpakref"); print(a.nome, a.impede, i.falta_o_flatpak(a))
-          if i.falta_o_flatpak(a): print(i.o_que_vem_com_o_flatpak()); i.por_o_flatpak(); a=i.olhar("f.flatpakref")
-          p=i.simular(a); print(a); print(p); app=i.instalar(a,p); print(app); print(i.simular(a)); print("menu", i.menu_ve_flatpaks())
-          from faxina import backups
-          import glob; print(glob.glob("/var/lib/flatpak/exports/share/applications/*"))
-          fontes.remover(app); print("saiu", not fontes.ainda_instalado(app))
-          X
-          sudo env HOME=/root/x PATH="$PWD:$PATH" timeout 900 /usr/bin/python3 t.py >> saida/1.txt 2>&1; echo "rc $?" >> saida/1.txt
+          mkdir -p saida; set +e; exec > saida/1.txt 2>&1
+          snap version; snap download hello-world --basename=hw; snap download gnome-characters --basename=gc 2>&1 | tail -2; snap download nano --basename=nano | tail -1
+          ls -la *.snap; for f in hw gc nano; do echo "== $f"; snap info --verbose -- $PWD/$f.snap; echo "rc $?"; done
+          sudo snap install --dangerous $PWD/hw.snap; echo rc $?; snap list; head -c 8 hw.snap | od -c
+          for s in ubuntu:24.04 debian:13 linuxmintd/mint22-amd64; do echo "== $s"; docker run --rm $s bash -c 'apt-get update -qq; cat /etc/apt/preferences.d/nosnap.pref 2>/dev/null; apt-get -s install snapd 2>&1 | grep -E "^Inst|E:|Unable|candid" | head -20'; done
+          echo "== fedora"; docker run --rm fedora:45 bash -c 'dnf5 install --assumeno snapd 2>&1 | tail -30'
           git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
           git checkout --orphan s; git reset -q; git add -f saida; git commit -qm ensaio; git push -f origin s:saida-imagens
