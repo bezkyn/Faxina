@@ -8,7 +8,7 @@ from . import backups, config, fontes, historico, inicio, lembrete, limpeza, nov
 from .animacao import Animacao
 from .base import Adw, Gio, GLib, Gtk, Pango, coluna, em_segundo_plano, esc, linhas, lista, pagina, texto
 
-ROTULOS = {fontes.DEB: "Sistema (.deb)", fontes.RPM: "Sistema (.rpm)", fontes.FLATPAK: "Flatpak", fontes.SNAP: "Snap",
+ROTULOS = {fontes.DEB: "Sistema (.deb)", fontes.RPM: "Sistema (.rpm)", fontes.PACMAN: "Sistema (pacman)", fontes.FLATPAK: "Flatpak", fontes.SNAP: "Snap",
            fontes.APPIMAGE: "AppImage", fontes.LOCAL: "Instalado à mão"}
 FILTROS = [("Todos", None), ("Sistema", fontes.SISTEMA), ("Flatpak", fontes.FLATPAK),
            ("Snap", fontes.SNAP), ("AppImage", fontes.APPIMAGE), ("Locais", fontes.LOCAL)]
@@ -369,7 +369,7 @@ class Aplicativos(Adw.Bin):
         corpo.append(icone_app(self, app.icone, 40))
         nomes, topo = coluna(1, valign=Gtk.Align.CENTER, hexpand=True), Gtk.Box(spacing=8)
         topo.append(texto(app.nome, "title", xalign=0, ellipsize=Pango.EllipsizeMode.END, tooltip_text=app.nome))
-        tipo = ROTULOS[app.tipo]
+        tipo = "AUR ou avulso" if app.escopo == "aur" else ROTULOS[app.tipo]
         if app.novo_desde:
             topo.append(texto("Novo", "etiqueta", valign=Gtk.Align.CENTER, tooltip_text="Instalado recentemente"))
             tipo += time.strftime(" · novo desde %d/%m", time.localtime(app.novo_desde))

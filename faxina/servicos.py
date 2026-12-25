@@ -50,6 +50,8 @@ EXPLICACOES = {
     "auditd": ("Registro de segurança", "Anota eventos de segurança do sistema. Melhor deixar ligado."),
     "unattended-upgrades": ("Correções automáticas", "Instala sozinho as correções de segurança. Melhor deixar ligado."),
     "dnf-automatic": ("Correções automáticas", "Instala sozinho as atualizações no Fedora. Melhor deixar ligado."),
+    "pacman-init": ("Chaves dos pacotes", "Prepara as chaves que conferem se um pacote é verdadeiro. Melhor deixar ligado."),
+    "reflector": ("Servidores rápidos", "Escolhe os servidores mais rápidos para baixar as atualizações no Arch."),
     "udisks2": ("Pendrives e discos", "Faz pendrives e HDs aparecerem quando você conecta."),
     "upower": ("Bateria e energia", "Informa a carga da bateria."),
     "power-profiles-daemon": ("Modos de energia", "Troca entre economia e desempenho."),

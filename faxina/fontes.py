@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Encontra e remove aplicativos .deb, .rpm, Flatpak, Snap e AppImage. Não depende do GTK."""
+"""Encontra e remove aplicativos do apt, do dnf5, do pacman, Flatpak, Snap e AppImage. Não depende do GTK."""
 
 import collections
 import functools
@@ -15,8 +15,10 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 
-DEB, RPM, FLATPAK, SNAP, APPIMAGE, LOCAL = "deb", "rpm", "flatpak", "snap", "appimage", "local"
-SISTEMA = (DEB, RPM)
+from . import arch
+
+DEB, RPM, PACMAN, FLATPAK, SNAP, APPIMAGE, LOCAL = "deb", "rpm", "pacman", "flatpak", "snap", "appimage", "local"
+SISTEMA = (DEB, RPM, PACMAN)
 
 # Sem estes pacotes o sistema deixa de abrir a área de trabalho, conectar ou se atualizar.
 PROTEGIDOS = {
@@ -33,6 +35,11 @@ PROTEGIDOS = {
     "xfce4-session", "xfce4-panel", "xfce4-settings", "xfwm4", "xfdesktop4", "xfdesktop", "thunar",
     "mate-session-manager", "mate-panel", "mate-control-center", "mate-settings-daemon", "marco", "caja",
     "lxqt-session", "lxqt-panel", "pcmanfm-qt", "budgie-desktop", "budgie-core", "budgie-control-center",
+    # Arch: sem o kernel, o gerador da inicialização ou as chaves, o computador não liga ou não se atualiza mais.
+    "base", "filesystem", "pacman", "archlinux-keyring", "pacman-mirrorlist", "linux", "linux-lts", "linux-zen", "linux-hardened", "linux-rt",
+    "linux-cachyos", "linux-firmware", "mkinitcpio", "dracut", "booster", "systemd-libs", "util-linux", "networkmanager", "iwd", "grub", "limine",
+    "refind", "efibootmgr", "python", "python-gobject", "gtk3", "mesa", "xorg-server", "xorg-xwayland", "wayland", "kwin", "aurorae",
+    "hyprland", "sway", "niri", "river", "i3-wm", "cosmic-session", "cosmic-comp", "greetd", "ly", "lightdm-gtk-greeter",
 }
 # O que a pessoa perde ao remover cada ferramenta que vem com o sistema.
 FERRAMENTAS = {
@@ -60,6 +67,8 @@ FERRAMENTAS = {
     "seahorse": "Some a janela que mostra as senhas guardadas. Elas continuam salvas.",
     "zorin-os-upgrader": "Some o programa que leva este computador para a próxima versão do Zorin OS.",
     "zorin-appearance": "Some a janela que muda as cores, o tema e a posição da barra e do menu.",
+    "pamac-gtk": "Some a loja de aplicativos deste computador.",
+    "pamac-aur": "Some a loja de aplicativos deste computador.",
     "gnome-tweaks": "Some a janela de ajustes extras de aparência. O que você já ajustou continua.",
 }
 PREFIXOS_SISTEMA = ("zorin-", "ubuntu-desktop", "ubuntu-standard", "ubuntu-minimal", "gnome-core", "mint-meta-", "cinnamon-desktop", "kde-plasma-desktop",
@@ -75,21 +84,25 @@ class Falha(Exception):
     """A remoção não deu certo; a mensagem pode ser mostrada na tela."""
 
 
-NAO_SUPORTADO = ("O Faxina é feito para Ubuntu, Debian e derivados (como Zorin e Mint), ou Fedora com DNF5. "
+NAO_SUPORTADO = ("O Faxina é feito para Ubuntu, Debian e derivados (como Zorin e Mint), Fedora com DNF5, ou Arch e derivados. "
                  "Neste sistema, ele não conseguiria ver nem atualizar os programas direito, então prefere não abrir.")
 SO_DEBIAN = NAO_SUPORTADO
 
 
+def base_arch():
+    return arch.base()
+
+
 def base_debian():
-    return bool(shutil.which("apt-get") and shutil.which("dpkg-query"))
+    return not base_arch() and bool(shutil.which("apt-get") and shutil.which("dpkg-query"))
 
 
 def base_fedora():
-    return bool(shutil.which("dnf5") and shutil.which("rpm"))
+    return not base_arch() and bool(shutil.which("dnf5") and shutil.which("rpm"))
 
 
 def suportado():
-    return base_debian() or base_fedora()
+    return base_debian() or base_fedora() or base_arch()
 
 
 @dataclass
@@ -99,7 +112,7 @@ class App:
     nome: str
     tamanho: int = 0
     icone: str = ""
-    escopo: str = ""  # flatpak: "user" ou "system"
+    escopo: str = ""  # flatpak: "user" ou "system"; pacman: "aur" se não veio dos repositórios
     atalhos: list = field(default_factory=list)  # outros arquivos que saem junto (AppImage e instalados à mão)
     nomes: list = field(default_factory=list)  # nomes exatos que ajudam a achar as sobras
     instalado_em: float = 0.0  # segundos desde 1970; muda também a cada atualização. 0 quando não dá para saber
@@ -111,10 +124,11 @@ class Previa:
     outros: list = field(default_factory=list)
     bloqueio: str = ""
     de_fabrica: bool = False  # veio com o sistema
+    manter: list = field(default_factory=list)  # pacman: peças que não podem passar por sobra depois
 
 
 def rodar(args, tempo=60, pasta=None):
-    env = dict(os.environ, LC_ALL="C.UTF-8")
+    env = dict(os.environ, LC_ALL="C.UTF-8", LANGUAGE="")
     try:
         return subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                               errors="replace", env=env, timeout=tempo, cwd=pasta)
@@ -126,7 +140,7 @@ def rodar(args, tempo=60, pasta=None):
 
 def rodar_vivo(args, ao_ler):
     """Como `rodar`, mas entrega cada linha assim que ela sai."""
-    env, ultimas = dict(os.environ, LC_ALL="C.UTF-8"), collections.deque(maxlen=40)
+    env, ultimas = dict(os.environ, LC_ALL="C.UTF-8", LANGUAGE=""), collections.deque(maxlen=40)
     with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as erros:
         try:
             p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=erros, text=True, errors="replace", env=env)
@@ -400,7 +414,7 @@ def listar_rpm(pasta="/usr/share/applications"):
 
 
 def listar_sistema(pasta="/usr/share/applications"):
-    return (listar_deb(pasta) if base_debian() else []) + (listar_rpm(pasta) if base_fedora() else [])
+    return (listar_deb(pasta) if base_debian() else []) + (listar_rpm(pasta) if base_fedora() else []) + (arch.listar(pasta) if base_arch() else [])
 
 
 def interpretar_flatpak(saida):
@@ -535,6 +549,8 @@ def listar_tudo():
         fontes_ativas.append((".deb", listar_deb))
     if base_fedora():
         fontes_ativas.append((".rpm", listar_rpm))
+    if base_arch():
+        fontes_ativas.append(("pacman", arch.listar))
     fontes_ativas += [("Flatpak", listar_flatpak), ("Snap", listar_snap),
                       ("AppImage", listar_appimage), ("Locais", listar_local)]
     for nome, funcao in fontes_ativas:
@@ -585,7 +601,9 @@ def essenciais(saida):
 
 
 def prever(app):
-    """Antes de remover um .deb ou .rpm, pergunta ao gerenciador o que mais sairia junto. Não altera nada."""
+    """Antes de remover um pacote do sistema, pergunta ao gerenciador o que mais sairia junto. Não altera nada."""
+    if app.tipo == PACMAN:
+        return arch.prever(app)
     if app.tipo == RPM:
         r = rodar(["dnf5", "remove", "--assumeno", "--", app.id])
         texto = (r.stdout or "") + "\n" + (r.stderr or "")
@@ -650,7 +668,9 @@ exec /usr/bin/dnf5 remove -y -- "$1"
 """
 
 
-def comando(app, apagar_dados=False):
+def comando(app, apagar_dados=False, manter=()):
+    if app.tipo == PACMAN:
+        return ["pkexec", "/bin/sh", "-c", arch.REMOVER, "faxina", app.id, *manter]
     if app.tipo == DEB:
         return ["pkexec", "/bin/sh", "-c", REMOVER_DEB, "faxina", app.id]
     if app.tipo == RPM:
@@ -671,6 +691,8 @@ def ainda_instalado(app):
         return r.returncode == 0 and r.stdout.strip() == "installed"
     if app.tipo == RPM:
         return rodar(["rpm", "-q", "--", app.id]).returncode == 0
+    if app.tipo == PACMAN:
+        return app.id in arch.instalados()
     if app.tipo == FLATPAK:
         escopo = f"--{app.escopo}" if app.escopo in ("user", "system") else f"--installation={app.escopo}"
         return rodar(["flatpak", "info", escopo, app.id]).returncode == 0
@@ -679,18 +701,22 @@ def ainda_instalado(app):
     return os.path.exists(app.id)
 
 
-# Os avisos mais comuns do apt, do dnf5, do rpm, do flatpak, do snap e do pkexec, do mais específico para o mais geral.
+# Os avisos mais comuns do apt, do dnf5, do pacman, do flatpak, do snap e do pkexec, do mais específico para o mais geral.
 CONHECIDOS = [
     (r"Not authorized|authentication failed|incorrect password", "A senha não foi aceita."),
-    (r"Could not get lock|Unable to acquire the dpkg|Waiting for process with pid|is another process using it|has .+ change in progress",
+    (r"Could not get lock|unable to lock database|Unable to acquire the dpkg|Waiting for process with pid|is another process using it|has .+ change in progress",
      "Outro programa está instalando ou atualizando algo agora. Espere ele terminar e tente de novo."),
     (r"dpkg was interrupted", "Uma instalação antiga ficou pela metade. Abra o Terminal e rode: sudo dpkg --configure -a"),
-    (r"enough free space|No space left on device|not enough disk space|needs \d+MB more space", "Falta espaço no disco."),
+    (r"enough free space|No space left on device|not enough free disk space|Partition \S+ too full|not enough disk space|needs \d+MB more space", "Falta espaço no disco."),
     (r"Unmet dependencies|held broken packages|unmet dependencies", "Há pacotes com problema neste sistema. Abra o Terminal e rode: sudo apt --fix-broken install"),
+    (r"\(PGP signature\)|signature from .+ is (unknown trust|marginal trust|invalid)|keyring is not writable|could not be looked up remotely",
+     "As chaves que conferem os pacotes estão velhas ou incompletas. Abra o Terminal e rode: sudo pacman -Sy archlinux-keyring && sudo pacman -Su"),
+    (r"exists in filesystem", "Um arquivo que não veio de nenhum pacote está no lugar de outro que precisava entrar. As notícias em archlinux.org costumam explicar o que fazer."),
+    (r"breaks dependency|could not satisfy dependencies", "Um programa instalado, em geral da AUR, ainda precisa da versão antiga de uma peça. Atualize esse programa primeiro."),
     (r"broken dependencies", "Há pacotes com problema neste sistema. Abra o Terminal e rode: sudo dnf5 distro-sync"),
     (r"NO_PUBKEY|is not signed|signatures couldn't be verified|GPG check failed|Public key for .* is not installed",
      "Um dos repositórios não pôde ser confirmado como verdadeiro. Veja em Avançado, Repositórios."),
-    (r"Temporary failure resolving|Could not resolve|Could not connect|Failed to fetch|Failed to download|Connection timed out|Network is unreachable",
+    (r"Temporary failure resolving|Could not resolve|Could not connect|Failed to fetch|Failed to download|failed retrieving file|failed to synchronize all databases|Cannot fetch updates|Connection timed out|Network is unreachable",
      "Não deu para baixar. Confira a internet e tente de novo."),
 ]
 
@@ -706,13 +732,14 @@ def resumo_erro(r):
 
 def remover(app, apagar_dados=False, esperados=None):
     """Remove e confere o resultado. `esperados` é a lista que a pessoa viu na confirmação."""
+    agora = None
     if app.tipo in SISTEMA:
         agora = prever(app)
         if agora.bloqueio:
             raise Falha(agora.bloqueio)
         if set(agora.outros) - set(esperados or []):
             raise Falha("Os pacotes mudaram desde a confirmação. Tente de novo.")
-    r = rodar(comando(app, apagar_dados), tempo=None)
+    r = rodar(comando(app, apagar_dados, agora.manter if agora else ()), tempo=None)
     if app.tipo in (*SISTEMA, SNAP) and r.returncode == 126:
         raise Cancelado()
     if r.returncode != 0:
