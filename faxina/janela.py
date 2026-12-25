@@ -84,6 +84,7 @@ class Janela(Adw.ApplicationWindow):
         topo.pack_start(self.girando)
         direita.add_top_bar(topo)
         self.pilha = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120)
+        self.pilha.set_hhomogeneous(False)  # senão a tela mais larga alarga todas
         self.telas = {}
         for chave, classe in (("visao", VisaoGeral), ("limpeza", Limpeza), ("espaco", Espaco), ("atualizacoes", Atualizacoes),
                               ("privacidade", Privacidade), ("apps", Aplicativos), ("inicio", Inicializacao), ("processos", Processos),
@@ -100,6 +101,11 @@ class Janela(Adw.ApplicationWindow):
         estreita.connect("apply", lambda *_: self.estreitar(True))
         estreita.connect("unapply", lambda *_: self.estreitar(False))
         self.add_breakpoint(estreita)
+        # Só um desses vale por vez, e o último ganha: o menor também precisa estreitar.
+        apertada = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 540px"))
+        apertada.connect("apply", lambda *_: (self.estreitar(True), self.telas["apps"].apertar(True)))
+        apertada.connect("unapply", lambda *_: (self.estreitar(False), self.telas["apps"].apertar(False)))
+        self.add_breakpoint(apertada)
 
         self.menu.select_row(self.menu.get_row_at_index(0))
         self.recarregar()

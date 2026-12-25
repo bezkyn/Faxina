@@ -99,7 +99,10 @@ jobs:
           name: pacote-rpm
           path: dist/
       - name: Instalar, abrir e passar por todas as telas
-        run: docker run --rm -v "$PWD:/faxina" "${{ matrix.sistema }}" bash /faxina/ferramentas/testar-instalado.sh ${{ matrix.formato }}
+        run: |
+          # Baixar o sistema às vezes falha: tenta de novo antes de desistir.
+          for espera in 15 45 90 0; do docker pull -q "${{ matrix.sistema }}" && break; sleep "$espera"; done
+          docker run --rm -v "$PWD:/faxina" "${{ matrix.sistema }}" bash /faxina/ferramentas/testar-instalado.sh ${{ matrix.formato }}
       - name: Guardar as imagens das telas
         if: always()
         uses: actions/upload-artifact@v7
