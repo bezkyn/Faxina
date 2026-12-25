@@ -36,7 +36,7 @@ O Faxina junta essas tarefas em uma janela, em português, para quem nunca abriu
 
 **Diz se está tudo bem.** A primeira tela olha atualizações, disco, espaço e memória, e põe no alto o que pede atenção.
 
-**Limpa sem susto.** Lixeira, miniaturas, pacotes baixados, sobras e cache. Cada item aparece com nome, lugar e tamanho antes de sair.
+**Limpa sem susto.** Lixeira, miniaturas, pacotes baixados, sobras e cache. Cada item aparece com nome, lugar e tamanho antes de sair. Também acha as pastas que os programas removidos deixaram para trás.
 
 **Mostra para onde foi o espaço.** Um mapa em blocos, com cores que dizem o que pode apagar, o que conferir antes e no que não mexer. Também acha arquivos grandes, esquecidos em Downloads e fotos repetidas, mesmo com nomes diferentes.
 

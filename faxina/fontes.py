@@ -466,8 +466,13 @@ def interpretar_snap(saida, base="/var/lib/snapd"):
     return apps
 
 
+def snap_responde(tomada="/run/snapd.socket"):
+    """Com o serviço do Snap parado, o comando espera quase um minuto para dizer que não deu."""
+    return bool(shutil.which("snap")) and os.path.exists(tomada)
+
+
 def listar_snap():
-    return interpretar_snap(rodar(["snap", "list"]).stdout) if shutil.which("snap") else []
+    return interpretar_snap(rodar(["snap", "list"]).stdout) if snap_responde() else []
 
 
 def e_appimage(caminho):
