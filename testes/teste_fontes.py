@@ -5523,8 +5523,8 @@ class LojaDoNix(unittest.TestCase):
     def limpar(self, respostas, validos=()):
         pedidos, vistos = [], self.retratar().podem_sair
 
-        def chamar(args, *_a, **_k):
-            pedidos.append((args, set(_a[1].split()) if len(_a) > 1 else set()))
+        def chamar(args, _parar=None, entrada="", *_a, **_k):
+            pedidos.append((args, set(entrada.split())))
             r = respostas.pop(0)
             if isinstance(r, Exception):
                 raise r
@@ -5552,8 +5552,11 @@ class LojaDoNix(unittest.TestCase):
         self.assertFalse(r.exato)
 
     def test_cancelar_no_meio_conta_o_que_saiu(self):
-        r, _ = self.limpar([f.Cancelado()], validos={self.c["velho"], self.c["velha"]})
+        r, pedidos = self.limpar([f.Cancelado(), saiu()], validos={self.c["velho"], self.c["velha"]})
         self.assertEqual((self.nomes(r.sairam), self.nomes(r.ficaram), r.parou, r.livre, r.exato), ({"solto"}, {"velho", "velha"}, True, 2, False))
+        self.assertEqual(self.nomes(pedidos[1][1]), {"solto"})  # termina de tirar o que estava no meio
+        r, _ = self.limpar([f.Cancelado(), f.Falha("o serviço caiu")], validos={self.c["velho"], self.c["velha"]})
+        self.assertEqual((self.nomes(r.sairam), r.parou), ({"solto"}, True))  # e conta o que saiu, mesmo se isso falhar
 
     def test_erro_do_nix_nao_vira_sucesso(self):
         with self.assertRaisesRegex(f.Falha, "nix-daemon"):
@@ -5747,6 +5750,18 @@ class LojaDescartavel(unittest.TestCase):
             r = nix.limpar(vistos)
         self.assertEqual((r.sairam, r.ficaram, r.exato), ([self.velha], [self.velho], False))
         self.assertTrue(self.existe(self.velho) and self.existe(self.lib))
+
+    def test_cancelar_no_meio_deixa_a_loja_inteira(self):
+        for i in range(400):
+            gravar(f"{self.t}/fontes/muitos/{i}", str(i))
+        self.nix("--add", *(f"{self.t}/fontes/muitos/{i}" for i in range(400)))
+        vistos, comecou = nix.retratar().podem_sair, []
+        r = nix.limpar(vistos, lambda: bool(comecou), lambda feitos, _total: comecou.append(feitos))
+        self.assertEqual(set(r.sairam) | set(r.ficaram), set(vistos))
+        self.assertTrue(r.sairam)
+        self.assertEqual({c for c in vistos if self.existe(c)}, set(r.ficaram))
+        self.nix("--verify")
+        self.assertTrue(self.existe(self.app) and self.existe(self.lib))
 
     def test_o_nix_concorda_com_a_conta(self):
         nossa = set(nix.retratar().podem_sair)

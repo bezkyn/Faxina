@@ -6,6 +6,7 @@ de downloads e atalhos de projetos que não existem mais. Aqui a conta é feita 
 """
 
 import collections
+import contextlib
 import functools
 import getpass
 import glob
@@ -498,6 +499,11 @@ def limpar(vistos, parar=lambda: False, ao_andar=lambda feitos, total: None):
         lista -= fecho([m[1]], de)
         lista -= quais_sairam(lista) if lista else set()
     sairam = quais_sairam(tentados) if tentados else set()
+    if r.parou and sairam:
+        # O Nix tira o pacote da lista dele antes de apagar os arquivos: o que estava no meio termina agora.
+        with contextlib.suppress(fontes.Falha):
+            chamar(["nix-store", "--delete", "--stdin"], entrada="\n".join(sorted(sairam)))[1].close()
+        sairam = quais_sairam(tentados)
     r.sairam, r.ficaram = sorted(sairam), sorted(set(vistos) - sairam)
     if not r.exato or r.parou:
         r.exato, r.livre = False, sum(vistos[c] for c in sairam)
