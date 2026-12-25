@@ -1188,6 +1188,22 @@ class Arch(unittest.TestCase):
                             ("error: failed retrieving file 'core.db' from x", "internet")):
             self.assertIn(frase, f.resumo_erro(resposta(1, erro=erro)))
 
+    def test_hora_da_busca_e_a_de_agora(self):
+        gravar(self.t + "/sync/core.db", "x")
+        os.utime(self.t + "/sync/core.db", (1000, 1000))  # a data do servidor
+        with mock.patch.dict(os.environ, XDG_CACHE_HOME=self.t + "/cache"), mock.patch.object(arch.shutil, "which", return_value="/usr/bin/checkupdates"), \
+                mock.patch.object(f, "rodar", return_value=resposta(2)):
+            self.assertEqual(arch.ultima_busca(), 1000)
+            self.assertEqual(arch.novidades(), [])
+            self.assertLess(abs(time.time() - arch.ultima_busca()), 5)
+
+    def test_pecas_do_xfce(self):
+        gravar(self.t + "/auto/xfsettingsd.desktop", "[Desktop Entry]\nType=Application\nName=Daemon de configurações\nExec=x\n")
+        gravar(self.t + "/auto/notas.desktop", "[Desktop Entry]\nType=Application\nName=Notas\nExec=x\n")
+        self.assertEqual([(i.nome, bool(i.perde)) for i in inicio.listar(self.t + "/nada", self.t + "/auto")], [("Aparência e teclado", True), ("Notas", False)])
+        for nome in ("wrapper-2.0", "nm-applet", "glycin-image-rs", "gpg-agent"):
+            self.assertTrue(processos.protegido(nome), nome)
+
     def test_reiniciar_depois_do_kernel(self):
         os.makedirs(self.t + "/modulos/9.9.9-arch1-1")
         self.assertTrue(arch.falta_reiniciar(self.t + "/modulos"))

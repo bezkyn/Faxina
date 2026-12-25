@@ -21,10 +21,11 @@ PROTEGIDOS = {
     "gcr-ssh-agent", "p11-kit-remote", "p11-kit-server", "touchegg",
     # Mint, KDE, XFCE, MATE, LXQt e Budgie.
     "cinnamon", "cinnamon-launcher", "nemo-desktop", "muffin", "plasmashell", "kded5", "kded6", "ksmserver", "startplasma-x11", "startplasma-wayland",
+    "wrapper-1.0", "wrapper-2.0", "thunar-volman", "tumblerd", "nm-applet", "blueman-applet", "gpg-agent", "gsettings-helper", "crashhelper",
     "xfwm4", "xfdesktop", "xfsettingsd", "xfconfd", "Thunar", "marco", "caja", "openbox", "budgie-wm", "budgie-panel", "budgie-daemon",
 }
 PREFIXOS_PROTEGIDOS = ("gnome-shell-", "gsd-", "gvfs", "ibus", "xdg-", "goa-", "evolution-", "tracker-", "zorin-", "flatpak-",
-                       "cinnamon-", "csd-", "kwin_", "org_kde_powerdevil", "polkit-", "xfce4-", "mate-", "lxqt-")
+                       "cinnamon-", "csd-", "kwin_", "org_kde_powerdevil", "polkit-", "glycin-", "xfce4-", "mate-", "lxqt-")
 PAGINA = os.sysconf("SC_PAGE_SIZE")
 PULSOS = os.sysconf("SC_CLK_TCK")
 

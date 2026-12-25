@@ -11,6 +11,7 @@ O Faxina chegou ao **Arch**! 🎉
 - **Do jeito que o Arch pede.** A atualização é sempre completa, e procurar novidades não mexe na lista do sistema.
 - **Backup de qualquer versão.** Se o pacote não estiver mais guardado, ele busca no arquivo histórico do Arch.
 - Depois de atualizar o kernel, a Visão geral avisa que é hora de reiniciar.
+- **Mais cuidado com o Xfce.** O Faxina explica o que você perde ao remover ou desligar uma peça da área de trabalho, e pergunta antes.
 - Tem um pacote só para ele, o `faxina.pkg.tar.zst`, que também se atualiza pelo próprio Faxina.
 
 ## 0.19.0
