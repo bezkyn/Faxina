@@ -1,14 +1,29 @@
 # SPDX-License-Identifier: MIT
-"""O que muda no NixOS, onde os programas vêm de uma configuração e moram em /nix/store. Não depende do GTK."""
+"""O que muda no NixOS, e o que o Nix guarda em /nix/store. Não depende do GTK.
 
+O caminho mais curto para saber o que pode sair seria `nix-store --gc --print-dead`, mas ele não é só leitura: apaga restos
+de downloads e atalhos de projetos que não existem mais. Aqui a conta é feita com a lista que o Nix entrega, sem mudar nada.
+"""
+
+import collections
 import functools
+import getpass
 import glob
 import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass, field
+
+from . import fontes
 
 LOJA = "/nix/store"
-PERFIS = "/nix/var/nix/profiles"
+ESTADO = "/nix/var/nix"
 PROGRAMAS = "/run/current-system/sw"
+LIGADO, ATUAL = "/run/booted-system", "/run/current-system"
 
 
 @functools.lru_cache(maxsize=1)
@@ -36,10 +51,10 @@ def aqui(roteiro):
 def perfis():
     """Onde aparecem os programas da configuração do sistema, do Home Manager e do `nix profile`."""
     casa = os.path.expanduser("~")
-    return [PROGRAMAS, *glob.glob("/etc/profiles/per-user/*"), casa + "/.nix-profile", casa + "/.local/state/nix/profile", PERFIS + "/default"]
+    return [PROGRAMAS, *glob.glob("/etc/profiles/per-user/*"), casa + "/.nix-profile", casa + "/.local/state/nix/profile", ESTADO + "/profiles/default"]
 
 
-def falta_reiniciar(ligado="/run/booted-system", proximo=PERFIS + "/system"):
+def falta_reiniciar(ligado=LIGADO, proximo=ESTADO + "/profiles/system"):
     """O computador ligou com um kernel, e o próximo início já usa outro?"""
     for peca in ("kernel", "initrd", "kernel-modules"):
         antes, depois = os.path.join(ligado, peca), os.path.join(proximo, peca)
@@ -56,3 +71,323 @@ def abre_appimage(registros="/proc/sys/fs/binfmt_misc"):
 def sem_endereco(texto, achar):
     """Troca /nix/store/…/bin/programa por programa nas linhas que abrem um atalho: o endereço muda a cada atualização."""
     return re.sub(r"^((?:Try)?Exec=)" + LOJA + r"/[^/\s]+/bin/([^\s/]+)", lambda m: m[1] + m[2] if achar(m[2]) else m[0], texto, flags=re.M)
+
+
+# ---------- conversar com o Nix ----------
+
+def programa(nome):
+    """No menu do sistema, o PATH pode não ter o Nix, principalmente fora do NixOS."""
+    return shutil.which(nome) or next((c for p in (PROGRAMAS, ESTADO + "/profiles/default", os.path.expanduser("~/.nix-profile"))
+                                       if os.access(c := f"{p}/bin/{nome}", os.X_OK)), "")
+
+
+def disponivel():
+    return os.path.isdir(LOJA) and bool(programa("nix-store"))
+
+
+def explicar(erro):
+    """O que o Nix respondeu, em palavras simples quando dá."""
+    if re.search(r"daemon-socket|cannot connect to (socket|daemon)", erro, re.I):
+        return "O serviço do Nix não respondeu. Veja se o nix-daemon está ligado."
+    if re.search(r"permission denied|not allowed to connect|not privileged", erro, re.I):
+        return "O Nix não deu permissão para a sua conta."
+    linhas = [x.strip() for x in erro.splitlines() if x.strip()]
+    return next((x for x in reversed(linhas) if x.startswith("error")), linhas[-1] if linhas else "O Nix parou sem dizer por quê.")
+
+
+def chamar(args, parar=lambda: False, entrada="", ao_ler=lambda linha: None, tempo=1800):
+    """Roda um programa do Nix e devolve (código, arquivo com a saída, erro). `ao_ler` recebe cada linha de andamento.
+
+    A saída passa de 50 MB em um computador comum, por isso vai para um arquivo. Pedir para parar é seguro em qualquer ponto.
+    """
+    if not (caminho := programa(args[0])):
+        raise fontes.Falha("O Nix não foi encontrado neste computador.")
+    saida, limite = tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace"), time.monotonic() + tempo
+    with tempfile.TemporaryFile("w+", encoding="utf-8") as dentro, tempfile.NamedTemporaryFile("w", encoding="utf-8") as erros, \
+            open(erros.name, encoding="utf-8", errors="replace") as leitura:
+        dentro.write(entrada)
+        dentro.seek(0)
+        texto, resto = [], ""
+        try:
+            p = subprocess.Popen([caminho, *args[1:]], stdin=dentro, stdout=saida, stderr=erros, env=dict(os.environ, LC_ALL="C.UTF-8"))
+        except OSError as e:
+            saida.close()
+            raise fontes.Falha("O Nix não abriu.") from e
+        fim = False
+        while not fim:
+            try:
+                p.wait(0.1)
+                fim = True
+            except subprocess.TimeoutExpired:
+                pass
+            *linhas, resto = (resto + leitura.read()).split("\n")
+            for linha in linhas:
+                ao_ler(linha)
+            texto = (texto + linhas)[-40:]
+            if not fim and (parar() or time.monotonic() > limite):
+                p.terminate()
+                try:
+                    p.wait(20)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+                    p.wait()
+                saida.close()
+                if parar():
+                    raise fontes.Cancelado()
+                raise fontes.Falha("O Nix demorou demais para responder. Pode haver outra tarefa dele em andamento.")
+    saida.seek(0)
+    return p.returncode, saida, "\n".join([*texto, resto])
+
+
+def ler(args, parar=lambda: False, entrada="", tempo=1800):
+    """Como `chamar`, para respostas curtas e em que qualquer erro impede de continuar."""
+    codigo, saida, erro = chamar(args, parar, entrada, tempo=tempo)
+    with saida:
+        if codigo:
+            raise fontes.Falha(explicar(erro))
+        return saida.read()
+
+
+def versao():
+    """(2, 31, 2). O Lix e o Determinate também terminam a linha com o número do Nix que seguem."""
+    m = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?\S*$", ler(["nix-store", "--version"], tempo=30).split("\n")[0].strip())
+    return tuple(int(x or 0) for x in m.groups()) if m else ()
+
+
+def guarda_tambem():
+    """(receitas, resultados): o que a configuração manda guardar junto do que está em uso. Na dúvida, tudo."""
+    for args in (["config", "show"], ["show-config"]):
+        try:
+            texto = ler(["nix", "--extra-experimental-features", "nix-command", *args], tempo=30)
+        except fontes.Falha:
+            continue
+        valores = dict(re.findall(r"^(keep-derivations|keep-outputs) = (\w+)$", texto, re.M))
+        if len(valores) == 2:
+            return valores["keep-derivations"] == "true", valores["keep-outputs"] == "true"
+    return True, True
+
+
+# ---------- o que está guardado e por quê ----------
+
+SISTEMA, CONTA, PROJETO, ABERTO, OUTRO = "sistema", "conta", "projeto", "aberto", "outro"
+CAMINHO = re.compile(re.escape(LOJA) + r"/[0-9a-z]{32}-[0-9a-zA-Z+\-._?=]+")
+
+
+@dataclass(slots=True)
+class Pacote:
+    tamanho: int  # lógico, o que o Nix anotou. No disco pode ser menos, porque arquivos iguais podem ser guardados uma vez só
+    receita: str
+    pede: list
+
+
+@dataclass
+class Raiz:
+    """Um atalho que impede o Nix de apagar o que ele aponta."""
+    dono: str
+    tipo: str
+    so_dela: int = 0  # o que só está guardado por causa dela
+
+
+@dataclass
+class Retrato:
+    quantos: int
+    tamanho: int
+    podem_sair: dict  # {caminho: tamanho}
+    raizes: list
+    sem_acesso: int = 0  # programas de outras contas, que podem estar usando algo
+    pacotes: dict = field(default_factory=dict, repr=False)
+    junto: tuple = (True, True)
+
+
+def interpretar_lista(linhas):
+    """Lê a saída de `nix-store --dump-db`: caminho, soma, tamanho, receita, quantos pede e quais."""
+    pacotes, linhas = {}, iter(linhas)
+    try:
+        for linha in linhas:
+            if not (caminho := linha.rstrip("\n")):
+                continue
+            next(linhas)
+            tamanho, receita, n = int(next(linhas)), next(linhas).rstrip("\n"), int(next(linhas))
+            # Os mesmos nomes se repetem milhares de vezes: guardar um só poupa muita memória.
+            pacotes[sys.intern(caminho)] = Pacote(tamanho, sys.intern(receita), [sys.intern(next(linhas).rstrip("\n")) for _ in range(n)])
+    except (StopIteration, RuntimeError, ValueError) as e:
+        raise fontes.Falha("Não deu para entender a lista do Nix. Ele pode ter mudado no meio da leitura, tente de novo.") from e
+    return pacotes
+
+
+def pacote_de(caminho):
+    """/nix/store/abc-programa/bin/x vira /nix/store/abc-programa."""
+    return "/".join(caminho.split("/")[:4]) if caminho.startswith(LOJA + "/") else ""
+
+
+def tipo_do(dono):
+    if dono.startswith((LIGADO, ATUAL, ESTADO + "/profiles/system")):
+        return SISTEMA
+    if re.search(r"/(nix/profiles|\.nix-profile|home-manager/gcroots|profiles/per-user)(/|$)", dono):
+        return CONTA
+    return OUTRO if dono.startswith((ESTADO, "/run/")) else PROJETO
+
+
+def atalhos(pastas=None):
+    """[(dono, pacote)] a partir das pastas em que o Nix anota o que está em uso. Segue as mesmas regras dele."""
+    achados, fila = [], [f"{ESTADO}/gcroots", f"{ESTADO}/profiles"] if pastas is None else list(pastas)
+    while fila:
+        c = fila.pop()
+        try:
+            if os.path.islink(c):
+                alvo = os.path.join(os.path.dirname(c), os.readlink(c))
+                if not pacote_de(alvo) and os.path.islink(alvo):
+                    c, alvo = alvo, os.readlink(alvo)  # um atalho para o atalho que a pessoa conhece, como o ./result
+                if p := pacote_de(alvo):
+                    achados.append((c, p))
+            elif os.path.isdir(c):
+                fila += [e.path for e in os.scandir(c)]
+            elif os.path.isfile(c):
+                achados.append((c, f"{LOJA}/{os.path.basename(c)}"))
+        except OSError:
+            continue
+    return achados
+
+
+def em_execucao(raiz="/proc"):
+    """({pacotes}, quantos não deu para ver) dos programas abertos. Um processo de outra conta não se deixa ler."""
+    achados, negados = set(), 0
+    for pid in filter(str.isdigit, os.listdir(raiz)):
+        base = f"{raiz}/{pid}"
+        try:
+            for c in (f"{base}/exe", f"{base}/cwd", *(f"{base}/fd/{n}" for n in os.listdir(f"{base}/fd"))):
+                try:
+                    achados.add(pacote_de(os.readlink(c)))
+                except OSError:
+                    pass
+            for nome in ("maps", "environ"):
+                with open(f"{base}/{nome}", encoding="utf-8", errors="replace") as arq:
+                    achados.update(CAMINHO.findall(arq.read()))
+        except FileNotFoundError:
+            pass  # terminou durante a leitura
+        except OSError:
+            negados += 1
+    return achados - {""}, negados
+
+
+def vizinhos(pacotes, junto):
+    """O que fica guardado junto com cada pacote: o que ele usa e, conforme a configuração, a receita e os resultados dela."""
+    receitas, resultados = junto
+    saidas = collections.defaultdict(list)
+    if resultados:
+        for c, p in pacotes.items():
+            if p.receita:
+                saidas[p.receita].append(c)
+
+    def de(caminho):
+        p = pacotes[caminho]
+        return [x for x in (*p.pede, *([p.receita] if receitas else []), *saidas.get(caminho, ())) if x in pacotes]
+    return de
+
+
+def marcar(pacotes, donos, de):
+    """{pacote: donos que o seguram}, com um bit por dono. O que não aparece ninguém segura."""
+    marcas, fila = {}, collections.deque()
+    for i, alvos in enumerate(donos):
+        for a in alvos:
+            if a in pacotes:
+                marcas[a] = marcas.get(a, 0) | 1 << i
+                fila.append(a)
+    na_fila = set(fila)
+    while fila:
+        p = fila.popleft()
+        na_fila.discard(p)
+        m = marcas[p]
+        for v in de(p):
+            if m & ~marcas.get(v, 0):
+                marcas[v] = marcas.get(v, 0) | m
+                if v not in na_fila:
+                    na_fila.add(v)
+                    fila.append(v)
+    return marcas
+
+
+def retratar(parar=lambda: False, tambem=()):
+    """O que o Nix guarda, quem segura e o que ninguém usa mais. Só lê. `tambem` são pacotes a contar como em uso."""
+    codigo, saida, erro = chamar(["nix-store", "--dump-db"], parar)
+    with saida:
+        if codigo:
+            raise fontes.Falha(explicar(erro))
+        pacotes = interpretar_lista(saida)
+    junto = guarda_tambem()
+    # Depois da lista: o que começou a ser usado enquanto ela saía conta como em uso.
+    donos = collections.defaultdict(set)
+    for dono, p in atalhos():
+        donos[dono].add(p)
+    abertos, negados = em_execucao()
+    raizes = [Raiz(d, tipo_do(d)) for d in donos] + [Raiz("", ABERTO)]
+    marcas = marcar(pacotes, [*donos.values(), abertos | set(tambem)], vizinhos(pacotes, junto))
+    if parar():
+        raise fontes.Cancelado()
+    for p, m in marcas.items():
+        if m & (m - 1) == 0:
+            raizes[m.bit_length() - 1].so_dela += pacotes[p].tamanho
+    return Retrato(len(pacotes), sum(p.tamanho for p in pacotes.values()), {c: p.tamanho for c, p in pacotes.items() if c not in marcas},
+                   raizes, negados, pacotes, junto)
+
+
+# ---------- versões anteriores ----------
+
+@dataclass
+class Versao:
+    perfil: str
+    numero: int
+    caminho: str
+    alvo: str
+    quando: float
+    descricao: str = ""
+    situacao: list = field(default_factory=list)  # por que não pode sair; vazio nas antigas
+
+
+def pastas_de_perfis():
+    casa = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return [f"{ESTADO}/profiles", f"{ESTADO}/profiles/system-profiles", f"{ESTADO}/profiles/per-user/{getpass.getuser()}", f"{casa}/nix/profiles"]
+
+
+def nome_do_perfil(base):
+    pasta, nome = os.path.split(base)
+    if pasta.startswith(ESTADO) and nome == "system":
+        return "Sistema"
+    return {"home-manager": "Home Manager", "channels": "Canais do Nix", "profile": "Programas da sua conta", "default": "Programas de todas as contas"}.get(nome, nome)
+
+
+def descrever(alvo):
+    """Versão do NixOS e do kernel, quando é um sistema inteiro."""
+    try:
+        with open(alvo + "/nixos-version", encoding="utf-8", errors="replace") as arq:
+            nixos = arq.read(100).strip()
+    except OSError:
+        return ""
+    m = re.search(r"-linux-(\d[\w.]*)", os.path.realpath(alvo + "/kernel"))
+    return f"NixOS {nixos}" + (f", kernel {m[1]}" if m else "")
+
+
+def versoes(pastas=None):
+    """Todas as versões de cada perfil, da mais nova para a mais antiga. Só lê os atalhos."""
+    achadas, vistas = [], set()
+    em_uso = {os.path.realpath(ATUAL): "Em uso agora", os.path.realpath(LIGADO): "O computador ligou com ela"}
+    if os.path.realpath(ATUAL) == os.path.realpath(LIGADO):
+        em_uso = {os.path.realpath(ATUAL): "Em uso agora"}
+    for pasta in pastas_de_perfis() if pastas is None else pastas:
+        for c in glob.glob(glob.escape(pasta) + "/*-link"):
+            m = re.fullmatch(r"(.+)-(\d+)-link", os.path.basename(c))
+            real = os.path.realpath(c)
+            if not m or not os.path.islink(c) or (os.path.realpath(pasta), c.rsplit("/", 1)[1]) in vistas:
+                continue
+            vistas.add((os.path.realpath(pasta), os.path.basename(c)))
+            base = os.path.join(pasta, m[1])
+            perfil = nome_do_perfil(base)
+            v = Versao(perfil, int(m[2]), c, real, os.lstat(c).st_mtime, descrever(real))
+            if perfil == "Sistema" and real in em_uso:
+                v.situacao.append(em_uso[real])
+            if os.path.islink(base) and os.path.basename(os.readlink(base)) == os.path.basename(c):
+                v.situacao.append("Abre no próximo início" if perfil == "Sistema" and not v.situacao else "Em uso agora" if perfil != "Sistema" else "")
+            v.situacao = [x for x in v.situacao if x]
+            achadas.append(v)
+    ordem = {n: i for i, n in enumerate(("Sistema", "Home Manager"))}
+    return sorted(achadas, key=lambda v: (ordem.get(v.perfil, 9), v.perfil, -v.numero))

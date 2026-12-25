@@ -5452,5 +5452,215 @@ class NixOS(unittest.TestCase):
             self.assertTrue(instalador.serve_aqui(f.APPIMAGE))
 
 
+def loja(*pacotes):
+    """A saída de `nix-store --dump-db` para [(nome, tamanho, receita, [usa])]."""
+    c = lambda n: f"{nix.LOJA}/{hashlib.sha256(n.encode()).hexdigest()[:32]}-{n}" if n else ""
+    return {n: c(n) for n, *_ in pacotes}, "".join(f"{c(n)}\nsoma\n{t}\n{c(r)}\n{len(u)}\n" + "".join(c(x) + "\n" for x in u) for n, t, r, u in pacotes)
+
+
+def saiu(texto="", codigo=0, erro=""):
+    arq = tempfile.TemporaryFile("w+", encoding="utf-8")
+    arq.write(texto)
+    arq.seek(0)
+    return codigo, arq, erro
+
+
+class LojaDoNix(unittest.TestCase):
+    """app usa lib; velho usa lib; solto não usa nada. Só o app está em uso."""
+
+    def setUp(self):
+        self.c, self.lista = loja(("app", 10, "app.drv", ["lib"]), ("lib", 5, "", []), ("velho", 7, "", ["lib", "velha"]), ("velha", 3, "", []),
+                                  ("solto", 2, "", []), ("app.drv", 1, "", ["fonte"]), ("fonte", 4, "", []))
+        self.donos, self.abertos = [("/home/ana/projeto/result", self.c["app"])], set()
+
+    def retratar(self, junto=(True, False), lista=None, **k):
+        with mock.patch.object(nix, "chamar", side_effect=lambda *_a, **_k: saiu(lista or self.lista)), mock.patch.object(nix, "guarda_tambem", return_value=junto), \
+                mock.patch.object(nix, "atalhos", return_value=self.donos), mock.patch.object(nix, "em_execucao", return_value=(self.abertos, 0)):
+            return nix.retratar(**k)
+
+    def nomes(self, caminhos):
+        return {c.split("-", 1)[1] for c in caminhos}
+
+    def test_quem_segura_o_que(self):
+        r = self.retratar()
+        self.assertEqual((r.quantos, r.tamanho), (7, 32))
+        # A peça comum fica, porque o app ainda usa.
+        self.assertEqual(self.nomes(r.podem_sair), {"velho", "velha", "solto"})
+        self.assertEqual(self.nomes(self.retratar((False, False)).podem_sair), {"velho", "velha", "solto", "app.drv", "fonte"})
+        self.assertEqual([x.so_dela for x in r.raizes if x.tipo == nix.PROJETO], [20])
+
+    def test_programa_aberto_segura(self):
+        self.abertos = {self.c["velho"]}
+        r = self.retratar()
+        self.assertEqual(self.nomes(r.podem_sair), {"solto"})
+        self.assertEqual({x.tipo: x.so_dela for x in r.raizes}, {nix.PROJETO: 15, nix.ABERTO: 10})  # a lib é dos dois
+
+    def test_resultados_da_receita_quando_a_configuracao_pede(self):
+        self.donos = [("/home/ana/x", self.c["app.drv"])]
+        self.assertIn(self.c["app"], self.retratar().podem_sair)
+        self.assertNotIn(self.c["app"], self.retratar((True, True)).podem_sair)
+
+    def test_lista_cortada_ou_estranha(self):
+        for texto in (self.lista[:-30], "qualquer\ncoisa\nx\n", "/nix/store/a\n"):
+            self.assertRaises(f.Falha, nix.interpretar_lista, texto.splitlines())
+        self.assertEqual(nix.interpretar_lista([]), {})
+
+    def test_o_que_o_nix_ve_e_a_conta_nao(self):
+        self.assertEqual(self.nomes(self.retratar(tambem={self.c["velho"]}).podem_sair), {"solto"})
+
+    def test_versao_de_cada_familia(self):
+        for texto, certo in (("nix-store (Nix) 2.35.6", (2, 35, 6)), ("nix-store (Nix) 2.31pre20260101_abc", (2, 31, 0)),
+                             ("nix-store (Lix, like Nix) 2.93.3", (2, 93, 3)), ("nix (Determinate Nix 3.8.5) 2.30.2", (2, 30, 2)), ("", ())):
+            with mock.patch.object(nix, "ler", return_value=texto + "\n"):
+                self.assertEqual(nix.versao(), certo, texto)
+
+    def test_sem_nix_sem_configuracao(self):
+        with mock.patch.object(nix, "programa", return_value=""):
+            self.assertFalse(nix.disponivel())
+            self.assertRaisesRegex(f.Falha, "não foi encontrado", nix.chamar, ["nix-store-que-nao-existe"])
+            self.assertEqual(nix.guarda_tambem(), (True, True))
+        with mock.patch.object(nix, "ler", side_effect=[f.Falha("antigo"), "keep-derivations = false\nkeep-outputs = true\n"]):
+            self.assertEqual(nix.guarda_tambem(), (False, True))
+
+
+class ChamarONix(unittest.TestCase):
+    """Com programas de mentira no lugar do Nix."""
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.t = t.name
+        troca = mock.patch.object(nix, "programa", side_effect=lambda n: f"{self.t}/{n}")
+        troca.start()
+        self.addCleanup(troca.stop)
+
+    def fingir(self, corpo):
+        gravar(self.t + "/nix-store", "#!/bin/sh\n" + corpo)
+        os.chmod(self.t + "/nix-store", 0o755)
+
+    def test_entrada_saida_e_andamento(self):
+        self.fingir("echo \"deleting 'a'\" >&2; echo sem fim >&2; cat")
+        linhas = []
+        codigo, saida, erro = nix.chamar(["nix-store"], entrada="x\n" * 200_000, ao_ler=linhas.append)
+        with saida:
+            self.assertEqual((codigo, len(saida.read())), (0, 400_000))
+        self.assertIn("deleting 'a'", linhas)
+        self.assertIn("sem fim", erro)
+
+    def test_cancelar_e_demorar_encerram(self):
+        self.fingir("exec sleep 60")
+        antes = time.monotonic()
+        self.assertRaises(f.Cancelado, nix.chamar, ["nix-store"], lambda: True)
+        self.assertRaisesRegex(f.Falha, "demorou", nix.chamar, ["nix-store"], tempo=0.2)
+        self.assertLess(time.monotonic() - antes, 10)
+
+    def test_explica_o_erro(self):
+        for texto, certo in (("error: cannot connect to socket at '/nix/var/nix/daemon-socket/socket'", "nix-daemon"), ("error: opening lock file: Permission denied", "permissão"),
+                             ("aviso\nerror: outra coisa\n", "outra coisa"), ("", "sem dizer")):
+            self.fingir(f"cat >&2 <<'FIM'\n{texto}\nFIM\nexit 1\n")
+            self.assertRaisesRegex(f.Falha, certo, nix.ler, ["nix-store"])
+
+
+class RaizesDoNix(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.t = os.path.realpath(t.name)
+        self.p = f"{nix.LOJA}/{'a' * 32}-coisa"
+
+    def test_atalhos_diretos_indiretos_e_quebrados(self):
+        os.makedirs(self.t + "/raizes/auto")
+        os.makedirs(self.t + "/projeto")
+        os.symlink(self.p, self.t + "/raizes/direto")
+        os.symlink(self.p + "/bin", self.t + "/projeto/result")
+        os.symlink(self.t + "/projeto/result", self.t + "/raizes/auto/xyz")
+        os.symlink(self.t + "/sumiu", self.t + "/raizes/auto/velho")
+        achados = nix.atalhos([self.t + "/raizes", self.t + "/nao-existe"])
+        self.assertEqual(sorted(achados), [(self.t + "/projeto/result", self.p), (self.t + "/raizes/direto", self.p)])
+        # Só lê: o atalho quebrado continua lá. O Nix o apagaria se a pergunta fosse feita a ele.
+        self.assertTrue(os.path.islink(self.t + "/raizes/auto/velho"))
+
+    def test_programas_abertos(self):
+        gravar(self.t + "/12/maps", f"7f00-7f01 r-xp 0 0 0 {self.p}/lib/x.so\n")
+        gravar(self.t + "/12/environ", b"A=1\0PATH=" + self.p.replace("coisa", "outra").encode() + b"/bin\0")
+        os.makedirs(self.t + "/12/fd")
+        self.assertEqual(nix.em_execucao(self.t), ({self.p, self.p.replace("coisa", "outra")}, 0))
+
+    def test_tipos(self):
+        for dono, certo in (("/run/current-system", nix.SISTEMA), ("/nix/var/nix/profiles/system-3-link", nix.SISTEMA), ("/home/ana/p/result", nix.PROJETO),
+                            ("/home/ana/.local/state/nix/profiles/home-manager-4-link", nix.CONTA), ("/nix/var/nix/profiles/per-user/ana/profile-1-link", nix.CONTA),
+                            ("/nix/var/nix/gcroots/algo", nix.OUTRO)):
+            self.assertEqual(nix.tipo_do(dono), certo, dono)
+
+    def test_versoes_protegidas(self):
+        sistemas = {}
+        for n in (1, 2, 3, 4, 10):
+            sistemas[n] = f"{self.t}/loja/s{n}"
+            gravar(sistemas[n] + "/nixos-version", f"26.05.{n}")
+            os.makedirs(self.t + "/profiles", exist_ok=True)
+            os.symlink(sistemas[n], f"{self.t}/profiles/system-{n}-link")
+        os.symlink("system-10-link", self.t + "/profiles/system")
+        gravar(self.t + "/profiles/system-x-link", "")
+        os.symlink(sistemas[3], self.t + "/atual")
+        os.symlink(sistemas[2], self.t + "/ligado")
+        with mock.patch.multiple(nix, ESTADO=self.t, ATUAL=self.t + "/atual", LIGADO=self.t + "/ligado"):
+            v = nix.versoes([self.t + "/profiles", self.t + "/profiles", self.t + "/nada"])
+        self.assertEqual([x.numero for x in v], [10, 4, 3, 2, 1])
+        self.assertEqual({x.numero: x.situacao for x in v}, {10: ["Abre no próximo início"], 4: [], 3: ["Em uso agora"], 2: ["O computador ligou com ela"], 1: []})
+        self.assertEqual((v[0].perfil, v[0].descricao), ("Sistema", "NixOS 26.05.10"))
+
+
+@unittest.skipUnless(shutil.which("nix-store"), "sem o Nix")
+class LojaDescartavel(unittest.TestCase):
+    """O Nix de verdade, em uma loja só do teste. A do computador nem é aberta."""
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(lambda: (subprocess.run(["chmod", "-R", "u+w", t.name], check=False), t.cleanup()))
+        self.t = os.path.realpath(t.name)
+        for troca in (mock.patch.dict(os.environ, {"NIX_REMOTE": f"local?root={self.t}/raiz", "HOME": self.t}),
+                      mock.patch.object(nix, "ESTADO", self.t + "/raiz/nix/var/nix")):
+            troca.start()
+            self.addCleanup(troca.stop)
+        self.lib = self.por("lib", "peça")
+        self.assertTrue(os.path.exists(self.t + "/raiz" + self.lib), "a loja descartável não foi usada")
+        self.app, self.velho = self.por("app", "programa", self.lib), self.por("velho", "outro programa", self.lib)
+        self.velha = self.por("velha", "sozinha")
+        self.segurar("app", self.app)
+
+    def nix(self, *args, entrada=None):
+        return subprocess.run(["nix-store", *args], input=entrada, capture_output=True, text=True, check=True).stdout
+
+    def por(self, nome, conteudo, usa=""):
+        gravar(f"{self.t}/fontes/{nome}/x", conteudo)
+        c = self.nix("--add", f"{self.t}/fontes/{nome}").strip()
+        if usa:  # o --add não procura o que o arquivo usa: anota à mão, só nesta loja
+            linhas = self.nix("--dump-db").splitlines()
+            i = linhas.index(c)
+            self.nix("--load-db", entrada="\n".join([*linhas[i:i + 4], "1", usa]) + "\n")
+        return c
+
+    def segurar(self, nome, caminho):
+        os.makedirs(nix.ESTADO + "/gcroots", exist_ok=True)
+        os.symlink(caminho, f"{nix.ESTADO}/gcroots/{nome}")
+
+    def existe(self, caminho):
+        return os.path.exists(self.t + "/raiz" + caminho)
+
+    def test_olhar_nao_muda_nada(self):
+        os.makedirs(nix.ESTADO + "/gcroots/auto", exist_ok=True)
+        os.symlink(self.t + "/sumiu", nix.ESTADO + "/gcroots/auto/quebrado")
+        os.makedirs(self.t + "/raiz/nix/store/tmp-1-0")
+        r = nix.retratar()
+        self.assertEqual((set(r.podem_sair), r.quantos), ({self.velho, self.velha}, 4))
+        self.assertTrue(os.path.islink(nix.ESTADO + "/gcroots/auto/quebrado"))
+        self.assertTrue(self.existe("/nix/store/tmp-1-0"))
+
+    def test_o_nix_concorda_com_a_conta(self):
+        nossa = set(nix.retratar().podem_sair)
+        dele = self.nix("--gc", "--print-dead").split()
+        self.assertEqual(nossa, set(dele))
+
+
 if __name__ == "__main__":
     unittest.main()
