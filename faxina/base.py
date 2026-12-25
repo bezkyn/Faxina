@@ -101,14 +101,17 @@ def css(escuro):
 .faxina .zona:drop(active) {{ border-color: {c['destaque']}; background: {c['botao']}; box-shadow: none; }}
 .faxina .adicionar {{ border-radius: 10px; min-height: 44px; padding: 0 18px; font-weight: 600; background: {c['botao']}; }}
 .faxina .tabela-apps {{ background: transparent; }}
-.faxina .tabela-apps > row {{ background: {c['cartao']}; color: {c['texto']}; opacity: 1; border-top: 1px solid {c['linha']}; }}
+.faxina .tabela-apps > row {{ padding: 0; background: {c['cartao']}; color: {c['texto']}; opacity: 1; border-top: 1px solid {c['linha']}; }}
 .faxina .tabela-apps > row image {{ opacity: 1; }}
 .faxina .tabela-apps > row .title {{ color: {c['texto']}; opacity: 1; }}
 .faxina .tabela-apps > row .subtitle {{ color: {c['apoio']}; opacity: 1; }}
-.faxina .cabeca-tabela {{ background: {c['cartao']}; padding: 8px 12px 8px 16px; }}
-.faxina .coluna-cabeca {{ min-height: 28px; padding: 2px 8px; border-radius: 6px; font-size: 0.87em; font-weight: 700; color: {c['apoio']}; background: transparent; }}
-.faxina .coluna-cabeca:hover {{ background: {c['botao']}; color: {c['texto']}; }}
-.faxina .coluna-cabeca.ativa {{ color: {c['destaque']}; }}
+.faxina .cabeca-tabela {{ background: {c['cartao']}; padding: 6px 12px 6px 16px; }}
+.faxina .linha-app {{ padding: 2px 12px 2px 16px; }}
+.faxina .linha-app .subtitle {{ font-size: 0.82em; }}
+.faxina .etiqueta {{ background: alpha({c['bom']}, .16); color: {c['bom']}; border-radius: 999px; padding: 0 8px; font-size: 0.78em; font-weight: 700; }}
+.faxina button.flat.coluna-cabeca {{ min-height: 28px; padding: 2px 8px; margin: 0 -8px; border-radius: 6px; font-size: 0.87em; font-weight: 700; color: {c['apoio']}; background: transparent; }}
+.faxina button.flat.coluna-cabeca:hover {{ background: {c['botao']}; color: {c['texto']}; }}
+.faxina button.flat.coluna-cabeca.ativa {{ color: {c['destaque']}; }}
 """
 
 

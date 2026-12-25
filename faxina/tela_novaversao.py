@@ -4,7 +4,7 @@
 import threading
 import time
 
-from . import VERSAO, config, fontes, historico, novaversao, verificacao
+from . import VERSAO, appimage, config, fontes, historico, novaversao, verificacao
 from .base import Adw, GLib, Gtk, em_segundo_plano, esc, lista, texto
 
 
@@ -33,6 +33,11 @@ class NovaVersao(Gtk.Box):
                                    active=novaversao.sozinho())
         self.chave.connect("notify::active", self.guardar)
         corpo.append(self.chave)
+        if appimage.caminho():
+            self.menu = Adw.SwitchRow(title="Mostrar no menu de aplicativos", subtitle="Cria um atalho para este arquivo. Se mudar ele de pasta, ligue de novo.",
+                                      active=appimage.no_menu())
+            self.menu.connect("notify::active", self.trocar_atalho)
+            corpo.append(self.menu)
         self.append(corpo)
         self.mostrar()
 
@@ -112,6 +117,12 @@ class NovaVersao(Gtk.Box):
             config.mudar(procurar_versao=self.chave.get_active())
         except (OSError, ValueError) as e:
             self.janela.mostrar_erro("Não deu para guardar a escolha", str(e))
+
+    def trocar_atalho(self, *_):
+        try:
+            appimage.por_no_menu() if self.menu.get_active() else appimage.tirar_do_menu()
+        except OSError as e:
+            self.janela.mostrar_erro("Não deu para mudar o atalho", str(e))
 
     def abrir_pagina(self):
         Gtk.UriLauncher(uri=novaversao.PAGINA).launch(self.janela, None, None)

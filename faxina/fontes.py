@@ -57,6 +57,8 @@ FERRAMENTAS = {
     "language-selector-gnome": "Some a janela que instala idiomas e corretores de texto.",
     "system-config-printer": "Some a janela que adiciona impressoras e mostra por que uma não imprime.",
     "seahorse": "Some a janela que mostra as senhas guardadas. Elas continuam salvas.",
+    "zorin-os-upgrader": "Some o programa que leva este computador para a próxima versão do Zorin OS.",
+    "zorin-appearance": "Some a janela que muda as cores, o tema e a posição da barra e do menu.",
     "gnome-tweaks": "Some a janela de ajustes extras de aparência. O que você já ajustou continua.",
 }
 PREFIXOS_SISTEMA = ("zorin-", "ubuntu-desktop", "ubuntu-standard", "ubuntu-minimal", "gnome-core", "mint-meta-", "cinnamon-desktop", "kde-plasma-desktop",
@@ -99,7 +101,8 @@ class App:
     escopo: str = ""  # flatpak: "user" ou "system"
     atalhos: list = field(default_factory=list)  # outros arquivos que saem junto (AppImage e instalados à mão)
     nomes: list = field(default_factory=list)  # nomes exatos que ajudam a achar as sobras
-    instalado_em: float = 0.0  # timestamp Unix em segundos; 0 quando indisponível
+    instalado_em: float = 0.0  # segundos desde 1970; muda também a cada atualização. 0 quando não dá para saber
+    novo_desde: float = 0.0  # quando o Faxina viu pela primeira vez, se faz pouco tempo
 
 
 @dataclass
@@ -625,7 +628,7 @@ def consequencias(app, outros=()):
         return []
     eu, *resto = [p.split(":")[0] for p in (app.id, *outros)]
     frases = [FERRAMENTAS[n] for n in (eu, *resto) if n in FERRAMENTAS]
-    if eu.startswith(PREFIXOS_SISTEMA):
+    if eu.startswith(PREFIXOS_SISTEMA) and not frases:
         frases.append("Ele faz parte do próprio sistema. Alguma configuração ou parte da aparência pode parar de funcionar.")
     if lista := next((n for n in resto if n.startswith(PREFIXOS_SISTEMA)), ""):
         frases.append(f"Sai junto o {lista}, que mantém o sistema completo. Nas próximas atualizações grandes, peças novas podem não chegar.")

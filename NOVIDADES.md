@@ -2,6 +2,14 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.18.0
+
+- **Coloque os aplicativos em ordem.** Clique em Aplicativo, Atualizado ou Tamanho, no alto da lista. Ficou fácil achar o que ocupa mais espaço. Quem trouxe foi o [@jesga06](https://github.com/jesga06), de novo. Valeu demais!
+- **Etiqueta Novo.** Quem chegou nos últimos sete dias aparece marcado na lista.
+- **AppImage no menu.** Em **Atualizações**, ligue **Mostrar no menu de aplicativos** e abra o Faxina como qualquer outro programa.
+- Na janela bem estreita, as telas não aparecem mais cortadas do lado direito.
+- O aviso ao remover o atualizador e a janela de aparência do Zorin agora diz o que eles fazem.
+
 ## 0.17.0
 
 - **Créditos de quem faz.** Em **Sobre o Faxina**, Créditos, agora aparecem o [@bezkyn](https://github.com/bezkyn), que idealizou o projeto, e quem contribuiu. O primeiro é o [@jesga06](https://github.com/jesga06), que trouxe o Fedora.

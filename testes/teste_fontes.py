@@ -20,7 +20,7 @@ import zlib
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-from faxina import atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, lembrete, lentidao, limpeza, maquina, metadados, navegadores, novaversao, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao  # noqa: E402
+from faxina import appimage, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, lembrete, lentidao, limpeza, maquina, metadados, navegadores, novaversao, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
 
 
 def resposta(codigo=0, saida="", erro=""):
@@ -257,6 +257,8 @@ class Remocao(unittest.TestCase):
         self.assertIn("zorin-os-desktop", f.consequencias(self.deb, ["zorin-os-desktop:amd64"])[0])
         self.assertEqual(len(f.consequencias(self.deb, ["yelp", "gnome-tweaks", "zorin-os-desktop"])), 3)
         self.assertEqual(f.consequencias(self.deb, ["vlc-plugin"]), [])
+        self.assertEqual(f.consequencias(f.App(f.DEB, "zorin-os-upgrader", "")), [f.FERRAMENTAS["zorin-os-upgrader"]])
+        self.assertIn("próprio sistema", f.consequencias(f.App(f.DEB, "zorin-qualquer", ""))[0])
         self.assertEqual(f.consequencias(f.App(f.FLATPAK, "yelp", "")), [])
         self.assertFalse(set(f.FERRAMENTAS) & f.PROTEGIDOS)
 
@@ -1690,6 +1692,67 @@ class Lentidao(unittest.TestCase):
         self.assertEqual(lentidao.troca("SwapTotal: 100 kB\nSwapFree: 40 kB\n"), (60 * 1024, 100 * 1024))
         self.assertEqual(lentidao.pressao("some avg10=21.50 avg60=1 avg300=0 total=1\nfull avg10=3.0"), 21.5)
         self.assertEqual(lentidao.pressao(""), 0)
+
+
+class Vistos(ComPastaPropria):
+    def olhar(self, *nomes, erros=(), dias=0):
+        with mock.patch.object(vistos.time, "time", return_value=10**9 + dias * 86400):
+            apps, _ = vistos.marcar([f.App(f.DEB, n, n) for n in nomes], erros)
+        return {a.nome for a in apps if a.novo_desde}
+
+    def test_na_primeira_vez_nada_e_novo(self):
+        self.assertEqual(self.olhar("a", "b"), set())
+        self.assertEqual(self.olhar("a", "b"), set())
+
+    def test_novo_por_sete_dias(self):
+        self.olhar("a")
+        self.assertEqual(self.olhar("a", "b"), {"b"})
+        self.assertEqual(self.olhar("a", "b", dias=6), {"b"})
+        self.assertEqual(self.olhar("a", "b", dias=7), set())
+
+    def test_removido_e_instalado_de_novo_volta_a_ser_novo(self):
+        self.olhar("a", "b")
+        self.olhar("a")
+        self.assertEqual(self.olhar("a", "b"), {"b"})
+
+    def test_uma_lista_com_defeito_nao_faz_tudo_parecer_novo(self):
+        self.olhar("a", "b")
+        self.olhar("a", erros=["Flatpak: falhou"])
+        self.assertEqual(self.olhar("a", "b"), set())
+
+    def test_primeira_vez_com_defeito_nao_conta(self):
+        self.olhar("a", erros=["Flatpak: falhou"])
+        self.assertEqual(self.olhar("a", "b"), set())
+
+    def test_lista_ilegivel_recomeca(self):
+        gravar(vistos.arquivo(), "{")
+        self.assertEqual(self.olhar("a"), set())
+        self.assertEqual(self.olhar("a", "b"), {"b"})
+
+
+class AtalhoDoAppImage(ComPastaPropria):
+    def test_liga_e_desliga(self):
+        caminho = os.path.join(self.t, 'Meus 100% "legais"', "Faxina $1.AppImage")
+        with mock.patch.dict(os.environ, FAXINA_APPIMAGE="1", APPIMAGE=caminho):
+            self.assertFalse(appimage.no_menu())
+            appimage.por_no_menu()
+            self.assertTrue(appimage.no_menu())
+            atalho = appimage.da_conta("applications", "local.faxina.Faxina.desktop")
+            from gi.repository import GLib
+            ficha = GLib.KeyFile()
+            ficha.load_from_file(atalho, 0)
+            _, partes = GLib.shell_parse_argv(ficha.get_string("Desktop Entry", "Exec").replace("%%", "%"))
+            self.assertEqual(partes, [caminho])
+            self.assertTrue(all(os.path.isfile(d) for _, d in appimage.icones()))
+            appimage.tirar_do_menu()
+            self.assertFalse(any(os.path.exists(c) for c in (atalho, *(d for _, d in appimage.icones()))))
+
+    def test_nao_apaga_o_atalho_de_outro_faxina(self):
+        atalho = appimage.da_conta("applications", "local.faxina.Faxina.desktop")
+        gravar(atalho, "[Desktop Entry]\nExec=/usr/bin/python3 /outro/faxina.py\n")
+        with mock.patch.dict(os.environ, FAXINA_APPIMAGE="1", APPIMAGE="/x/Faxina.AppImage"):
+            appimage.tirar_do_menu()
+        self.assertTrue(os.path.exists(atalho))
 
 
 class Icones(unittest.TestCase):

@@ -83,7 +83,11 @@ Para o que ninguém pode recuperar: a foto do documento, o contrato antigo, o HD
 
 ![Aplicativos](imagens/aplicativos.png)
 
-Tudo o que está instalado, venha de onde vier. Na lixeirinha, você remove com backup:
+Tudo o que está instalado, venha de onde vier. Clique em **Aplicativo**, **Atualizado** ou **Tamanho** para mudar a ordem, e de novo para inverter. A data é a da última vez que o programa foi instalado ou atualizado.
+
+Quem chegou há menos de sete dias ganha a etiqueta **Novo**. A conta começa no dia em que o Faxina viu o programa pela primeira vez, e essa lista fica só no seu computador.
+
+Na lixeirinha, você remove com backup:
 
 ![Remover com backup](imagens/remover.png)
 

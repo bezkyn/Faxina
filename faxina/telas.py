@@ -4,15 +4,15 @@
 import os
 import time
 
-from . import backups, config, fontes, historico, inicio, lembrete, limpeza, novaversao, sobras, vassoura
+from . import backups, config, fontes, historico, inicio, lembrete, limpeza, novaversao, sobras, vassoura, vistos
 from .animacao import Animacao
-from .base import Adw, Gio, GLib, Gtk, coluna, em_segundo_plano, esc, linhas, lista, pagina, texto
+from .base import Adw, Gio, GLib, Gtk, Pango, coluna, em_segundo_plano, esc, linhas, lista, pagina, texto
 
 ROTULOS = {fontes.DEB: "Sistema (.deb)", fontes.RPM: "Sistema (.rpm)", fontes.FLATPAK: "Flatpak", fontes.SNAP: "Snap",
            fontes.APPIMAGE: "AppImage", fontes.LOCAL: "Instalado à mão"}
 FILTROS = [("Todos", None), ("Sistema", fontes.SISTEMA), ("Flatpak", fontes.FLATPAK),
            ("Snap", fontes.SNAP), ("AppImage", fontes.APPIMAGE), ("Locais", fontes.LOCAL)]
-ORDENS = [("Aplicativo", "nome"), ("Instalado", "data"), ("Tamanho", "tamanho")]
+ORDENS = [("Aplicativo", "nome"), ("Atualizado", "data"), ("Tamanho", "tamanho")]
 
 
 def tamanho(n):
@@ -300,10 +300,12 @@ class Aplicativos(Adw.Bin):
         self.grupo_tamanho = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
         self.grupo_acao = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
 
-        self.cabeca = Gtk.Box(spacing=6, css_classes=["cabeca-tabela"])
+        self.cabeca = Gtk.Box(spacing=12, css_classes=["cabeca-tabela"])
+        self.sem_data = False
         self.botoes_ordem = {}
         for rotulo, chave in ORDENS:
-            botao = Gtk.Button(label=rotulo, css_classes=["flat", "coluna-cabeca"], tooltip_text=f"Ordenar por {rotulo.lower()}")
+            botao = Gtk.Button(label=rotulo, css_classes=["flat", "coluna-cabeca"],
+                               tooltip_text="Última vez que foi instalado ou atualizado. Clique para ordenar" if chave == "data" else f"Ordenar por {rotulo.lower()}")
             botao.connect("clicked", lambda _, c=chave: self.clicar_coluna(c))
             if chave == "nome":
                 botao.set_hexpand(True)
@@ -311,9 +313,11 @@ class Aplicativos(Adw.Bin):
             elif chave == "data":
                 botao.set_halign(Gtk.Align.END)
                 self.grupo_data.add_widget(botao)
+                botao.get_child().set_xalign(1)
             else:
                 botao.set_halign(Gtk.Align.END)
                 self.grupo_tamanho.add_widget(botao)
+                botao.get_child().set_xalign(1)
             self.botoes_ordem[chave] = (botao, rotulo)
             self.cabeca.append(botao)
         espaco_acao = Gtk.Box()
@@ -340,7 +344,7 @@ class Aplicativos(Adw.Bin):
             return
         self.carregando = True
         self.filtrar()
-        em_segundo_plano(fontes.listar_tudo, self.ao_carregar)
+        em_segundo_plano(lambda: vistos.marcar(*fontes.listar_tudo()), self.ao_carregar)
 
     def ao_carregar(self, resultado, erro):
         self.carregando = False
@@ -359,10 +363,20 @@ class Aplicativos(Adw.Bin):
         self.filtrar()
 
     def criar_linha(self, app):
-        linha = Adw.ActionRow(title=esc(app.nome), subtitle=ROTULOS[app.tipo])
+        corpo = Gtk.Box(spacing=12, css_classes=["linha-app"])
+        linha = Gtk.ListBoxRow(child=corpo, activatable=False)
         linha.app = app
-        linha.add_prefix(icone_app(self, app.icone, 40))
-        data = texto(fontes.data_legivel(app.instalado_em) or "—", "apoio", "numero", xalign=1)
+        corpo.append(icone_app(self, app.icone, 40))
+        nomes, topo = coluna(1, valign=Gtk.Align.CENTER, hexpand=True), Gtk.Box(spacing=8)
+        topo.append(texto(app.nome, "title", xalign=0, ellipsize=Pango.EllipsizeMode.END, tooltip_text=app.nome))
+        tipo = ROTULOS[app.tipo]
+        if app.novo_desde:
+            topo.append(texto("Novo", "etiqueta", valign=Gtk.Align.CENTER, tooltip_text="Instalado recentemente"))
+            tipo += time.strftime(" · novo desde %d/%m", time.localtime(app.novo_desde))
+        nomes.append(topo)
+        nomes.append(texto(tipo, "subtitle", xalign=0, ellipsize=Pango.EllipsizeMode.END))
+        corpo.append(nomes)
+        data = texto(fontes.data_legivel(app.instalado_em) or "—", "apoio", "numero", xalign=1, visible=not self.sem_data)
         tam = texto(fontes.tamanho_legivel(app.tamanho), "numero", xalign=1)
         botao = Gtk.Button(icon_name="ph-trash-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"],
                            tooltip_text=f"Remover {app.nome}")
@@ -371,10 +385,16 @@ class Aplicativos(Adw.Bin):
         self.grupo_tamanho.add_widget(tam)
         self.grupo_acao.add_widget(botao)
         linha.colunas = (data, tam, botao)
-        linha.add_suffix(data)
-        linha.add_suffix(tam)
-        linha.add_suffix(botao)
+        for peca in linha.colunas:
+            corpo.append(peca)
         return linha
+
+    def apertar(self, sim):
+        """Na janela estreita a data sai, para o nome caber."""
+        self.sem_data = sim
+        self.botoes_ordem["data"][0].set_visible(not sim)
+        for linha in linhas(self.lista):
+            linha.colunas[0].set_visible(not sim)
 
     def clicar_coluna(self, criterio):
         if self.ordem == criterio:
