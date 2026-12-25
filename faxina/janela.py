@@ -308,7 +308,7 @@ class Aplicativo(Adw.Application):
         janela.add_css_class("faxina")
         tela = Adw.ToolbarView()
         tela.add_top_bar(Adw.HeaderBar())
-        tela.set_content(Adw.StatusPage(icon_name="ph-info-symbolic", title="Este sistema não é compatível", description=esc(fontes.NAO_SUPORTADO)))
+        tela.set_content(Adw.StatusPage(icon_name="ph-info-symbolic", title="Este sistema não é compatível", description=esc(fontes.motivo_da_recusa())))
         janela.set_content(tela)
         janela.present()
         self.falhou = True

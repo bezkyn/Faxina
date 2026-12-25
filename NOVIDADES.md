@@ -2,6 +2,11 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.20.1
+
+- **Bazzite, Silverblue e outros sistemas atômicos.** O Faxina ainda não funciona neles. Agora ele explica o motivo e não abre, em vez de tentar e dar erro no meio do caminho.
+- **Feito com ajuda de IA.** Isso agora está escrito no README e nas perguntas frequentes, para todo mundo saber antes de instalar.
+
 ## 0.20.0
 
 Duas novidades grandes: dá para **instalar** programas pelo Faxina, e ele chegou ao **Arch**! 🎉

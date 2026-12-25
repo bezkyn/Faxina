@@ -51,6 +51,18 @@ class Leitura(unittest.TestCase):
         with mock.patch.object(f, "base_debian", return_value=False), mock.patch.object(f, "base_fedora", return_value=False):
             self.assertFalse(f.suportado())
 
+    def test_nao_abre_em_sistema_atomico(self):
+        """O Bazzite tem dnf5 e rpm, mas nada pode ser removido da base dele."""
+        with tempfile.TemporaryDirectory() as pasta:
+            marca = os.path.join(pasta, "ostree-booted")
+            with mock.patch.object(f, "MARCA_ATOMICO", marca), mock.patch.object(f, "base_debian", return_value=False), \
+                    mock.patch.object(f, "base_fedora", return_value=True):
+                self.assertTrue(f.suportado())
+                self.assertEqual(f.motivo_da_recusa(), f.NAO_SUPORTADO)
+                open(marca, "w").close()
+                self.assertFalse(f.suportado())
+                self.assertEqual(f.motivo_da_recusa(), f.ATOMICO)
+
     def test_tamanhos(self):
         self.assertEqual(f.tamanho_em_bytes("412.5\u00a0MB"), 412_500_000)
         self.assertEqual(f.tamanho_em_bytes("1.1 GB"), 1_100_000_000)
