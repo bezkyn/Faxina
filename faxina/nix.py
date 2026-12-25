@@ -187,6 +187,19 @@ class Raiz:
     tipo: str
     so_dela: int = 0  # o que só está guardado por causa dela
 
+    @property
+    def nome(self):
+        """Como a pessoa reconhece quem está segurando o espaço."""
+        if self.tipo == ABERTO:
+            return "Programas abertos agora"
+        if m := re.fullmatch(r"(.+)-(\d+)-link", self.dono):
+            if self.tipo in (SISTEMA, CONTA):
+                return f"{nome_do_perfil(m[1])}, versão {m[2]}"
+        if self.tipo == PROJETO:
+            pasta = os.path.dirname(self.dono)
+            return "Projeto " + os.path.basename(os.path.dirname(pasta) if os.path.basename(pasta) == ".direnv" else pasta)
+        return {SISTEMA: "Sistema em uso", CONTA: "Programas da sua conta"}.get(self.tipo, os.path.basename(self.dono))
+
 
 @dataclass
 class Retrato:
@@ -218,6 +231,11 @@ def interpretar_lista(linhas):
 def pacote_de(caminho):
     """/nix/store/abc-programa/bin/x vira /nix/store/abc-programa."""
     return "/".join(caminho.split("/")[:4]) if caminho.startswith(LOJA + "/") else ""
+
+
+def nome_de(caminho):
+    """/nix/store/abc-firefox-146.0 vira firefox-146.0."""
+    return os.path.basename(caminho).split("-", 1)[-1]
 
 
 def tipo_do(dono):

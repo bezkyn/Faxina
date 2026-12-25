@@ -219,7 +219,7 @@ def olhar_sistema(total):
     if (resto := total - sum(i.tamanho for i in itens)) > 0 and os.path.isdir(nix.LOJA):
         # Medir a loja leva minutos, e o número só mudaria de nome. Quem sabe o que pode sair dela é o próprio Nix.
         itens.append(Item("Nix e outras partes do sistema", "", resto, True, NAO, "A maior parte costuma ser a loja do Nix, em /nix/store, onde ficam os programas e as versões "
-                          "anteriores do sistema. Apagar algo de lá à mão quebra os programas."))
+                          "anteriores do sistema. Apagar algo de lá à mão quebra os programas.", destino="nix" if nix.disponivel() else ""))
     elif resto > 0:
         itens.append(Item("Outras partes do sistema", "", resto, True, NAO, "Registros, bancos de dados e arquivos que o sistema mantém sozinho. O que dá para "
                           "limpar com segurança aparece na tela Limpeza.", destino="limpeza"))

@@ -23,6 +23,7 @@ SECOES = {
     "atualizacoes": ("#57d98f", "#1f7a45"), "privacidade": ("#4fd1c5", "#0f766e"), "apps": ("#f08cc0", "#b8327a"),
     "inicio": ("#ff9f43", "#b35000"), "processos": ("#ff8a80", "#c0302b"), "servicos": ("#a9bdd1", "#4a6078"),
     "repositorios": ("#dcae80", "#85562a"), "computador": ("#8fc7ff", "#1a62a8"), "historico": ("#b5d66b", "#527500"), "triturador": ("#ff7a70", "#b3261e"),
+    "nix": ("#8fb4f0", "#4058a8"),
 }
 
 
