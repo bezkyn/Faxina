@@ -76,7 +76,9 @@ passo("prever: sai a lista do sistema, e o que ela trazia não vira sobra")
 previa = fontes.prever(app("galculator"))
 print(previa)
 assert previa.outros == ["teste-meta"] and previa.manter == ["mousepad"] and not previa.bloqueio
-assert "essenciais" in fontes.prever(fontes.App(fontes.PACMAN, "glibc", "glibc")).bloqueio
+recusa = fontes.prever(fontes.App(fontes.PACMAN, "glibc", "glibc")).bloqueio
+print("glibc:", recusa)
+assert "essenciais" in recusa
 print("sem ser administrador:", rodar("runuser", "-u", "nobody", "--", "pacman", "-Rc", "--print", "--print-format", "%n", "--", "galculator").split())
 
 passo("backup, remover e restaurar, com o arquivo que o pacman guardou")

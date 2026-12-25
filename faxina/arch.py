@@ -120,6 +120,8 @@ def prever(app):
     todos = instalados()
     if app.id not in todos:
         return fontes.Previa(bloqueio="Este aplicativo já não está instalado.")
+    if fontes.protegido(app.id):
+        return fontes.Previa(bloqueio=f"A remoção levaria junto partes essenciais do sistema: {app.id}.")
     r = fontes.rodar(["pacman", "-Rc", "--print", "--print-format", "%n", "--", app.id])
     saem = [n for n in nomes(r.stdout) if n in todos]
     if r.returncode != 0 or app.id not in saem:
