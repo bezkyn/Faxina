@@ -11,7 +11,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: |
           mkdir -p saida; set +e
-          { sudo apt-get install -y flatpak >/dev/null 2>&1; flatpak --version
+          { sudo apt-get update >/dev/null 2>&1; sudo apt-get install -y flatpak >/dev/null 2>&1; flatpak --version
           sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           sudo flatpak install -y --noninteractive --system flathub com.github.johnfactotum.Foliate 2>&1 | tail -3
@@ -23,6 +23,5 @@ jobs:
           echo "== depois"; flatpak list --columns=ref,size,installation,name
           ls -la /var/log/dpkg.log*; grep ' remove ' /var/log/dpkg.log | tail -3
           } > saida/1.txt 2>&1
-          sudo docker run --rm fedora:latest sh -c 'cat /etc/os-release | head -2; dnf5 install -y nano sqlite tree >/dev/null 2>&1; dnf5 remove -y tree nano 2>&1 | tail -8; ls -laR /usr/lib/sysimage/libdnf5 /var/lib/dnf 2>&1 | head -40; for b in $(find / -xdev -name "*history*.sqlite" 2>/dev/null); do echo $b; sqlite3 $b .schema; sqlite3 -header $b "select * from trans_item order by rowid desc limit 5; select * from trans_item_action; select * from trans order by id desc limit 2; select * from rpm order by rowid desc limit 3"; done' > saida/2.txt 2>&1
           git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
           git checkout --orphan s; git reset -q; git add -f saida; git commit -qm ensaio; git push -f origin s:saida-imagens
