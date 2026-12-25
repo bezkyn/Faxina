@@ -1,7 +1,8 @@
 # O Faxina como pacote do Nix. Sem nada próprio de flake, para poder ir para o nixpkgs quase como está.
 {
   lib,
-  python3Packages,
+  stdenvNoCC,
+  python3,
   makeDesktopItem,
   copyDesktopItems,
   wrapGAppsHook4,
@@ -13,11 +14,14 @@
   qpdf,
 }:
 
-python3Packages.buildPythonApplication {
+let
+  # O PyGObject vem dentro do Python, e não pelo PYTHONPATH, que passaria para os programas que o Faxina abre.
+  python = python3.withPackages (p: [ p.pygobject3 ]);
+in
+stdenvNoCC.mkDerivation {
   pname = "faxina";
   # O número mora em um lugar só, o mesmo que o ferramentas/carimbar.sh altera.
   version = lib.head (builtins.match ".*VERSAO = \"([0-9.]+)\".*" (builtins.readFile ../faxina/__init__.py));
-  pyproject = false;
 
   src = lib.fileset.toSource {
     root = ../.;
@@ -38,11 +42,11 @@ python3Packages.buildPythonApplication {
     copyDesktopItems
   ];
   buildInputs = [
+    python
     gtk4
     libadwaita
     librsvg
   ];
-  dependencies = [ python3Packages.pygobject3 ];
 
   # Só o que roda no NixOS: .deb, .rpm e pacotes do Arch ficam de fora da lista de arquivos que ele abre.
   desktopItems = [
@@ -72,6 +76,7 @@ python3Packages.buildPythonApplication {
     })
   ];
 
+  doCheck = true;
   nativeCheckInputs = [ qpdf ];
   checkPhase = ''
     runHook preCheck
@@ -96,13 +101,12 @@ python3Packages.buildPythonApplication {
     runHook postInstall
   '';
 
-  # Um embrulho só, com o Python, o GTK e os programas que o Faxina chama. Os do sistema (systemctl, flatpak,
-  # pkexec, nix-store) vêm do PATH de quem abre, para serem sempre os da versão em uso.
+  # Um embrulho só. Os programas do sistema (systemctl, flatpak, pkexec, nix-store) vêm do PATH de quem abre,
+  # para serem sempre os da versão em uso.
   dontWrapGApps = true;
   postFixup = ''
-    makeWrapper ${python3Packages.python.interpreter} $out/bin/faxina \
+    makeWrapper ${python.interpreter} $out/bin/faxina \
       "''${gappsWrapperArgs[@]}" \
-      --prefix PYTHONPATH : "$PYTHONPATH" \
       --suffix PATH : ${
         lib.makeBinPath [
           glib
