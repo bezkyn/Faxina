@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from urllib.parse import unquote
 
-from . import arch, config, fontes
+from . import arch, config, fontes, nix
 from .fontes import Cancelado, Falha, ler_desktop, resumo_erro, rodar
 
 
@@ -81,9 +81,19 @@ COMANDOS_RAIZ_FEDORA = {
     "pacotes": "/usr/bin/dnf5 clean packages || r=1",
     "falhas": "/usr/bin/find /var/lib/systemd/coredump -xdev -mindepth 1 -maxdepth 1 -type f -delete || r=1",
 }
-
+# No NixOS nada fica em /usr/bin. O que sobra de programas é da loja do Nix, que tem as próprias regras.
+COMANDOS_RAIZ_NIXOS = {
+    "falhas": nix.PROGRAMAS + "/bin/find /var/lib/systemd/coredump -xdev -mindepth 1 -maxdepth 1 -type f -delete || r=1",
+    "registros": nix.PROGRAMAS + "/bin/" + TIRAR_REGISTROS,
+}
+FORA_DO_NIXOS = ("pacotes", "sobras", "snaps")
 
 RAIZ = {c.id for c in CATEGORIAS if c.raiz}
+
+
+def categorias():
+    """As que existem neste sistema."""
+    return [c for c in CATEGORIAS if c.id not in FORA_DO_NIXOS] if fontes.base_nixos() else CATEGORIAS
 
 
 def casa(*partes):
@@ -138,7 +148,7 @@ def alvos(cat):
     if cat == "miniaturas":
         return dentro(os.path.join(pasta_cache(), "thumbnails"))
     if cat == "falhas":
-        pasta = "/var/lib/systemd/coredump" if fontes.base_arch() or (fontes.base_fedora() and not fontes.base_debian()) else "/var/crash"
+        pasta = "/var/lib/systemd/coredump" if fontes.base_arch() or fontes.base_nixos() or (fontes.base_fedora() and not fontes.base_debian()) else "/var/crash"
         return [c for c in dentro(pasta) if os.path.isfile(c) and not os.path.islink(c)]
     if cat == "registros":
         limite = time.time() - 7 * 86400
@@ -546,7 +556,7 @@ def itens(cat):
     elif cat == "atalhos":
         for c in glob.glob(os.path.join(pasta_dados(), "applications", "*.desktop")):
             d = ler_desktop(c)
-            if quebrado(d):
+            if quebrado(d) and not nix.da_loja(c):
                 achados.append(Item(d.get("Name") or os.path.basename(c), "Abria: " + d["Exec"], ocupado(c), [c]))
     elif cat == "lixeira":
         achados = itens_da_lixeira(pasta_lixeira())
@@ -627,16 +637,18 @@ def apagar(caminho):
 
 
 def medir():
-    return {c.id: sum(i.tamanho for i in itens(c.id)) for c in CATEGORIAS}
+    return {c.id: sum(i.tamanho for i in itens(c.id)) for c in categorias()}
 
 
 def comando_raiz(ids, snaps=()):
     """Junta o que precisa de senha em um pedido só."""
     fedora = fontes.base_fedora() and not fontes.base_debian()
     tabela = {**COMANDOS_RAIZ, **(COMANDOS_RAIZ_ARCH if fontes.base_arch() else COMANDOS_RAIZ_FEDORA if fedora else {})}
-    partes = [tabela[i] for i in COMANDOS_RAIZ if i in ids]
+    if fontes.base_nixos():
+        tabela = COMANDOS_RAIZ_NIXOS
+    partes = [tabela[i] for i in COMANDOS_RAIZ if i in ids and i in tabela]
     argumentos = [x for par in snaps for x in par] if "snaps" in ids else []
-    preparo = "trap '' PIPE; r=0; " if fedora or fontes.base_arch() else "trap '' PIPE; export DEBIAN_FRONTEND=noninteractive; r=0; "
+    preparo = "trap '' PIPE; r=0; " if fedora or fontes.base_arch() or fontes.base_nixos() else "trap '' PIPE; export DEBIAN_FRONTEND=noninteractive; r=0; "
     return ["pkexec", "/bin/sh", "-c", preparo + "; ".join(partes) + "; exit $r", "faxina", *argumentos] if partes else []
 
 

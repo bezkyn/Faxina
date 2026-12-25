@@ -15,7 +15,7 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 
-from . import arch
+from . import arch, nix
 
 DEB, RPM, PACMAN, FLATPAK, SNAP, APPIMAGE, LOCAL = "deb", "rpm", "pacman", "flatpak", "snap", "appimage", "local"
 SISTEMA = (DEB, RPM, PACMAN)
@@ -93,7 +93,7 @@ class Falha(Exception):
     """A remoção não deu certo; a mensagem pode ser mostrada na tela."""
 
 
-NAO_SUPORTADO = ("O Faxina é feito para Ubuntu, Debian e derivados (como Zorin e Mint), Fedora com DNF5, ou Arch e derivados. "
+NAO_SUPORTADO = ("O Faxina é feito para Ubuntu, Debian e derivados (como Zorin e Mint), Fedora com DNF5, Arch e derivados, ou NixOS. "
                  "Neste sistema, ele não conseguiria ver nem atualizar os programas direito, então prefere não abrir.")
 SO_DEBIAN = NAO_SUPORTADO
 ATOMICO = ("Este é um sistema atômico, como o Bazzite e o Silverblue. Nele, a parte principal fica protegida e os programas são "
@@ -105,12 +105,17 @@ def base_arch():
     return arch.base()
 
 
+def base_nixos():
+    return nix.base()
+
+
+# No NixOS dá para instalar o apt e o dnf5 como programas comuns, e eles não mandam em nada.
 def base_debian():
-    return not base_arch() and bool(shutil.which("apt-get") and shutil.which("dpkg-query"))
+    return not base_arch() and not base_nixos() and bool(shutil.which("apt-get") and shutil.which("dpkg-query"))
 
 
 def base_fedora():
-    return not base_arch() and bool(shutil.which("dnf5") and shutil.which("rpm"))
+    return not base_arch() and not base_nixos() and bool(shutil.which("dnf5") and shutil.which("rpm"))
 
 
 def atomico():
@@ -119,7 +124,7 @@ def atomico():
 
 
 def suportado():
-    return not atomico() and (base_debian() or base_fedora() or base_arch())
+    return not atomico() and (base_debian() or base_fedora() or base_arch() or base_nixos())
 
 
 def motivo_da_recusa():
@@ -543,8 +548,8 @@ def listar_local(atalhos=None):
     apps = []
     for caminho in sorted(glob.glob(os.path.join(atalhos, "*.desktop"))):
         d = ler_desktop(caminho)
-        if os.path.basename(caminho) == "local.faxina.Faxina.desktop" or not aparece_no_menu(d):
-            continue
+        if os.path.basename(caminho) == "local.faxina.Faxina.desktop" or not aparece_no_menu(d) or nix.da_loja(caminho):
+            continue  # o que veio do Home Manager volta sozinho, e sai pela configuração
         try:
             partes = shlex.split(d.get("Exec", ""))
         except ValueError:

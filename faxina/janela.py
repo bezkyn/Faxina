@@ -31,6 +31,11 @@ AVANCADO = [("processos", "pulse", "Processos"), ("servicos", "gear-six", "Servi
             ("computador", "desktop", "Este computador")]
 
 
+def avancado():
+    """As telas avançadas que servem neste sistema. No NixOS, a origem dos programas é a configuração."""
+    return [item for item in AVANCADO if item[0] != "repositorios" or not fontes.base_nixos()]
+
+
 class Janela(Adw.ApplicationWindow):
     __gtype_name__ = "FaxinaJanela"
 
@@ -66,7 +71,7 @@ class Janela(Adw.ApplicationWindow):
             self.menu.append(self.criar_item(*item))
         self.cabeca = self.criar_cabeca()
         self.menu.append(self.cabeca)
-        for item in AVANCADO:
+        for item in avancado():
             linha = self.criar_item(*item)
             linha.set_visible(False)
             self.avancadas.append(linha)
@@ -333,7 +338,7 @@ class Aplicativo(Adw.Application):
             janela.abrir(self.inicial)
             self.inicial = ""
         if self.autoteste:
-            self.passos, self.atual = iter([m[0] for m in MENU + AVANCADO]), None
+            self.passos, self.atual = iter([m[0] for m in MENU + avancado()]), None
             for antiga in glob.glob(os.path.join(TELAS, "*.png")):
                 os.unlink(antiga)
             self.voltas = self.tentativas = 0
@@ -376,7 +381,7 @@ class Aplicativo(Adw.Application):
                 contagem[linha.app.tipo] = contagem.get(linha.app.tipo, 0) + 1
             print("Aplicativos encontrados:", contagem)
             print("Inicialização:", len(janela.telas["inicio"].itens))
-            self.falhou = not contagem or not janela.telas["limpeza"].tamanhos
+            self.falhou = (not contagem and not fontes.base_nixos()) or not janela.telas["limpeza"].tamanhos
         else:
             tela = janela.telas.get(self.atual)
             if (tela and getattr(tela, "lendo", False) and self.tentativas < 25) or not self.fotografar(janela, self.atual):
@@ -437,7 +442,7 @@ class Aplicativo(Adw.Application):
             janela.abrir("limpeza")
             self.atual = "revisao"
             limpar = janela.telas["limpeza"]
-            self.abertos = [limpar.revisar([(c, limpeza.itens(c.id)) for c in limpeza.CATEGORIAS], None)]
+            self.abertos = [limpar.revisar([(c, limpeza.itens(c.id)) for c in limpeza.categorias()], None)]
             return GLib.SOURCE_CONTINUE
         if proximo is None:
             with open("/proc/self/status", encoding="utf-8") as arq:

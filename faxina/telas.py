@@ -123,7 +123,7 @@ class Limpeza(Adw.Bin):
             secao.append(texto(nome, "secao", xalign=0))
             secao.append(corpos[nome])
             tudo.append(secao)
-        for c in limpeza.CATEGORIAS:
+        for c in limpeza.categorias():
             linha = Adw.ActionRow(title=c.nome, subtitle=c.descricao)
             linha.add_prefix(Gtk.Image(icon_name=c.icone, pixel_size=22))
             valor = texto("", "apoio", "numero")
@@ -208,7 +208,7 @@ class Limpeza(Adw.Bin):
         em_segundo_plano(limpeza.medir, pronto)
 
     def escolhidas(self):
-        return [c for c in limpeza.CATEGORIAS if self.caixas[c.id].get_active()]
+        return [c for c in limpeza.categorias() if self.caixas[c.id].get_active()]
 
     def somar(self):
         if not self.tamanhos:
@@ -389,6 +389,9 @@ class Aplicativos(Adw.Bin):
         self.estado = texto("Procurando aplicativos…", "apoio", margin_top=28)
         tudo.append(self.cartao_apps)
         tudo.append(self.estado)
+        if fontes.base_nixos():
+            tudo.append(texto("Os programas que vêm da configuração do NixOS ou do Home Manager não aparecem aqui. Para tirar um deles, mude a configuração.",
+                              "apoio", "menor", wrap=True, justify=Gtk.Justification.CENTER))
         self.pilha = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120, vhomogeneous=False, hhomogeneous=False)
         self.pilha.add_named(pagina(tudo, 696), "lista")
         self.instalar = Instalar(janela, self.ao_inicio)

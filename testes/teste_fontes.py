@@ -22,7 +22,7 @@ from unittest import mock
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-from faxina import appimage, arch, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, instalador, lembrete, lentidao, limpeza, mapa, maquina, metadados, navegadores, novaversao, orfas, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
+from faxina import appimage, arch, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, instalador, lembrete, lentidao, limpeza, mapa, maquina, metadados, navegadores, nix, novaversao, orfas, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
 
 
 def resposta(codigo=0, saida="", erro=""):
@@ -35,7 +35,8 @@ def gravar(caminho, conteudo):
         arq.write(conteudo if isinstance(conteudo, bytes) else conteudo.encode())
 
 
-arch.base = lambda: False  # os testes imitam outros sistemas, e também rodam dentro de um Arch
+e_nixos = nix.base
+arch.base = nix.base = lambda: False  # os testes imitam outros sistemas, e também rodam dentro de um Arch e de um NixOS
 
 
 class Leitura(unittest.TestCase):
@@ -447,9 +448,9 @@ class Limpeza(unittest.TestCase):
         """O journalctl conta a idade pelo começo do arquivo, e levaria um que ainda tem anotações de ontem.
 
         Aqui o comando só é lido, nunca rodado: ele apaga de verdade."""
-        self.assertNotIn("journalctl", limpeza.COMANDOS_RAIZ["registros"])
-        self.assertIn("/usr/bin/find /var/log/journal -xdev -mindepth 2 -maxdepth 2 -type f -name '*@*.journal*' -mtime +6 -delete",
-                      limpeza.COMANDOS_RAIZ["registros"])
+        for tabela in (limpeza.COMANDOS_RAIZ, limpeza.COMANDOS_RAIZ_NIXOS):
+            self.assertNotIn("journalctl", tabela["registros"])
+            self.assertIn("find /var/log/journal -xdev -mindepth 2 -maxdepth 2 -type f -name '*@*.journal*' -mtime +6 -delete", tabela["registros"])
 
     def test_protegidas_ficam(self):
         with tempfile.TemporaryDirectory() as t:
@@ -2805,6 +2806,119 @@ class NovaVersao(ComPastaPropria):
                                env={"PATH": f"{programas}:{os.environ['PATH']}:/usr/bin:/bin", "SAIU": saiu, "QUEM": quem, "TMPDIR": sobra}, check=False)
             self.assertEqual((r.returncode, os.path.exists(saiu)), (codigo, codigo == 0))
         self.assertEqual(os.listdir(sobra), [])
+
+
+class NixOS(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.t = os.path.realpath(t.name)
+        troca = mock.patch.object(nix, "base", return_value=True)
+        troca.start()
+        self.addCleanup(troca.stop)
+
+    def test_ter_o_nix_nao_faz_um_nixos(self):
+        for existe, texto, certo in ((True, "", True), (False, 'ID=nixos\n', True), (False, 'ID="nixos"\n', True), (False, "ID=ubuntu\nID_LIKE=debian\n", False),
+                                     (False, "ID=outro\nNAME=parecido com nixos\n", False)):
+            e_nixos.cache_clear()
+            with mock.patch.object(nix.os.path, "exists", return_value=existe), mock.patch("builtins.open", mock.mock_open(read_data=texto)):
+                self.assertEqual(e_nixos(), certo, texto)
+        e_nixos.cache_clear()
+
+    def test_apt_instalado_pelo_nix_nao_manda_no_sistema(self):
+        with mock.patch.object(f.shutil, "which", side_effect=lambda n: "/run/current-system/sw/bin/" + n):
+            self.assertEqual((f.base_debian(), f.base_fedora(), f.suportado()), (False, False, True))
+            self.assertEqual(f.listar_sistema(), [])
+
+    def test_nada_chama_o_apt(self):
+        with mock.patch.object(atualizacoes, "rodar") as rodar:
+            atualizacoes.buscar_de_novo()
+        rodar.assert_not_called()
+
+    def test_nao_diz_que_esta_tudo_atualizado(self):
+        r = verificacao.de_atualizacoes(atualizacoes.Busca())
+        self.assertEqual(r.estado, verificacao.INFO)
+        self.assertIn("configuração", r.titulo)
+
+    def test_limpeza_so_com_o_que_existe(self):
+        ids = {c.id for c in limpeza.categorias()}
+        self.assertFalse(ids & {"pacotes", "sobras", "snaps"})
+        self.assertLessEqual({"lixeira", "falhas", "registros"}, ids)
+        texto = limpeza.comando_raiz({c.id for c in limpeza.CATEGORIAS})[3]
+        self.assertNotIn("/usr/bin", texto)
+        self.assertNotIn("apt", texto)
+        self.assertIn("/run/current-system/sw/bin/find /var/log/journal", texto)
+        self.assertEqual(limpeza.comando_raiz({"pacotes", "sobras", "snaps"}), [])
+
+    def test_servico_so_pela_configuracao(self):
+        s = servicos.Servico("cups.service", "CUPS", True, True, False)
+        with mock.patch.object(servicos, "rodar") as rodar:
+            self.assertRaisesRegex(f.Falha, "configuração", servicos.alternar, s, False)
+        rodar.assert_not_called()
+
+    def test_na_loja_o_faxina_nao_se_troca(self):
+        with mock.patch.object(novaversao, "RAIZ", "/nix/store/abc-faxina-0.20.0/share/faxina"), mock.patch.object(novaversao.appimage, "caminho", return_value=""):
+            self.assertEqual(novaversao.forma(), novaversao.NIX)
+            with mock.patch.object(novaversao, "procurar", return_value=novaversao.Lancamento("99.0.0", {})), mock.patch.object(novaversao, "rodar") as rodar:
+                self.assertRaisesRegex(f.Falha, "por onde você instalou", novaversao.atualizar)
+            rodar.assert_not_called()
+
+    def test_lembrete_so_com_endereco_fixo(self):
+        for achado, certo in ((None, []), ("/nix/store/abc-faxina/bin/faxina", []), ("/run/current-system/sw/bin/faxina", ["/run/current-system/sw/bin/faxina"])):
+            with mock.patch.object(lembrete.shutil, "which", side_effect=lambda n, achado=achado: achado if n == "faxina" else "/bin/" + n):
+                self.assertEqual((lembrete.programa(), lembrete.disponivel()), (certo, bool(certo)))
+                if not certo:
+                    self.assertRaises(f.Falha, lembrete.definir, "mes")
+
+    def test_reiniciar_so_quando_o_kernel_muda(self):
+        for onde, kernel in (("ligado", "k1"), ("igual", "k1"), ("novo", "k2")):
+            gravar(f"{self.t}/{kernel}", "x")
+            os.makedirs(f"{self.t}/{onde}")
+            os.symlink(f"{self.t}/{kernel}", f"{self.t}/{onde}/kernel")
+        self.assertFalse(nix.falta_reiniciar(self.t + "/ligado", self.t + "/igual"))
+        self.assertTrue(nix.falta_reiniciar(self.t + "/ligado", self.t + "/novo"))
+        self.assertFalse(nix.falta_reiniciar(self.t + "/ligado", self.t + "/nada"))
+
+    def test_programa_embrulhado(self):
+        for nome, certo in ((".firefox-wrapped", "firefox"), (".zen-beta-wrapped_", "zen-beta"), ("firefox", "firefox"), (".oculto", ".oculto")):
+            self.assertEqual(processos.sem_embrulho(nome), certo)
+        self.assertTrue(processos.protegido(processos.sem_embrulho(".Hyprland-wrapped")))
+
+    def test_inicializacao_nao_guarda_endereco_da_loja(self):
+        origem = self.t + "/sistema/a.desktop"
+        gravar(origem, "[Desktop Entry]\nType=Application\nName=A\nExec=/nix/store/abc-a-1.0/bin/a --oi\n")
+        with mock.patch.object(inicio.shutil, "which", side_effect=lambda n: "/run/current-system/sw/bin/a" if n == "a" else None), \
+                mock.patch.object(inicio, "pastas_do_sistema", return_value=[self.t + "/sistema"]):
+            inicio.alternar(inicio.listar(self.t + "/meu")[0], False, self.t + "/meu")
+            with open(self.t + "/meu/a.desktop", encoding="utf-8") as arq:
+                self.assertIn("\nExec=a --oi\n", arq.read())
+            item = inicio.listar(self.t + "/meu")[0]
+            self.assertFalse(item.ativo)
+            inicio.alternar(item, True, self.t + "/meu")
+            self.assertFalse(os.path.exists(self.t + "/meu/a.desktop"))
+            self.assertTrue(inicio.listar(self.t + "/meu")[0].ativo)
+
+    def test_atalho_do_home_manager_fica_como_esta(self):
+        gravar(self.t + "/loja/a.desktop", "[Desktop Entry]\nType=Application\nName=A\nExec=/sumiu/a\n")
+        os.makedirs(self.t + "/meu")
+        os.symlink(self.t + "/loja/a.desktop", self.t + "/meu/a.desktop")
+        with mock.patch.object(nix, "LOJA", self.t + "/loja"):
+            item = inicio.listar(self.t + "/meu", self.t + "/nada")[0]
+            self.assertRaisesRegex(ValueError, "Home Manager", inicio.alternar, item, False, self.t + "/meu")
+            self.assertEqual(f.listar_local(self.t + "/meu"), [])
+        self.assertTrue(os.path.islink(self.t + "/meu/a.desktop"))
+
+    def test_instalador_explica_o_nixos(self):
+        gravar(self.t + "/p.deb", b"!<arch>\ndebian-binary   ")
+        gravar(self.t + "/p.AppImage", b"\x7fELF" + b"\0" * 4 + b"AI\x02" + b"\0" * 50)
+        with mock.patch.object(nix, "abre_appimage", return_value=False), mock.patch.object(instalador, "tem_apoio", return_value=False):
+            self.assertIn("Ubuntu", instalador.olhar(self.t + "/p.deb").impede)
+            self.assertIn("programs.appimage", instalador.olhar(self.t + "/p.AppImage").impede)
+            self.assertIn("services.flatpak", instalador.sem_apoio(f.FLATPAK))
+            self.assertIn("Snap", instalador.sem_apoio(f.SNAP))
+            self.assertTrue(instalador.procure_por())
+        with mock.patch.object(nix, "abre_appimage", return_value=True):
+            self.assertTrue(instalador.serve_aqui(f.APPIMAGE))
 
 
 if __name__ == "__main__":

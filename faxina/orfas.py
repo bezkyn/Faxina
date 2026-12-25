@@ -94,7 +94,7 @@ def serve(caminho, protegidas):
 def flatpaks_instalados():
     """Tudo o que o Flatpak tem, inclusive as peças. None quando ele não respondeu: aí nada pode ser chamado de sobra."""
     if not shutil.which("flatpak"):
-        # Dá para tirar só o comando. Os programas ficam no disco e voltam com ele.
+        # Dá para tirar só o comando, e no NixOS basta mudar a configuração. Os programas ficam no disco e voltam com ele.
         return {os.path.basename(c) for base in ("/var/lib/flatpak", casa(".local/share/flatpak")) for c in glob.glob(glob.escape(base) + "/app/*")}
     r = rodar(["flatpak", "list", "--columns=application"])
     return {x.strip() for x in r.stdout.splitlines() if x.strip()} if r.returncode == 0 else None

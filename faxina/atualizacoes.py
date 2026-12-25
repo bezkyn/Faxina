@@ -187,6 +187,8 @@ def buscar_de_novo():
         if not shutil.which("checkupdates"):
             raise Falha("Para procurar novidades sem mexer no sistema, falta o pacman-contrib. Abra o Terminal e rode: sudo pacman -S pacman-contrib")
         return  # a própria busca já baixa a lista, sem senha
+    if fontes.base_nixos():
+        return  # só o Flatpak se atualiza por aqui, e a busca dele também não pede senha
     partes = []
     if fontes.base_debian():
         partes.append("/usr/bin/apt-get -o DPkg::Lock::Timeout=60 update")
