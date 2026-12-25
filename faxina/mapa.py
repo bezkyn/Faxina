@@ -10,7 +10,7 @@ import stat
 import time
 from dataclasses import dataclass, field
 
-from . import config, espaco, limpeza, repetidos
+from . import arch, config, espaco, limpeza, repetidos
 from .fontes import Falha, e_appimage
 
 PODE, CONFIRA, NAO = "pode", "confira", "nao"
@@ -76,7 +76,7 @@ def avaliar(caminho, pasta, certezas=None, protegidas=()):
         return NAO, "É um programa, e ele roda direto deste arquivo. Para tirar, use a tela Aplicativos, que faz backup antes.", "apps"
     if certeza := (certezas or {}).get(caminho):
         return PODE, certeza.motivo, ""
-    final = caminho.rsplit(".", 1)[-1].lower()
+    final = "deb" if arch.FIM_DE_PACOTE.search(caminho) else caminho.rsplit(".", 1)[-1].lower()
     for finais, frase in POR_FINAL.items():
         if final in finais:
             return CONFIRA, frase, ""
@@ -264,7 +264,7 @@ def conferir(caminho, certeza=None, marca_vista=()):
         if not igual:
             raise Falha("O arquivo mudou depois da busca, então ficou no lugar." if c == caminho
                         else "A outra cópia mudou ou não está mais lá, então esta ficou no lugar.")
-    if not certeza.original and not (espaco.rpm_instalado if caminho.lower().endswith(".rpm") else espaco.deb_instalado)(caminho):
+    if not certeza.original and not espaco.pacote_instalado(caminho):
         raise Falha("O programa deste instalador não está mais no computador, então ele ficou no lugar.")
 
 

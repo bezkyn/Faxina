@@ -2,6 +2,17 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.20.0
+
+O Faxina chegou ao **Arch**! 🎉
+
+- Vê, remove com backup, limpa e atualiza os programas do Arch e dos derivados dele, como o EndeavourOS.
+- **AUR também.** O que você instalou por lá aparece marcado, sai com backup e volta. Atualizar continua com o yay ou o paru.
+- **Do jeito que o Arch pede.** A atualização é sempre completa, e procurar novidades não mexe na lista do sistema.
+- **Backup de qualquer versão.** Se o pacote não estiver mais guardado, ele busca no arquivo histórico do Arch.
+- Depois de atualizar o kernel, a Visão geral avisa que é hora de reiniciar.
+- Tem um pacote só para ele, o `faxina.pkg.tar.zst`, que também se atualiza pelo próprio Faxina.
+
 ## 0.19.0
 
 - **Mapa do disco.** A tela **Espaço** agora mostra o computador em blocos: quanto maior o bloco, mais espaço ele ocupa. Clique em um e veja o que tem dentro.

@@ -21,7 +21,7 @@ from unittest import mock
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-from faxina import appimage, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, lembrete, lentidao, limpeza, mapa, maquina, metadados, navegadores, novaversao, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
+from faxina import appimage, arch, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, lembrete, lentidao, limpeza, mapa, maquina, metadados, navegadores, novaversao, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
 
 
 def resposta(codigo=0, saida="", erro=""):
@@ -32,6 +32,9 @@ def gravar(caminho, conteudo):
     os.makedirs(os.path.dirname(caminho), exist_ok=True)
     with open(caminho, "wb") as arq:
         arq.write(conteudo if isinstance(conteudo, bytes) else conteudo.encode())
+
+
+arch.base = lambda: False  # os testes imitam outros sistemas, e também rodam dentro de um Arch
 
 
 class Leitura(unittest.TestCase):
@@ -1061,6 +1064,155 @@ class Sobras(unittest.TestCase):
         for c in (".local/bin/rotulo", ".config/systemd/user/vigia.service", "Projeto/p.py"):
             self.assertTrue(os.path.exists(f"{self.t}/{c}"), c)
         self.assertFalse(os.path.exists(self.t + "/.cache/rotulo"))
+
+
+class Arch(unittest.TestCase):
+    """O pacman de verdade é testado no GitHub, em ferramentas/testar-arch.py."""
+
+    def setUp(self):
+        pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        self.t = pasta.name
+        for troca in (mock.patch.object(f, "base_arch", return_value=True), mock.patch.object(arch, "BANCO", self.t + "/local"), mock.patch.object(arch, "CACHE", self.t + "/pkg")):
+            troca.start()
+            self.addCleanup(troca.stop)
+        os.makedirs(self.t + "/pkg")
+
+    def pacote(self, nome, versao="1.0-1", tamanho=1000, motivo=0, pede=()):
+        gravar(f"{self.t}/local/{nome}-{versao}/desc", f"%NAME%\n{nome}\n\n%VERSION%\n{versao}\n\n%ARCH%\nx86_64\n\n%INSTALLDATE%\n1700000000\n\n%SIZE%\n{tamanho}\n\n"
+               + ("%REASON%\n1\n\n" if motivo else "") + ("%DEPENDS%\n" + "\n".join(pede) + "\n\n" if pede else ""))
+
+    def test_familias_nao_se_misturam(self):
+        with mock.patch.object(f.shutil, "which", return_value="/usr/bin/x"):
+            self.assertFalse(f.base_debian())  # dá para instalar o apt no Arch
+            self.assertFalse(f.base_fedora())
+            self.assertTrue(f.suportado())
+
+    def test_le_o_registro(self):
+        self.pacote("vlc", "3:3.0.21-9", 5000, 1, ("glibc>=2.40", "a52dec"))
+        p = arch.instalados()["vlc"]
+        self.assertEqual((p.versao, p.tamanho, p.quando, p.automatico, p.pede), ("3:3.0.21-9", 5000, 1700000000.0, True, ["glibc", "a52dec"]))
+        self.assertEqual(arch.nome_do_arquivo(p), "vlc-3:3.0.21-9-x86_64")
+        self.assertEqual(arch.partes_do_arquivo("/x/vlc-plugin-a-3:3.0.21-9-x86_64.pkg.tar.zst"), ("vlc-plugin-a", "3:3.0.21-9"))
+        self.assertIsNone(arch.partes_do_arquivo("/x/foto.zip"))
+
+    def test_lista_com_aur(self):
+        self.pacote("vlc")
+        self.pacote("spotify")
+        self.pacote("glibc")
+        for n in ("vlc", "spotify", "glibc"):
+            gravar(f"{self.t}/apps/{n}.desktop", f"[Desktop Entry]\nType=Application\nName={n.title()}\nExec={n}\n")
+        donos = "".join(f"{self.t}/apps/{n}.desktop is owned by {n} 1.0-1\n" for n in ("vlc", "spotify", "glibc"))
+        with mock.patch.object(f, "rodar", side_effect=lambda c, **_: resposta(saida=donos if "-Qo" in c else "spotify\n")):
+            apps = {a.id: a for a in arch.listar(self.t + "/apps")}
+        self.assertEqual({k: a.escopo for k, a in apps.items()}, {"vlc": "", "spotify": "aur"})
+        self.assertEqual(apps["vlc"].instalado_em, 1700000000.0)
+
+    def test_prever_protege_e_nao_deixa_orfaos(self):
+        self.pacote("kcalc", motivo=1)
+        self.pacote("okular", motivo=1)
+        self.pacote("ark")
+        self.pacote("kde-graphics-meta", tamanho=0, pede=("kcalc", "okular", "ark"))
+        app = f.App(f.PACMAN, "kcalc", "KCalc")
+        with mock.patch.object(f, "rodar", return_value=resposta(saida="kde-graphics-meta\nkcalc\n")) as r:
+            p = f.prever(app)
+        self.assertNotIn("-Rcs", r.call_args[0][0])  # com o s, tirar uma calculadora levaria a área de trabalho
+        self.assertEqual((p.outros, p.manter, p.bloqueio), (["kde-graphics-meta"], ["okular"], ""))
+        c = f.comando(app, manter=p.manter)
+        self.assertEqual(c[:3] + c[4:], ["pkexec", "/bin/sh", "-c", "faxina", "kcalc", "okular"])
+        self.pacote("plasma-desktop")
+        with mock.patch.object(f, "rodar", return_value=resposta(saida="plasma-desktop\nkcalc\n")):
+            self.assertIn("essenciais", f.prever(app).bloqueio)
+        with mock.patch.object(f, "rodar", return_value=resposta(1, erro="error: target not found: kcalc\n")):
+            self.assertIn("não conseguiu", f.prever(app).bloqueio)
+        self.assertIn("já não está", f.prever(f.App(f.PACMAN, "nada", "Nada")).bloqueio)
+
+    def test_sobras_e_pacotes_velhos(self):
+        self.pacote("solto", "2.0-1", 3000, 1)
+        self.pacote("linux", "6.1-1", 3000, 1)
+        self.pacote("com-icone", motivo=1)
+
+        def sobrou(orfaos, saem):
+            def rodar(c, **_):
+                if "-Rs" in c:
+                    self.assertNotIn("com-icone", c)
+                return resposta(saida="com-icone\n" if "-Qoq" in c else orfaos if "-Qdtq" in c else saem)
+            with mock.patch.object(f, "rodar", side_effect=rodar), mock.patch.object(arch.glob, "glob", side_effect=lambda p, g=arch.glob.glob: ["/x.desktop"] if p.startswith("/usr") else g(p)):
+                return limpeza.sobras()
+        self.assertEqual(sobrou("solto\ncom-icone\n", "solto\n"), {"solto": ("2.0-1", 3000)})
+        self.assertEqual(sobrou("com-icone\n", ""), {})
+        self.assertEqual(sobrou("solto\n", "solto\nlinux\n"), {})
+        for n in ("solto-2.0-1-x86_64.pkg.tar.zst", "solto-1.0-1-x86_64.pkg.tar.zst", "solto-1.0-1-x86_64.pkg.tar.zst.sig"):
+            gravar(f"{self.t}/pkg/{n}", "x")
+        self.assertEqual([(i.nome, i.detalhe) for i in limpeza.itens("pacotes")], [("solto", "Versão 1.0-1")])
+        c = limpeza.comando_raiz({"pacotes", "sobras"})[3]
+        self.assertIn("pacman -Sc --noconfirm", c)
+        self.assertNotIn("apt-get", c)
+
+    def test_backup_acha_o_do_yay_e_recusa_sem_copia(self):
+        self.pacote("spotify")
+        app = f.App(f.PACMAN, "spotify", "Spotify", escopo="aur")
+        os.makedirs(self.t + "/copia")
+        with mock.patch.dict(os.environ, HOME=self.t), mock.patch.object(arch, "baixar", side_effect=OSError):
+            self.assertRaisesRegex(f.Falha, "Não achei uma cópia de: spotify", arch.guardar, app, [], self.t + "/copia")
+            self.assertEqual(os.listdir(self.t + "/copia"), [])
+            gravar(self.t + "/.cache/yay/spotify/spotify-1.0-1-x86_64.pkg.tar.zst", "x")
+            self.assertEqual(arch.guardar(app, [], self.t + "/copia"), {"versao": "1.0-1", "automaticos": []})
+        self.assertEqual(os.listdir(self.t + "/copia"), ["spotify-1.0-1-x86_64.pkg.tar.zst"])
+
+    def test_atualiza_tudo_ou_nada(self):
+        self.assertEqual(arch.interpretar_novidades("linux 6.1-1 -> 6.2-1\n:: aviso\n", "linux\t900\n"), [("linux", "6.1-1", "6.2-1", 900)])
+        self.assertIn("pacman -Su --noconfirm", atualizacoes.comando({f.PACMAN})[3])
+        with mock.patch.object(atualizacoes.shutil, "which", return_value="/usr/bin/checkupdates"), mock.patch.object(atualizacoes, "rodar") as r:
+            atualizacoes.buscar_de_novo()
+        r.assert_not_called()  # baixar a lista sem atualizar em seguida quebra o Arch
+        itens = [atualizacoes.Atualizacao(f.PACMAN, n, n.title(), "1", "2") for n in ("vlc", "gimp")]
+        a = atualizacoes.Andamento(itens)
+        vistos = []
+        for linha in ("faxina:baixar", " vlc-3:3.0-1-x86_64 downloading...", " gimp-3.0-1-any downloading...", "upgrading vlc...", "(2/2) upgrading gimp..."):
+            self.assertTrue(a.ler(linha), linha)
+            vistos.append((a.frase, a.fracao))
+        self.assertEqual([x for x, _ in vistos], ["Preparando", "Baixando 1 de 2", "Baixando 2 de 2", "Instalando Vlc", "Instalando Gimp"])
+        self.assertEqual(vistos, sorted(vistos, key=lambda v: v[1]))
+
+    def test_erros_em_portugues(self):
+        for erro, frase in (("error: failed to init transaction (unable to lock database)", "Outro programa"),
+                            ("error: foo: signature from \"X\" is unknown trust", "chaves"),
+                            ("foo: /usr/bin/x exists in filesystem", "archlinux.org"),
+                            (":: installing icu (76-1) breaks dependency 'libicu.so=75-64' required by foo", "AUR"),
+                            ("error: failed retrieving file 'core.db' from x", "internet")):
+            self.assertIn(frase, f.resumo_erro(resposta(1, erro=erro)))
+
+    def test_reiniciar_depois_do_kernel(self):
+        os.makedirs(self.t + "/modulos/9.9.9-arch1-1")
+        self.assertTrue(arch.falta_reiniciar(self.t + "/modulos"))
+        os.makedirs(f"{self.t}/modulos/{os.uname().release}")
+        self.assertFalse(arch.falta_reiniciar(self.t + "/modulos"))
+        self.assertFalse(arch.falta_reiniciar(self.t + "/nada"))
+
+    def test_repositorios(self):
+        conf = ("[options]\nHoldPkg = pacman\n#[repo-name]\n#Server = ServerName\n#Include = IncludePath\n\n"
+                "#[core-testing]\n#Include = /etc/pacman.d/mirrorlist\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n"
+                "[chaotic-aur]\n# comentário\nSigLevel = Never\nServer = https://cdn.exemplo.com/$arch\n\n#[custom]\n#Server = file:///home/x\n")
+        gravar(self.t + "/pacman.conf", conf)
+        with mock.patch.object(arch, "CONFIGURACAO", self.t + "/pacman.conf"):
+            lidos = {r.nome: r for r in repositorios.listar()}
+            self.assertEqual({k: (r.ativo, r.oficial) for k, r in lidos.items()}, {"core": (True, True), "core-testing": (False, True), "chaotic-aur": (True, False)})
+            desligado = repositorios.novo_texto(lidos["chaotic-aur"], False)
+            self.assertIn("#[chaotic-aur]\n# comentário\n#SigLevel = Never\n#Server = https://cdn", desligado)
+            self.assertIn("\n[core]\nInclude", desligado)
+            gravar(self.t + "/pacman.conf", desligado)
+            de_fora = next(r for r in repositorios.listar() if r.nome == "chaotic-aur")
+            self.assertFalse(de_fora.ativo)
+            self.assertEqual(repositorios.novo_texto(de_fora, True), conf)
+            self.assertEqual([(r.nome, r.oficial) for r in repositorios.listar_agrupado()], [("chaotic-aur", False), ("Arch Linux", True)])
+
+    def test_o_proprio_faxina(self):
+        with mock.patch.object(novaversao, "RAIZ", "/usr/share/faxina"), mock.patch.object(novaversao.appimage, "caminho", return_value=""):
+            self.assertEqual(novaversao.forma(), novaversao.PACMAN)
+            self.assertTrue(novaversao.sou_eu(f.App(f.PACMAN, "faxina", "Faxina")))
+            self.pacote("faxina", "0.20.0-1")
+            self.assertEqual(novaversao.versao_do_pacote(), "0.20.0")
 
 
 class Mapa(unittest.TestCase):

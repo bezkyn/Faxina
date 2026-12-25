@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass, field
 from urllib.parse import unquote
 
-from . import config, limpeza
+from . import arch, config, limpeza
 from .fontes import Falha, e_appimage, resumo_erro, rodar
 
 GRANDE = 100 * 10**6
@@ -222,6 +222,16 @@ def rpm_instalado(caminho):
     return any(comparar_evr(v, evr) >= 0 for v in versoes)
 
 
+def pacote_instalado(caminho):
+    """É o instalador de um programa que já está aqui, na mesma versão ou em uma mais nova?"""
+    nome = caminho.lower()
+    if nome.endswith(".deb"):
+        return deb_instalado(caminho)
+    if nome.endswith(".rpm"):
+        return rpm_instalado(caminho)
+    return bool(arch.FIM_DE_PACOTE.search(nome)) and arch.ja_instalado(caminho)
+
+
 def esquecidos(pasta, agora=None):
     """Itens de Downloads que provavelmente não fazem mais falta."""
     agora, arquivos = agora or time.time(), []
@@ -239,9 +249,7 @@ def esquecidos(pasta, agora=None):
     for c, t, quando in arquivos:
         if c in copias:
             achados.append(Arquivo(c, t, f"Cópia idêntica de {os.path.basename(copias[c])}", copias[c]))
-        elif c.lower().endswith(".deb") and deb_instalado(c):
-            achados.append(Arquivo(c, t, "O programa já está instalado", instalado=True))
-        elif c.lower().endswith(".rpm") and rpm_instalado(c):
+        elif pacote_instalado(c):
             achados.append(Arquivo(c, t, "O programa já está instalado", instalado=True))
         elif agora - quando > ANTIGO and t >= 10**6 and not e_appimage(c):
             achados.append(Arquivo(c, t, "Baixado " + ha_quanto(agora - quando)))
