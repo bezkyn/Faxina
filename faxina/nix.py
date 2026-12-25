@@ -391,3 +391,98 @@ def versoes(pastas=None):
             achadas.append(v)
     ordem = {n: i for i, n in enumerate(("Sistema", "Home Manager"))}
     return sorted(achadas, key=lambda v: (ordem.get(v.perfil, 9), v.perfil, -v.numero))
+
+
+# ---------- limpar ----------
+
+MINIMA = (2, 15)  # antes dela, não dá para entregar uma lista grande ao Nix
+VIVO = re.compile(r"annot delete path '(" + re.escape(LOJA) + r"/[^']+)' since it is still alive")
+
+
+@dataclass
+class Faxina:
+    sairam: list = field(default_factory=list)
+    ficaram: list = field(default_factory=list)  # a pessoa viu, mas passaram a ser usados ou não deu tempo
+    livre: int = 0
+    exato: bool = True  # foi o Nix quem mediu; senão, é a soma do que ele tinha anotado
+    parou: bool = False
+
+
+def fecho(inicio, de):
+    """Tudo o que `inicio` leva junto."""
+    vistos, fila = set(), list(inicio)
+    while fila:
+        if (p := fila.pop()) not in vistos:
+            vistos.add(p)
+            fila += de(p)
+    return vistos
+
+
+def ainda_podem(vistos, retrato):
+    """Do que a pessoa viu, o que continua sem uso. O que surgiu depois fica, com tudo de que precisa."""
+    novos = [p for p in retrato.podem_sair if p not in vistos]
+    return (set(vistos) & set(retrato.podem_sair)) - fecho(novos, vizinhos(retrato.pacotes, retrato.junto))
+
+
+def em_uso_pelo_nix(parar=lambda: False):
+    """O Nix enxerga os programas de todas as contas. Perguntar limpa atalhos quebrados dele, então só vale na hora de apagar."""
+    texto = ler(["nix-store", "--gc", "--print-roots"], parar)
+    return {m[1] for m in re.finditer(r" -> \"?(" + CAMINHO.pattern + r")\"?$", texto, re.M)}
+
+
+def quais_sairam(caminhos):
+    texto = ler(["nix-store", "--check-validity", "--print-invalid", "--stdin"], entrada="\n".join(caminhos))
+    return set(texto.split()) & set(caminhos)
+
+
+def liberado(texto):
+    m = re.search(r"store paths? deleted, (-?[\d.]+) (B|bytes|[KMGT]iB) freed", texto)
+    return max(0, int(float(m[1]) * 1024 ** " KMGT".index(m[2][0].replace("B", " ").replace("b", " ")))) if m else None
+
+
+def limpar(vistos, parar=lambda: False, ao_andar=lambda feitos, total: None):
+    """Apaga da loja só o que está em `vistos`, {caminho: tamanho}, e continua sem uso.
+
+    Não usa a limpeza geral do Nix, que levaria também o que apareceu depois da revisão. Quem apaga é `nix-store --delete`,
+    que confere de novo cada pacote e se recusa a tirar o que algo ainda usa. Não precisa de senha.
+    """
+    if versao() < MINIMA:
+        raise fontes.Falha("Este Nix é antigo demais para o Faxina limpar com segurança. Atualize o Nix e tente de novo.")
+    retrato = retratar(parar, em_uso_pelo_nix(parar))
+    lista = ainda_podem(vistos, retrato)
+    de, r, feitos = vizinhos(retrato.pacotes, retrato.junto), Faxina(), 0
+    tentados = set(lista)
+
+    def andar(linha):
+        nonlocal feitos
+        if linha.startswith("deleting '"):
+            feitos += 1
+            ao_andar(min(feitos, len(tentados)), len(tentados))
+    falha = ""
+    for _ in range(50):
+        if not lista:
+            break
+        try:
+            codigo, saida, erro = chamar(["nix-store", "--delete", "--stdin"], parar, "\n".join(sorted(lista)), andar, tempo=4 * 3600)
+        except fontes.Cancelado:
+            r.parou = True
+            break
+        with saida:
+            medido = liberado(saida.read())
+        if codigo == 0:
+            r.livre, r.exato = r.livre + (medido or 0), r.exato and medido is not None
+            break
+        r.exato = False
+        if not (m := VIVO.search(erro)) or m[1] not in lista:
+            falha = explicar(erro)
+            break
+        # Alguém começou a usar entre a conferência e agora: fica ele e tudo o que ele usa.
+        lista -= fecho([m[1]], de)
+        lista -= quais_sairam(lista) if lista else set()
+    sairam = quais_sairam(tentados) if tentados else set()
+    r.sairam, r.ficaram = sorted(sairam), sorted(set(vistos) - sairam)
+    if not r.exato or r.parou:
+        r.exato, r.livre = False, sum(vistos[c] for c in sairam)
+    if falha and not sairam:
+        raise fontes.Falha(falha)
+    return r

@@ -5505,14 +5505,73 @@ class LojaDoNix(unittest.TestCase):
             self.assertRaises(f.Falha, nix.interpretar_lista, texto.splitlines())
         self.assertEqual(nix.interpretar_lista([]), {})
 
+    def test_so_sai_o_que_a_pessoa_viu(self):
+        antes = self.retratar()
+        # Depois da revisão surgiu um programa sem uso que precisa da `velha`: os dois ficam.
+        _, extra = loja(("novo", 1, "", ["velha"]))
+        depois = self.retratar(lista=self.lista + extra)
+        self.assertIn("novo", self.nomes(depois.podem_sair))
+        self.assertEqual(self.nomes(nix.ainda_podem(antes.podem_sair, depois)), {"velho", "solto"})
+        self.donos.append(("/home/ana/outro", self.c["velho"]))
+        self.assertEqual(self.nomes(nix.ainda_podem(antes.podem_sair, self.retratar())), {"solto"})
+
     def test_o_que_o_nix_ve_e_a_conta_nao(self):
         self.assertEqual(self.nomes(self.retratar(tambem={self.c["velho"]}).podem_sair), {"solto"})
+
+    def limpar(self, respostas, validos=()):
+        pedidos, vistos = [], self.retratar().podem_sair
+
+        def chamar(args, *_a, **_k):
+            pedidos.append((args, set(_a[1].split()) if len(_a) > 1 else set()))
+            r = respostas.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+        with mock.patch.object(nix, "versao", return_value=(2, 31, 0)), mock.patch.object(nix, "em_uso_pelo_nix", return_value=set()), \
+                mock.patch.object(nix, "retratar", return_value=self.retratar()), mock.patch.object(nix, "chamar", side_effect=chamar), \
+                mock.patch.object(nix, "quais_sairam", side_effect=lambda cs: {c for c in cs if c not in validos}):
+            return nix.limpar(vistos), pedidos
+
+    def test_nunca_usa_a_limpeza_geral(self):
+        r, pedidos = self.limpar([saiu("3 store paths deleted, 1.5 KiB freed\n")])
+        self.assertEqual((len(r.sairam), r.ficaram, r.livre, r.exato), (3, [], 1536, True))
+        self.assertEqual([a for a, _ in pedidos], [["nix-store", "--delete", "--stdin"]])
+        self.assertEqual(self.nomes(pedidos[0][1]), {"velho", "velha", "solto"})
+        with open(nix.__file__, encoding="utf-8") as arq:
+            codigo = arq.read()
+        for proibido in ("ignore-liveness", "delete-old", "delete-generations", "pkexec", '"--gc"]'):
+            self.assertNotIn(proibido, codigo)
+
+    def test_o_que_passou_a_ser_usado_fica(self):
+        vivo = f"error: Cannot delete path '{self.c['velho']}' since it is still alive. To find out why"
+        r, pedidos = self.limpar([saiu("0 store paths deleted, 0 B freed", 1, vivo), saiu("1 store paths deleted, 2 B freed")],
+                                 validos={self.c["velho"], self.c["velha"], self.c["solto"]})
+        self.assertEqual(self.nomes(pedidos[1][1]), {"solto"})
+        self.assertFalse(r.exato)
+
+    def test_cancelar_no_meio_conta_o_que_saiu(self):
+        r, _ = self.limpar([f.Cancelado()], validos={self.c["velho"], self.c["velha"]})
+        self.assertEqual((self.nomes(r.sairam), self.nomes(r.ficaram), r.parou, r.livre, r.exato), ({"solto"}, {"velho", "velha"}, True, 2, False))
+
+    def test_erro_do_nix_nao_vira_sucesso(self):
+        with self.assertRaisesRegex(f.Falha, "nix-daemon"):
+            self.limpar([saiu("", 1, "error: cannot connect to socket at '/nix/var/nix/daemon-socket/socket': Connection refused")], validos=set(self.c.values()))
+
+    def test_nix_antigo_so_mostra(self):
+        with mock.patch.object(nix, "versao", return_value=(2, 11, 0)), mock.patch.object(nix, "chamar") as chamar:
+            self.assertRaisesRegex(f.Falha, "antigo", nix.limpar, {})
+        chamar.assert_not_called()
 
     def test_versao_de_cada_familia(self):
         for texto, certo in (("nix-store (Nix) 2.35.6", (2, 35, 6)), ("nix-store (Nix) 2.31pre20260101_abc", (2, 31, 0)),
                              ("nix-store (Lix, like Nix) 2.93.3", (2, 93, 3)), ("nix (Determinate Nix 3.8.5) 2.30.2", (2, 30, 2)), ("", ())):
             with mock.patch.object(nix, "ler", return_value=texto + "\n"):
                 self.assertEqual(nix.versao(), certo, texto)
+
+    def test_quanto_liberou(self):
+        for texto, certo in (("2 store paths deleted, 0.5 GiB freed", 2**29), ("1 store path deleted, 10 B freed", 10), ("9 store paths deleted, 12.25 MiB freed", 12845056),
+                             ("0 store paths deleted, 0.00 MiB freed", 0), ("nada", None)):
+            self.assertEqual(nix.liberado(texto), certo, texto)
 
     def test_sem_nix_sem_configuracao(self):
         with mock.patch.object(nix, "programa", return_value=""):
@@ -5655,6 +5714,29 @@ class LojaDescartavel(unittest.TestCase):
         self.assertEqual((set(r.podem_sair), r.quantos), ({self.velho, self.velha}, 4))
         self.assertTrue(os.path.islink(nix.ESTADO + "/gcroots/auto/quebrado"))
         self.assertTrue(self.existe("/nix/store/tmp-1-0"))
+
+    def test_limpa_so_o_que_foi_visto(self):
+        vistos = nix.retratar().podem_sair
+        depois = self.por("depois", "chegou depois da revisão")
+        r = nix.limpar(vistos)
+        self.assertEqual((set(r.sairam), r.ficaram, r.exato), ({self.velho, self.velha}, [], True))
+        self.assertEqual([self.existe(c) for c in (self.app, self.lib, self.velho, self.velha, depois)], [True, True, False, False, True])
+
+    def test_ganhou_dono_depois_da_revisao(self):
+        vistos = nix.retratar().podem_sair
+        self.segurar("velho", self.velho)
+        r = nix.limpar(vistos)
+        self.assertEqual((r.sairam, r.ficaram), ([self.velha], [self.velho]))
+        self.assertTrue(self.existe(self.velho))
+
+    def test_ganhou_dono_no_ultimo_instante(self):
+        """Depois de todas as conferências do Faxina, quem segura é o próprio Nix."""
+        vistos, retrato = nix.retratar().podem_sair, nix.retratar()
+        self.segurar("velho", self.velho)
+        with mock.patch.object(nix, "retratar", return_value=retrato), mock.patch.object(nix, "em_uso_pelo_nix", return_value=set()):
+            r = nix.limpar(vistos)
+        self.assertEqual((r.sairam, r.ficaram, r.exato), ([self.velha], [self.velho], False))
+        self.assertTrue(self.existe(self.velho) and self.existe(self.lib))
 
     def test_o_nix_concorda_com_a_conta(self):
         nossa = set(nix.retratar().podem_sair)
