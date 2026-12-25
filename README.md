@@ -113,7 +113,7 @@ Se quiser mexer no código, comece pelo [guia de desenvolvimento](docs/desenvolv
 ## Quem faz
 
 - [@bezkyn](https://github.com/bezkyn) idealizou o Faxina e cuida do projeto
-- [@jesga06](https://github.com/jesga06) trouxe o suporte ao Fedora
+- [@jesga06](https://github.com/jesga06) trouxe o suporte ao Fedora e a ordem dos aplicativos
 
 Ajudou com alguma coisa? O seu @ entra aqui e nos créditos do aplicativo.
 

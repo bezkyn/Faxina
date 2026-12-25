@@ -6,7 +6,7 @@ Existem dois jeitos. Na dúvida, vá de `.deb` (Ubuntu/Debian) ou `.rpm` (Fedora
 
 | | `.deb` / `.rpm` | AppImage |
 |---|---|---|
-| Aparece no menu | Sim | Não, você abre pelo arquivo |
+| Aparece no menu | Sim | Sim, se você ligar: abra o Faxina, vá em Atualizações e ligue **Mostrar no menu de aplicativos** |
 | Pede senha para instalar | Sim | Não instala nada |
 | Bom para | Usar sempre | Experimentar, ou levar no pendrive |
 
