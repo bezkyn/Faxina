@@ -34,6 +34,14 @@ Entregar a limpeza do computador para um programa pede confiança. Esta página 
 - Os navegadores de teste do Playwright.
 - Qualquer pasta que você colocar em **Preferências > Pastas protegidas**.
 
+## Espaço
+
+Só sai arquivo da sua pasta pessoal, um por um, sempre com confirmação e sempre para a lixeira. Dá para desfazer na hora.
+
+- **Nunca apaga** pastas inteiras, arquivos do sistema, configurações dos programas, AppImages nem o que está em uma pasta que você protegeu.
+- **Pode apagar** só aparece quando ele tem certeza: o conteúdo é idêntico ao de outro arquivo que fica, ou é o instalador de um programa que já está no computador. Cópias só ganham esse aviso em Vídeos, Imagens, Músicas, Documentos, Downloads e na Área de trabalho. Em outras pastas, um arquivo igual a outro pode ser peça de um jogo ou de um projeto.
+- **Confere de novo na hora.** Se o arquivo mudou, se a outra cópia sumiu ou se o programa foi removido, ele fica no lugar.
+
 ## Aplicativos
 
 Antes de remover, o Faxina pergunta ao apt ou ao dnf5 o que mais sairia junto e mostra a lista. Se a remoção levasse uma parte essencial do sistema, ele recusa.

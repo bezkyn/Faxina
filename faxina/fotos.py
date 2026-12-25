@@ -98,7 +98,14 @@ class Fotografo:
             repetidos.lista.get_row_at_index(0).set_expanded(True)
             repetidos.marcar_copias()
             yield tema, "espaco", nome_de_arquivo(len(secoes) + 4, "Arquivos repetidos")
-            self.filtrar_espaco("Arquivos grandes")
+            self.filtrar_espaco("Mapa")
+            t["espaco"].entrar("Vídeos", 48 * demonstracao.GB)
+            GLib.timeout_add(400, lambda: t["espaco"].escolher(2))
+            yield tema, "espaco", nome_de_arquivo(len(secoes) + 17, "Dentro de Vídeos")
+            t["espaco"].abrir_sair()
+            t["espaco"].sair_caixas[1][1].set_active(True)
+            yield tema, "espaco", nome_de_arquivo(len(secoes) + 18, "O que pode sair")
+            t["espaco"].ao_inicio()
             self.janela.abrir("atualizacoes")
             a = t["atualizacoes"]
             minha, a.versao.versao = a.versao.versao, "9.0.0"

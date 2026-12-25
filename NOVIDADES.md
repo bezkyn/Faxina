@@ -2,6 +2,15 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.19.0
+
+- **Mapa do disco.** A tela **Espaço** agora mostra o computador em blocos: quanto maior o bloco, mais espaço ele ocupa. Clique em um e veja o que tem dentro.
+- **Cores que dizem o que fazer.** Verde é **Pode apagar**, amarelo é **Confira antes** e vermelho é **Não mexa**. O botão **i** explica cada uma, e ao clicar em um bloco o Faxina conta o porquê.
+- **O que pode sair.** Uma lista só com cópias idênticas e instaladores de programas que você já tem. Nada vem marcado, quem escolhe é você.
+- **Desfazer.** Mandou para a lixeira e se arrependeu? O botão aparece na hora e traz o arquivo de volta para o lugar.
+- **Nada sai sem confirmar.** Antes de tirar qualquer arquivo, o Faxina mostra o nome, o tamanho e a pasta, e confere tudo de novo. O que está em vermelho é travado.
+- A tela já abre com o último resultado e se atualiza sozinha.
+
 ## 0.18.0
 
 - **Coloque os aplicativos em ordem.** Clique em Aplicativo, Atualizado ou Tamanho, no alto da lista. Ficou fácil achar o que ocupa mais espaço. Quem trouxe foi o [@jesga06](https://github.com/jesga06), de novo. Valeu demais!
