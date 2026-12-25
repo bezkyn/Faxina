@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import unicodedata
 from dataclasses import dataclass, field
 
 DEB, RPM, FLATPAK, SNAP, APPIMAGE, LOCAL = "deb", "rpm", "flatpak", "snap", "appimage", "local"
@@ -251,8 +252,13 @@ def data_instalacao_flatpak(app_id, escopo):
     return data_instalacao_arquivo(os.path.join(base, "app", app_id))
 
 
+def sem_acento(nome):
+    """Para Câmera ficar perto de Calendário, e não depois do Z."""
+    return "".join(c for c in unicodedata.normalize("NFD", nome.casefold()) if not unicodedata.combining(c))
+
+
 def chave_ordenacao(app, criterio="nome", reverso=False):
-    nome = app.nome.casefold()
+    nome = sem_acento(app.nome)
     if criterio == "tamanho":
         return (app.tamanho if reverso else -app.tamanho, nome)
     if criterio == "data":
@@ -271,7 +277,7 @@ def comparar_apps(a, b, criterio="nome", reverso=False):
 
 def ordenar_apps(apps, criterio="nome", reverso=False):
     if criterio == "nome":
-        return sorted(apps, key=lambda a: a.nome.casefold(), reverse=reverso)
+        return sorted(apps, key=lambda a: sem_acento(a.nome), reverse=reverso)
     return sorted(apps, key=lambda a: chave_ordenacao(a, criterio, reverso))
 
 

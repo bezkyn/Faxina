@@ -36,7 +36,7 @@ O Faxina junta essas tarefas em uma janela, em português, para quem nunca abriu
 
 **Limpa sem susto.** Lixeira, miniaturas, pacotes baixados, sobras e cache. Cada item aparece com nome, lugar e tamanho antes de sair.
 
-**Mostra para onde foi o espaço.** Arquivos grandes, esquecidos em Downloads e fotos repetidas, mesmo com nomes diferentes.
+**Mostra para onde foi o espaço.** Um mapa em blocos, com cores que dizem o que pode apagar, o que conferir antes e no que não mexer. Também acha arquivos grandes, esquecidos em Downloads e fotos repetidas, mesmo com nomes diferentes.
 
 **Remove aplicativos com volta.** Vale para `.deb`, `.rpm`, Flatpak, Snap e AppImage. O backup já vem marcado, e se bater o arrependimento é só restaurar.
 

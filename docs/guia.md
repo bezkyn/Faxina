@@ -24,14 +24,30 @@ Na dúvida, fique com o que já vem marcado. A [lista completa do que cada categ
 
 ![Espaço](imagens/espaco.png)
 
-Mostra para onde foi o seu disco. São quatro abas:
+Mostra para onde foi o seu disco. Quanto maior o bloco, mais espaço ele ocupa. Clique em um para ver o que tem dentro:
+
+![Dentro de Vídeos](imagens/espaco-dentro.png)
+
+A cor diz o que fazer, e ao clicar o Faxina explica o motivo:
+
+- 🟢 **Pode apagar:** é uma cópia idêntica ou o instalador de um programa que você já tem.
+- 🟡 **Confira antes:** é um arquivo seu, sem nada de errado. Só você sabe se ainda quer.
+- 🔴 **Não mexa:** o computador ou os programas precisam dele. Fica travado.
+
+Pode clicar à vontade, olhar não apaga nada. O botão **i** mostra essa explicação na própria tela.
+
+Em **Ver o que é** fica a lista do que pode sair sem fazer falta. Nada vem marcado:
+
+![O que pode sair](imagens/espaco-pode-sair.png)
+
+As outras abas são:
 
 - **Arquivos grandes:** tudo acima de 100 MB.
 - **Pastas:** quanto cada uma ocupa.
 - **Esquecidos em Downloads:** cópias, instaladores já usados e arquivos parados há mais de seis meses.
 - **Repetidos:** fotos, vídeos, músicas e documentos iguais. Compara o conteúdo, então acha a cópia mesmo com outro nome.
 
-O que você apagar aqui vai para a lixeira.
+O Faxina sempre pergunta antes de tirar um arquivo e mostra o nome, o tamanho e a pasta. Ele vai para a lixeira, e o botão **Desfazer** traz de volta na hora.
 
 ![Arquivos repetidos](imagens/repetidos.png)
 
