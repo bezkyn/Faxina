@@ -5,47 +5,22 @@ on:
 permissions:
   contents: write
 jobs:
-  testes:
-    uses: ./.github/workflows/testes.yml
-    with:
-      versao: "0.20.0"
-  fotos:
+  mint:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - run: |
-          mkdir -p saida; exec > >(tee saida/fotos.txt) 2>&1; set +e
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common xvfb dbus-x11 fonts-inter papirus-icon-theme qpdf pipewire pipewire-pulse wireplumber pipewire-bin pulseaudio-utils cheese >/dev/null
-          mkdir -p ~/.config/gtk-4.0; printf '[Settings]\ngtk-icon-theme-name=Papirus\ngtk-font-name=Inter 11\n' > ~/.config/gtk-4.0/settings.ini
-          FAXINA_FOTOS="$PWD/saida/fotos" GSK_RENDERER=cairo timeout 600 xvfb-run -a -s "-screen 0 1400x1000x24" dbus-run-session -- /usr/bin/python3 -B -m faxina.fotos | tail -3
-          cat > som.sh <<'X'
-          export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 $XDG_RUNTIME_DIR
-          pipewire & sleep 1; wireplumber & sleep 2; pipewire-pulse & sleep 2
-          olhar() { /usr/bin/python3 -B -c 'from faxina import emuso; r=emuso.Olheiro().olhar(); print("CAMERA",r.camera,"MIC",r.microfone); print("PULSE", emuso.pulse())'; }
-          pw-cli create-node adapter '{ factory.name=support.null-audio-sink node.name=mic media.class=Audio/Source/Virtual object.linger=true audio.position=[FL FR] }'
-          sleep 2; echo "== ninguem"; olhar
-          pw-record --target mic /tmp/a.wav & P=$!; sleep 3; echo "== pw-record"; olhar; kill $P
-          parecord --device=mic /tmp/b.wav & P=$!; sleep 3; echo "== parecord"; olhar; kill $P; sleep 1
-          pactl load-module module-null-sink sink_name=caixa; parecord --device=caixa.monitor /tmp/c.wav & P=$!; sleep 3; echo "== so o que toca"; olhar; kill $P
-          pw-dump | grep -E 'media.class|"state"' | sort | uniq -c
+          mkdir -p saida; set +e
+          cat > rodar.sh <<'X'
+          cd /tmp; mkdir -p r/DEBIAN; printf 'Package: aa\nVersion: 1\nArchitecture: all\nMaintainer: a <a@b>\nDescription: T\n' > r/DEBIAN/control
+          type -a dpkg-deb; dpkg-deb --version | head -1; file $(command -v dpkg-deb) 2>/dev/null
+          dpkg-deb --root-owner-group -b r a.deb; cp a.deb 'teste um (1) $x.deb'
+          dpkg-deb -f a.deb Package Version; echo "rc $?"
+          dpkg-deb -f a.deb Package Version Architecture Installed-Size Homepage Description; echo "rc $?"
+          LC_ALL=C.UTF-8 LANGUAGE= dpkg-deb -f a.deb Package; echo "rc $?"
+          dpkg-deb -f 'teste um (1) $x.deb' Package; echo "rc $?"
+          head -c 60 a.deb | od -c | head -5
           X
-          timeout 60 dbus-run-session -- bash som.sh
-      - uses: actions/upload-artifact@v7
-        with: { name: fotos, path: saida }
-  anotar:
-    needs: [testes, fotos]
-    if: always()
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with: { path: saida }
-        continue-on-error: true
-      - env: { GH_TOKEN: "${{ github.token }}", R: "${{ needs.testes.result }}" }
-        run: |
-          mkdir -p saida; echo "$R" > saida/resultado.txt
-          gh run view "$GITHUB_RUN_ID" --json jobs --jq '.jobs[]|[.name,.conclusion]|@tsv' >> saida/resultado.txt || true
-          ls -la saida/pacotes >> saida/resultado.txt; mv saida/pacotes /tmp/ || true
+          docker run --rm -v "$PWD:/faxina" linuxmintd/mint22-amd64 bash /faxina/rodar.sh > saida/1.txt 2>&1
           git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
           git checkout --orphan s; git reset -q; git add -f saida; git commit -qm ensaio; git push -f origin s:saida-imagens

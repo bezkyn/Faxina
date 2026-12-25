@@ -81,6 +81,7 @@ class Arquivo:
     impede: str = ""  # por que não serve neste computador
     veio_de: str = ""  # o .zip de onde saiu
     soma: str = ""
+    briga: list = field(default_factory=list)  # pacman: com o que ele não convive
     assinado: bool = False
     pasta: object = None  # pasta temporária, apagada quando ninguém mais usa
 
@@ -208,6 +209,7 @@ def _ler_pacman(a):
         raise Falha("O arquivo está incompleto ou com defeito. Baixe de novo.")
     a.pacote, a.versao, a.maquina, a.site, a.descricao = (c.get(k, "") for k in ("Name", "Version", "Architecture", "URL", "Description"))
     a.ocupa = fontes.tamanho_em_bytes(c.get("Installed Size", ""))
+    a.briga = [x for x in c.get("Conflicts With", "").split() if arch.NOME.match(x)]
 
 
 def _ler_flatpakref(a):
@@ -466,6 +468,9 @@ def simular(a):
     plano = Plano(entram, mudam, saem, atual)
     if not certo or a.pacote not in entram + mudam:
         plano.bloqueio = motivo_da_falha(r.stdout + "\n" + r.stderr, r)
+    elif a.briga and not atual and (brigam := set(a.briga) - set(rodar(["pacman", "-T", "--", *a.briga]).stdout.split())):
+        # O pacman só descobre a briga na hora de instalar. O -T devolve o que NÃO está no sistema.
+        plano.bloqueio = f"Ele não convive com um programa que você já tem ({', '.join(sorted(brigam)[:4])}). Para instalar, remova o outro antes, em Aplicativos."
     elif ruins := [p for p in saem if fontes.protegido(p)]:
         plano.bloqueio = f"Instalar este arquivo tiraria partes essenciais do sistema: {', '.join(ruins[:4])}."
     return plano
