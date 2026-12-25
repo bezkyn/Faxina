@@ -10,11 +10,12 @@ import traceback
 from gi.repository import Gio
 
 from . import CONTRIBUIDORES, IDEALIZADOR, VERSAO, config, demonstracao, fontes, historico, limpeza, novaversao, repetidos, verificacao
-from .base import Adw, Gdk, GLib, Graphene, Gtk, css, esc, linhas, texto
+from .base import Adw, Gdk, GLib, Graphene, Gtk, Pango, css, esc, linhas, texto
 from .telas import Aplicativos, Inicializacao, Limpeza, Preferencias, aplicar_tema
+from .tela_espaco import Espaco
 from .tela_historico import Historico
 from .tela_lentidao import Lentidao
-from .telas_inicio import Atualizacoes, Computador, Espaco, VisaoGeral
+from .telas_inicio import Atualizacoes, Computador, VisaoGeral
 from .tela_privacidade import Privacidade
 from .tela_triturador import Triturador
 from .telas_sistema import Processos, Repositorios, Servicos
@@ -80,6 +81,14 @@ class Janela(Adw.ApplicationWindow):
         topo = Adw.HeaderBar()
         self.titulo = Adw.WindowTitle(title="Visão geral")
         topo.set_title_widget(self.titulo)
+        self.volta = Gtk.Button(visible=False, css_classes=["flat"])
+        nome = Gtk.Box(spacing=6)
+        nome.append(Gtk.Image(icon_name="ph-caret-left-symbolic", pixel_size=16))
+        self.volta_nome = texto("", ellipsize=Pango.EllipsizeMode.END, max_width_chars=14)
+        nome.append(self.volta_nome)
+        self.volta.set_child(nome)
+        self.volta.connect("clicked", lambda *_: self.voltar())
+        topo.pack_start(self.volta)
         self.girando = Gtk.Spinner()
         topo.pack_start(self.girando)
         direita.add_top_bar(topo)
@@ -140,6 +149,8 @@ class Janela(Adw.ApplicationWindow):
         if linha is self.cabeca:
             self.mostrar_avancado(not self.avancadas[0].get_visible())
         else:
+            if linha.chave == "espaco":
+                self.telas["espaco"].ao_inicio()
             self.dividida.set_show_content(True)
 
     def estreitar(self, sim):
@@ -153,9 +164,20 @@ class Janela(Adw.ApplicationWindow):
             if linha is self.cabeca:
                 continue
             linha.imagem.set_from_icon_name(f"ph-{linha.icone}{'-fill' if linha is escolhida else '-duotone'}-symbolic")
+        if escolhida.chave != "espaco" or self.telas["espaco"].trilha:
+            self.telas["espaco"].ao_inicio()
         self.pilha.set_visible_child_name(escolhida.chave)
         self.titulo.set_title(escolhida.nome)
         self.conteudo.set_title(escolhida.nome)
+
+    def subtela(self, nome, de_onde="", voltar=None):
+        """Troca o título e mostra o botão de voltar. Sem nome, desfaz."""
+        self.volta.set_visible(bool(nome))
+        self.volta_nome.set_label(de_onde)
+        self.volta.set_tooltip_text(f"Voltar para {de_onde}" if nome else "")
+        self.voltar = voltar or (lambda: None)
+        escolhida = self.menu.get_selected_row()
+        self.titulo.set_title(nome or (escolhida.nome if escolhida else ""))
 
     def abrir(self, chave):
         for linha in linhas(self.menu):
@@ -197,8 +219,13 @@ class Janela(Adw.ApplicationWindow):
             self.avisar("Espere terminar antes de fechar")
         return self.alterando
 
-    def avisar(self, mensagem):
-        self.avisos.add_toast(Adw.Toast(title=esc(mensagem)))
+    def avisar(self, mensagem, acao="", fazer=None):
+        aviso = Adw.Toast(title=esc(mensagem))
+        if acao:
+            aviso.set_button_label(acao)
+            aviso.set_timeout(12)  # tempo de ler e decidir
+            aviso.connect("button-clicked", lambda *_: fazer())
+        self.avisos.add_toast(aviso)
 
     def registrar(self, tipo, titulo, detalhe="", itens=(), backup=""):
         """Guarda no histórico o que acabou de ser feito."""
@@ -358,8 +385,14 @@ class Aplicativo(Adw.Application):
             # Um grupo inventado confere a aparência dos repetidos sem ler os arquivos da pessoa.
             for dialogo in reversed(self.abertos):
                 dialogo.force_close()
-            self.atual = "repetidos"
+            self.atual = "dentro"
             janela.abrir("espaco")
+            janela.telas["espaco"].entrar("Outros arquivos seus", 0)
+            return GLib.SOURCE_CONTINUE
+        if proximo is None and self.atual == "dentro":
+            self.atual = "repetidos"
+            janela.telas["espaco"].abrir_sair()
+            janela.telas["espaco"].ao_inicio()
             janela.telas["espaco"].trocar("repetidos")
             janela.telas["espaco"].repetidos.mostrar(
                 [repetidos.Grupo(3 * 10**6, [repetidos.Copia("/exemplo/a.jpg", 0), repetidos.Copia("/exemplo/b.jpg", 0)])], None)

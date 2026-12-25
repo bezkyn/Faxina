@@ -18,9 +18,10 @@ import unittest
 import zipfile
 import zlib
 from unittest import mock
+from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-from faxina import appimage, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, lembrete, lentidao, limpeza, maquina, metadados, navegadores, novaversao, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
+from faxina import appimage, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, lembrete, lentidao, limpeza, mapa, maquina, metadados, navegadores, novaversao, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
 
 
 def resposta(codigo=0, saida="", erro=""):
@@ -1060,6 +1061,190 @@ class Sobras(unittest.TestCase):
         for c in (".local/bin/rotulo", ".config/systemd/user/vigia.service", "Projeto/p.py"):
             self.assertTrue(os.path.exists(f"{self.t}/{c}"), c)
         self.assertFalse(os.path.exists(self.t + "/.cache/rotulo"))
+
+
+class Mapa(unittest.TestCase):
+    """As travas da tela Espaço. Cada uma existe para a pessoa não perder nada sem querer."""
+
+    def setUp(self):
+        pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        self.t = os.path.realpath(pasta.name)
+        limpo = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
+        for troca in (mock.patch.dict(os.environ, {**limpo, "HOME": self.t}, clear=True), mock.patch.object(espaco, "rodar", side_effect=self.rodar)):
+            troca.start()
+            self.addCleanup(troca.stop)
+
+    def rodar(self, comando, **_):
+        """Faz o papel do `gio trash`."""
+        self.assertEqual(comando[:2], ["gio", "trash"])
+        c, base = comando[-1], self.t + "/.local/share/Trash"
+        for p in ("files", "info"):
+            os.makedirs(f"{base}/{p}", exist_ok=True)
+        nome = os.path.basename(c)
+        gravar(f"{base}/info/{nome}.trashinfo", f"[Trash Info]\nPath={quote(c)}\nDeletionDate=2026-12-25T10:00:00\n")
+        os.rename(c, f"{base}/files/{nome}")
+        return resposta()
+
+    def copia(self, onde="Vídeos", fim="mp4"):
+        dados = os.urandom(300_000)
+        a, b = f"{self.t}/{onde}/Férias.{fim}", f"{self.t}/{onde}/Férias (cópia).{fim}"
+        gravar(a, dados)
+        gravar(b, dados)
+        return a, b, mapa.certezas_dos_repetidos(repetidos.procurar())
+
+    def test_nao_mexa_esta_travado_na_logica(self):
+        appimage = self.t + "/Downloads/app.AppImage"
+        gravar(appimage, b"\x7fELF" + b"\0" * 4 + b"AI\x02" + b"\0" * 50)
+        for c in ("/etc/hosts", "/usr/bin/env", self.t + "/.config/app/conta.db", self.t + "/snap/app/x.txt", self.t + "/Documentos/.oculto", appimage):
+            if c.startswith(self.t) and c != appimage:
+                gravar(c, "x")
+            self.assertEqual(mapa.avaliar(c, False)[0], mapa.NAO, c)
+            self.assertRaises(f.Falha, mapa.tirar, c)
+            self.assertTrue(os.path.exists(c), c)
+        config.proteger(self.t + "/Fotos")
+        gravar(self.t + "/Fotos/a.jpg", "x")
+        self.assertRaisesRegex(f.Falha, "protegeu", mapa.tirar, self.t + "/Fotos/a.jpg")
+        self.assertEqual(mapa.avaliar(self.t + "/Fotos", True, protegidas=config.protegidas())[0], mapa.NAO)
+        self.assertEqual({i.aviso for i in mapa.olhar_sistema(10**13)}, {mapa.NAO})
+
+    def test_atalho_nao_leva_para_fora(self):
+        os.symlink("/etc", self.t + "/atalho")
+        self.assertRaisesRegex(f.Falha, "pasta pessoal", mapa.tirar, self.t + "/atalho/hosts")
+        self.assertRaisesRegex(f.Falha, "arquivo por arquivo", mapa.tirar, self.t + "/atalho")
+        self.assertTrue(os.path.exists("/etc/hosts"))
+
+    def test_na_duvida_nunca_e_verde(self):
+        for nome in ("linux.iso", "fotos.zip", "programa.deb", "senhas.kdbx", "video.mp4", "sem_final"):
+            self.assertEqual(mapa.avaliar(f"{self.t}/Downloads/{nome}", False)[0], mapa.CONFIRA, nome)
+        self.assertEqual(self.copia("Jogos/dados", "png")[2], {})  # fora das pastas pessoais pode ser peça de um jogo
+        a, b = self.t + "/Downloads/a.dll", self.t + "/Downloads/a (1).dll"
+        gravar(a, "x" * 9)
+        gravar(b, "x" * 9)
+        self.assertIsNone(mapa.certeza_de_copia(b, a, 9))
+
+    def test_copia_e_desfazer(self):
+        a, b, certezas = self.copia()
+        self.assertEqual(list(certezas), [b])
+        self.assertIn("igualzinho a “Férias.mp4”, que continua na mesma pasta", certezas[b].motivo)
+        itens = mapa.olhar(self.t + "/Vídeos", certezas)
+        self.assertEqual({i.nome: i.aviso for i in itens}, {"Férias.mp4": mapa.CONFIRA, "Férias (cópia).mp4": mapa.PODE})
+        self.assertEqual([i.caminho for i in mapa.pode_sair(certezas)], [b])
+        volta = mapa.tirar(b, certezas[b])
+        self.assertFalse(os.path.exists(b))
+        self.assertTrue(os.path.exists(a))
+        self.assertEqual(mapa.pode_sair(certezas), [])
+        espaco.desfazer(volta)
+        self.assertTrue(os.path.exists(b))
+        self.assertEqual(os.listdir(self.t + "/.local/share/Trash/info"), [])
+        self.assertRaisesRegex(f.Falha, "não está mais na lixeira", espaco.desfazer, volta)
+
+    def test_desfazer_nao_passa_por_cima(self):
+        _, b, certezas = self.copia()
+        volta = mapa.tirar(b, certezas[b])
+        gravar(b, "outro")
+        self.assertRaisesRegex(f.Falha, "Já existe", espaco.desfazer, volta)
+        with open(b, encoding="utf-8") as arq:
+            self.assertEqual(arq.read(), "outro")
+
+    def test_confere_de_novo_na_hora(self):
+        a, b, certezas = self.copia()
+        gravar(b, os.urandom(300_000))
+        self.assertRaisesRegex(f.Falha, "mudou depois da busca", mapa.tirar, b, certezas[b])
+        self.assertEqual(mapa.pode_sair(certezas), [])
+        a, b, certezas = self.copia("Imagens", "jpg")
+        os.unlink(a)
+        self.assertRaisesRegex(f.Falha, "outra cópia", mapa.tirar, b, certezas[b])
+        self.assertTrue(os.path.exists(b))
+        gravar(a, "x")
+        vista = mapa.marca(a)
+        gravar(a, "xy")
+        self.assertRaisesRegex(f.Falha, "depois que você abriu", mapa.tirar, a, None, vista)
+
+    def test_sempre_sobra_uma(self):
+        dados = os.urandom(300_000)
+        nomes = [f"{self.t}/{p}" for p in ("Downloads/f.jpg", "Downloads/f (1).jpg", "Imagens/f.jpg")]
+        for c in nomes:
+            gravar(c, dados)
+        cruzadas = {nomes[0]: mapa.certeza_de_copia(nomes[0], nomes[1], 300_000), nomes[1]: mapa.certeza_de_copia(nomes[1], nomes[0], 300_000),
+                    nomes[2]: mapa.certeza_de_copia(nomes[2], nomes[0], 300_000)}
+        for c, certeza in cruzadas.items():
+            try:
+                mapa.tirar(c, certeza)
+            except f.Falha:
+                pass
+        self.assertTrue(any(os.path.exists(c) for c in nomes))
+        juntas = mapa.somar_certezas({nomes[1]: cruzadas[nomes[1]]}, {nomes[0]: cruzadas[nomes[0]]})
+        self.assertEqual(list(juntas), [nomes[0]])
+        self.assertEqual(mapa.sem_ele(juntas, nomes[1]), {})
+
+    def test_instalador_de_programa_que_saiu(self):
+        c = self.t + "/Downloads/x.deb"
+        gravar(c, "x")
+        r = espaco.Retrato(esquecidos=[espaco.Arquivo(c, 1, "", instalado=True)])
+        certezas = mapa.certezas_do_retrato(r)
+        self.assertEqual(mapa.avaliar(c, False, certezas)[0], mapa.PODE)
+        with mock.patch.object(espaco, "deb_instalado", return_value=False):
+            self.assertRaisesRegex(f.Falha, "não está mais no computador", mapa.tirar, c, certezas[c])
+        with mock.patch.object(espaco, "deb_instalado", return_value=True):
+            mapa.tirar(c, certezas[c])
+        self.assertFalse(os.path.exists(c))
+
+    def test_pasta_inteira_nunca(self):
+        gravar(self.t + "/Vídeos/Filmes/a.mkv", "x")
+        self.assertRaisesRegex(f.Falha, "nunca uma pasta inteira", mapa.tirar, self.t + "/Vídeos/Filmes")
+
+    def test_olhar_junta_os_menores_e_esconde_os_dados_dos_programas(self):
+        for n in range(20):
+            gravar(f"{self.t}/Vídeos/{n:02}.mp4", b"x" * (400_000 if n < 5 else 5000))
+        itens = mapa.olhar(self.t + "/Vídeos")
+        self.assertLessEqual(len(itens), mapa.MAXIMO + 1)
+        menores = next(i for i in itens if i.nome == "Itens menores")
+        self.assertTrue(menores.pasta)
+        gravar(self.t + "/.config/x", b"x" * 9000)
+        gravar(self.t + "/solto.txt", b"x" * 9000)
+        casa = mapa.abrir_parte(mapa.SEUS, 0)
+        self.assertEqual({i.nome: i.aviso for i in casa}, {"solto.txt": mapa.CONFIRA, "Dados dos programas": mapa.NAO})
+
+    def test_lembra_so_os_totais(self):
+        self.assertIsNone(mapa.lembrar())
+        mapa.guardar(espaco.Retrato(100, 40, [("Vídeos", 60)], grandes=[espaco.Arquivo("/x/segredo.mp4", 1, "")]))
+        r, quando = mapa.lembrar()
+        self.assertEqual((r.total, r.livre, r.partes), (100, 40, [("Vídeos", 60)]))
+        self.assertLess(time.time() - quando, 5)
+        with open(mapa.arquivo(), encoding="utf-8") as arq:
+            self.assertNotIn("segredo", arq.read())
+        gravar(mapa.arquivo(), '{"total": 1}')
+        self.assertIsNone(mapa.lembrar())
+
+    def test_blocos_cobrem_tudo_sem_sair_da_tela(self):
+        tamanhos = [48, 44, 17, 14, 12, 9, 0.001]
+        caixas = mapa.repartir(tamanhos, 800, 400)
+        self.assertAlmostEqual(sum(w * h for _, _, w, h in caixas), 800 * 400, places=3)
+        for (x, y, w, h), t in zip(caixas, tamanhos):
+            self.assertAlmostEqual(w * h, t * 320000 / sum(tamanhos), places=3)
+            self.assertTrue(x >= 0 and y >= 0 and x + w <= 800.01 and y + h <= 400.01)
+        self.assertEqual(mapa.repartir([1, 2], 0, 100), [(0, 0, 0, 0)] * 2)
+
+
+class Confirmacao(unittest.TestCase):
+    def test_toda_tela_que_apaga_pergunta_antes(self):
+        """A função que apaga só pode ser chamada de dentro de um `perguntar` ou da revisão, que lista item por item."""
+        raiz = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "faxina")
+
+        def ler(nome):
+            with open(os.path.join(raiz, nome), encoding="utf-8") as arq:
+                return arq.read()
+        for nome, chamada, guarda in (("tela_espaco.py", "self.apagar(itens)", "self.janela.perguntar("), ("tela_repetidos.py", "self.mandar(escolhidas)", "self.janela.perguntar("),
+                                      ("tela_triturador.py", "self.triturar(plano, quantos_)", "janela_de_revisao("), ("telas.py", "self.limpar(grupos, soma)", "janela_de_revisao("),
+                                      ("telas.py", "self.apagar_backup(b)", "self.janela.perguntar(")):
+            s = ler(nome)
+            self.assertEqual(s.count(chamada), 1, chamada)
+            antes = s[:s.index(chamada)]
+            self.assertIn(guarda, antes[antes.rindex("    def "):], chamada)
+        for nome in os.listdir(raiz):
+            if nome.startswith("tela") and nome.endswith(".py"):
+                self.assertNotIn("para_lixeira(", ler(nome), nome)
 
 
 class Espaco(unittest.TestCase):
