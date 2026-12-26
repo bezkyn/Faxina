@@ -662,7 +662,8 @@ def flatpaks_sem_uso(levantar=False):
 
 def tirar_flatpaks(itens_, escopos=("system", "user"), conferido=False):
     """Remove só as peças que estavam na revisão e que continuam sem uso."""
-    querem = [i.dados for i in itens_]
+    escopos_set = set(escopos)
+    querem = [i.dados for i in itens_ if i.dados and i.dados[0] in escopos_set]
     if not conferido:
         ainda = {(onde, ref) for onde, ref, *_ in flatpaks_sem_uso(levantar=True)}
         if set(querem) - ainda:
@@ -970,18 +971,21 @@ def _apagar_arvore_fd(dir_fd, dev_raiz):
     except OSError:
         pass
     for nome in os.listdir(dir_fd):
-        st = os.lstat(nome, dir_fd=dir_fd)
-        if stat.S_ISDIR(st.st_mode):
-            if st.st_dev != dev_raiz:
-                raise OSError("ponto de montagem interno")
-            sub_fd = os.open(nome, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
-            try:
-                _apagar_arvore_fd(sub_fd, dev_raiz)
-            finally:
-                os.close(sub_fd)
-            os.rmdir(nome, dir_fd=dir_fd)
-        else:
-            os.unlink(nome, dir_fd=dir_fd)
+        try:
+            st = os.lstat(nome, dir_fd=dir_fd)
+            if stat.S_ISDIR(st.st_mode):
+                if st.st_dev != dev_raiz:
+                    raise OSError("ponto de montagem interno")
+                sub_fd = os.open(nome, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
+                try:
+                    _apagar_arvore_fd(sub_fd, dev_raiz)
+                finally:
+                    os.close(sub_fd)
+                os.rmdir(nome, dir_fd=dir_fd)
+            else:
+                os.unlink(nome, dir_fd=dir_fd)
+        except FileNotFoundError:
+            continue
 
 
 def _apagar_dev_cache(caminho, base):

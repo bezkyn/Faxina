@@ -3885,6 +3885,52 @@ class PacotesOrfaos(unittest.TestCase):
                 limpeza.limpar({"flatpaks": [fp_u]})
                 tf.assert_called_once_with([fp_u], escopos=("user",), conferido=False)
 
+            # Dual system + user flatpak: system removido primeiro não falha a revalidação de user.
+            fp_s = limpeza.Item("Sys", "", 10, onde="org.s.P", dados=("system", "org.s.P/x86_64/1"))
+            estado_fp = {("system", "org.s.P/x86_64/1"), ("user", "org.a.B/x86_64/1")}
+            chamadas_fp = []
+
+            def falso_sem_uso(levantar=False):
+                return [(o, r, "N", "1", 10) for o, r in sorted(estado_fp)]
+
+            def falso_rodar_fp(cmd, tempo=None):
+                chamadas_fp.append(cmd)
+                if "--system" in cmd:
+                    estado_fp.discard(("system", "org.s.P/x86_64/1"))
+                if "--user" in cmd:
+                    estado_fp.discard(("user", "org.a.B/x86_64/1"))
+                return resposta(0)
+
+            with mock.patch.object(limpeza, "flatpaks_sem_uso", side_effect=falso_sem_uso), \
+                    mock.patch.object(limpeza, "rodar", side_effect=falso_rodar_fp):
+                self.assertEqual(limpeza.limpar({"flatpaks": [fp_s, fp_u]}), 0)
+            self.assertEqual(estado_fp, set())
+            self.assertEqual(len(chamadas_fp), 2)
+
+            # Mata M5: dedup por realpath quando PIP e UV apontam para o mesmo alvo via link/real.
+            with mock.patch.dict(os.environ, HOME=link_home, XDG_CACHE_HOME=link_home + "/.cache",
+                                 PIP_CACHE_DIR=link_home + "/.cache/pip", UV_CACHE_DIR=real_home + "/.cache/pip"):
+                pip_uv = [n for n, c, _ in limpeza._dev_cache_entradas() if os.path.realpath(c) == os.path.realpath(os.path.join(real_home, ".cache", "pip"))]
+                self.assertEqual(len(pip_uv), 1)
+
+            # _apagar_arvore_fd ignora FileNotFoundError por item e remove o resto.
+            rot_dir = os.path.join(real_home, ".cache", "pip_rot")
+            gravar(os.path.join(rot_dir, "a_first"), "1")
+            gravar(os.path.join(rot_dir, "b_second"), "2")
+            gravar(os.path.join(rot_dir, "c_third"), "3")
+            orig_lstat_fd = os.lstat
+
+            def lstat_sumiu(nome, *a, **kw):
+                if nome == "b_second":
+                    os.unlink(os.path.join(rot_dir, "b_second"))
+                    raise FileNotFoundError("sumiu")
+                return orig_lstat_fd(nome, *a, **kw)
+
+            with mock.patch.dict(os.environ, HOME=real_home, XDG_CACHE_HOME=real_home + "/.cache"), \
+                    mock.patch.object(limpeza.os, "lstat", side_effect=lstat_sumiu):
+                self.assertTrue(limpeza._apagar_dev_cache(rot_dir, real_home))
+            self.assertFalse(os.path.exists(rot_dir))
+
 
 if __name__ == "__main__":
     unittest.main()
