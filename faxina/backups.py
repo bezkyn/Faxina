@@ -55,11 +55,23 @@ def sha256(caminho):
 
 def peso(caminho):
     from . import limpeza
-    if limpeza.e_remoto(caminho):
+    montagens = limpeza._ler_montagens_ou_none()
+    if montagens is None or limpeza._e_remoto_em(caminho, montagens):
         return 0
     if os.path.islink(caminho) or not os.path.isdir(caminho):
         return os.lstat(caminho).st_size if os.path.lexists(caminho) else 0
-    return sum(peso(os.path.join(p, n)) for p, _, arqs in os.walk(caminho) for n in arqs)
+    total = 0
+    for p, subpastas, arqs in os.walk(caminho):
+        subpastas[:] = [s for s in subpastas if not limpeza._e_remoto_em(os.path.join(p, s), montagens)]
+        for n in arqs:
+            arq = os.path.join(p, n)
+            if limpeza._e_remoto_em(arq, montagens):
+                continue
+            try:
+                total += os.lstat(arq).st_size
+            except OSError:
+                pass
+    return total
 
 
 def conferir_espaco(pasta, preciso):
@@ -81,11 +93,21 @@ def copiar(origem, destino):
 
 def guardar_pasta(pasta, destino, ignorar=()):
     """Compacta uma pasta de dados. `ignorar` são subpastas de primeiro nível."""
+    from . import limpeza
+    montagens = limpeza._ler_montagens_ou_none()
+    if montagens is None or limpeza._e_remoto_em(pasta, montagens):
+        raise Falha("Esta pasta está em uma montagem remota ou não foi possível verificar as montagens.")
     base = os.path.basename(pasta)
+    pai = os.path.dirname(os.path.abspath(pasta))
 
     def filtro(info):
         partes = info.name.split("/")
-        return None if len(partes) > 1 and partes[1] in ignorar else info
+        if len(partes) > 1 and partes[1] in ignorar:
+            return None
+        real_orig = os.path.join(pai, info.name)
+        if limpeza._e_remoto_em(real_orig, montagens):
+            return None
+        return info
     with tarfile.open(destino, "w:gz", compresslevel=3) as tar:
         tar.add(pasta, arcname=base, filter=filtro)
 

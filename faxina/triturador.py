@@ -28,6 +28,7 @@ class Plano:
     arquivos: list = field(default_factory=list)  # (caminho, tamanho)
     pastas: list = field(default_factory=list)
     garantia: str = BOA
+    devs: dict = field(default_factory=dict)  # {caminho: st_dev}
 
     @property
     def total(self):
@@ -112,12 +113,16 @@ def planejar(escolhidos):
                 plano.pastas += [os.path.join(raiz, s) for s in subpastas if s not in atalhos]
                 for p in (os.path.join(raiz, n) for n in [*nomes, *atalhos]):
                     try:
-                        plano.arquivos.append((p, 0 if os.path.islink(p) else os.lstat(p).st_size))
+                        st = os.lstat(p)
+                        plano.arquivos.append((p, 0 if stat.S_ISLNK(st.st_mode) else st.st_size))
+                        plano.devs[p] = st.st_dev
                     except OSError:
                         continue
         elif os.path.isfile(c):
             try:
-                plano.arquivos.append((c, os.lstat(c).st_size))
+                st = os.lstat(c)
+                plano.arquivos.append((c, st.st_size))
+                plano.devs[c] = st.st_dev
             except OSError:
                 continue
         plano.garantia = max(plano.garantia, garantia(c), key=ordem.index)
@@ -185,14 +190,27 @@ def triturar(plano, andar=lambda f: None, parar=lambda: False):
         if montagens is None:
             ficaram.append(f"{os.path.basename(caminho)}: não foi possível verificar as montagens do sistema.")
             continue
-        eh_link = os.path.islink(caminho)
-        alvo_check = os.path.dirname(os.path.abspath(caminho)) if eh_link else caminho
-        if limpeza._e_remoto_em(alvo_check, montagens):
+        pai = os.path.dirname(os.path.abspath(caminho))
+        if limpeza._e_remoto_em(pai, montagens):
             ficaram.append(f"{os.path.basename(caminho)}: está em uma pasta remota ou na nuvem.")
             continue
         try:
-            modo = os.lstat(caminho).st_mode
-            if stat.S_ISREG(modo) and not sobrescrever(caminho, andou):
+            st = os.lstat(caminho)
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            ficaram.append(f"{os.path.basename(caminho)}: {e.strerror}")
+            continue
+        dev_esp = plano.devs.get(caminho)
+        if dev_esp is not None and st.st_dev != dev_esp:
+            ficaram.append(f"{os.path.basename(caminho)}: o disco mudou desde o plano.")
+            continue
+        eh_link = stat.S_ISLNK(st.st_mode)
+        if not eh_link and limpeza._e_remoto_em(caminho, montagens):
+            ficaram.append(f"{os.path.basename(caminho)}: está em uma pasta remota ou na nuvem.")
+            continue
+        try:
+            if stat.S_ISREG(st.st_mode) and not sobrescrever(caminho, andou):
                 ficaram.append(f"{os.path.basename(caminho)}: saiu daqui, mas o mesmo conteúdo existe com outro nome.")
             sumir(caminho, os.unlink)
             apagar_miniaturas(caminho)

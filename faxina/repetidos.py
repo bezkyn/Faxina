@@ -142,6 +142,8 @@ def apagar(escolhas, voltas=None):
         restam = [c.caminho for c in grupo.copias if c.caminho not in caminhos]
         modelo = None
         for c in restam:
+            if limpeza.e_remoto(c):
+                continue
             try:
                 modelo = resumo(c, True)
                 break
@@ -150,6 +152,8 @@ def apagar(escolhas, voltas=None):
         for c in caminhos:
             nome = os.path.basename(c)
             try:
+                if limpeza.e_remoto(c):
+                    raise Falha("está em uma pasta remota ou na nuvem")
                 if modelo is None:
                     raise Falha("a outra cópia não está mais lá")
                 if resumo(c, True) != modelo:

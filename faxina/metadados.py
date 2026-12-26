@@ -521,6 +521,9 @@ def tratar(caminho):
 
 
 def olhar(caminho):
+    from . import limpeza
+    if limpeza.e_remoto(caminho):
+        return Olhada(caminho, erro="Este arquivo está em uma pasta remota ou na nuvem.")
     try:
         achados, avisos, _ = tratar(caminho)
         ordem = [LUGAR, PESSOA, APARELHO, QUANDO, OUTROS]
@@ -545,7 +548,9 @@ def expandir(caminhos, limite=300):
             continue
         if os.path.isdir(c):
             dentro = sorted(e.path for e in os.scandir(c)
-                            if e.is_file() and not e.name.startswith(".") and not limpeza._e_remoto_em(e.path, montagens))
+                            if not e.name.startswith(".")
+                            and not limpeza._e_remoto_em(e.path, montagens)
+                            and e.is_file(follow_symlinks=False))
             sabe = [x for x in dentro if formato(x) in SABE]
             fora += len(dentro) - len(sabe)
             arquivos += sabe

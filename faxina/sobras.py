@@ -93,16 +93,23 @@ def procurar(app, instalados=()):
         for caminho, tipo in CONHECIDAS.get(n, []):
             juntar(casa(caminho), tipo)
 
+    protegidas = [*limpeza.sempre_protegidas(), *config.protegidas()]
+    montagens = limpeza._ler_montagens_ou_none()
+    if montagens is None:
+        return []
     arquivos = [app.id, *app.atalhos] if app.tipo not in SISTEMA else []
     for c in glob.glob(casa(".config/systemd/user/*.service")):
+        if limpeza._e_remoto_em(c, montagens):
+            continue
         unidade = os.path.basename(c)
         if unidade.removesuffix(".service").casefold() in meus or executa(c, arquivos):
             juntar(c, SERVICO, rodar(["systemctl", "--user", "is-enabled", "--", unidade]).stdout.strip() == "enabled")
     for c in glob.glob(casa(".config/autostart/*.desktop")):
+        if limpeza._e_remoto_em(c, montagens):
+            continue
         if os.path.basename(c).removesuffix(".desktop").casefold() in meus or executa(c, arquivos):
             juntar(c, INICIO)
 
-    protegidas = [*limpeza.sempre_protegidas(), *config.protegidas()]
     removidos = set(arquivos)
     livres = [s for s in achados.values() if s.caminho not in removidos and not limpeza.e_protegido(s.caminho, protegidas)]
     ordem = [CONFIGURACOES, DADOS, CACHE, SERVICO, INICIO]

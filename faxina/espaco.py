@@ -55,8 +55,12 @@ def pastas_do_usuario(padrao=None):
     return achadas
 
 
-def percorrer(pasta, aparelho, vistos, grandes=None):
-    """Soma o espaço de uma pasta, sem seguir links nem entrar em outros discos."""
+def percorrer(pasta, aparelho, vistos, grandes=None, montagens=None):
+    """Soma o espaço de uma pasta, sem seguir links nem entrar em outros discos ou remotos."""
+    if montagens is None:
+        montagens = limpeza._ler_montagens_ou_none()
+    if montagens is None or limpeza._e_remoto_em(pasta, montagens):
+        return 0
     total, fila = 0, [pasta]
     while fila:
         try:
@@ -64,6 +68,8 @@ def percorrer(pasta, aparelho, vistos, grandes=None):
         except OSError:
             continue
         for e in entradas:
+            if limpeza._e_remoto_em(e.path, montagens):
+                continue
             try:
                 s = e.stat(follow_symlinks=False)
             except OSError:
@@ -272,14 +278,15 @@ def retratar():
     aparelho, vistos, grandes = os.stat(base).st_dev, set(), []
     disco = shutil.disk_usage(base)
     r = Retrato(disco.used + disco.free, disco.free)
-    especiais = {v: k for k, v in pastas_do_usuario().items() if os.path.realpath(v) != os.path.realpath(base)}
+    especiais = {v: k for k, v in pastas_do_usuario().items()
+                 if not limpeza._e_remoto_em(v, montagens) and os.path.realpath(v) != os.path.realpath(base)}
     por_categoria, ocultas, soma = dict.fromkeys(dict(CATEGORIAS), 0), 0, 0
     for e in os.scandir(base):
         if limpeza._e_remoto_em(e.path, montagens):
             continue
         oculta = e.name.startswith(".") or e.name == "snap"  # dados de programas: apagar por aqui quebraria algo
         if e.is_dir(follow_symlinks=False):
-            tamanho = percorrer(e.path, aparelho, vistos, None if oculta else grandes)
+            tamanho = percorrer(e.path, aparelho, vistos, None if oculta else grandes, montagens)
         else:
             try:
                 tamanho = e.stat(follow_symlinks=False).st_blocks * 512
@@ -304,7 +311,7 @@ def retratar():
     r.grandes = [Arquivo(c, t, limpeza.curto(os.path.dirname(c))) for c, t in sorted(grandes, key=lambda g: -g[1])
                  if not e_appimage(c) and not limpeza.e_protegido(c, protegidas)][:100]
     downloads = pastas_do_usuario()["DOWNLOAD"]
-    if os.path.isdir(downloads) and not limpeza._e_remoto_em(downloads, montagens) and os.path.realpath(downloads) != os.path.realpath(base):
+    if not limpeza._e_remoto_em(downloads, montagens) and os.path.isdir(downloads) and os.path.realpath(downloads) != os.path.realpath(base):
         r.esquecidos = [a for a in esquecidos(downloads) if not limpeza.e_protegido(a.caminho, protegidas)][:100]
     return r
 
@@ -333,6 +340,8 @@ def desfazer(volta):
     if limpeza.e_remoto(caminho):
         raise Falha("Este arquivo está em uma pasta remota ou na nuvem. O Faxina não mexe em arquivos remotos.")
     guardado = os.path.join(limpeza.pasta_lixeira(), "files", nome.removesuffix(".trashinfo"))
+    if limpeza.e_remoto(guardado):
+        raise Falha("A lixeira está em uma pasta remota ou na nuvem. O Faxina não mexe em arquivos remotos.")
     if de_onde(nome) != caminho or not os.path.lexists(guardado):
         raise Falha("Ele não está mais na lixeira.")
     if os.path.lexists(caminho):
