@@ -112,7 +112,7 @@ def donos(nav, raiz="/proc"):
             comm, estado, _, inicio = processos.interpretar_stat(texto)
             if estado in "ZX":
                 continue  # já terminou, só falta o sistema recolher
-            if comm in nav.processos:
+            if processos.nome_do_processo(comm) in nav.processos:
                 por_nome[int(pid)] = (inicio, int(texto[texto.rindex(")") + 2:].split()[1]))
             # Compara o arquivo em si: no Flatpak, o caminho visto de dentro é outro.
             for fd in os.listdir(base + "/fd"):

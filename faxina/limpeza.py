@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from urllib.parse import unquote
 
-from . import arch, config, fontes, nix
+from . import arch, config, fontes, nix, processos
 from .fontes import Cancelado, Falha, ler_desktop, resumo_erro, rodar
 
 
@@ -507,7 +507,7 @@ def rodando(nomes, raiz="/proc"):
     for pid in filter(str.isdigit, os.listdir(raiz)):
         try:
             with open(f"{raiz}/{pid}/comm", encoding="utf-8", errors="replace") as arq:
-                if arq.read().strip() in nomes:
+                if processos.nome_do_processo(arq.read().strip()) in nomes:
                     return True
         except OSError:
             continue
@@ -516,8 +516,8 @@ def rodando(nomes, raiz="/proc"):
 
 def editar(nome, caminho):
     """Tira os recentes de dentro das preferências do programa. Aberto, ele gravaria tudo de volta."""
-    _, processos, tirar, _ = next(e for e in EDITAVEIS if e[0] == nome)
-    if rodando(processos) or os.path.islink(caminho):
+    _, executaveis, tirar, _ = next(e for e in EDITAVEIS if e[0] == nome)
+    if rodando(executaveis) or os.path.islink(caminho):
         return False
     novo = caminho + ".faxina"
     try:

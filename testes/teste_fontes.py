@@ -2884,6 +2884,20 @@ class NixOS(unittest.TestCase):
             self.assertEqual(processos.sem_embrulho(nome), certo)
         self.assertTrue(processos.protegido(processos.sem_embrulho(".Hyprland-wrapped")))
 
+    def test_programa_embrulhado_conta_como_aberto(self):
+        """O sistema corta o nome do processo em 15 letras, e o embrulho do Nix ocupa parte delas."""
+        for comm, certo in ((".vlc-wrapped", "vlc"), (".firefox-wrappe", "firefox"), (".zen-beta-wrapp", "zen-beta"), (".librewolf-wrap", "librewolf"),
+                            (".oculto", ".oculto"), ("soffice.bin", "soffice.bin"), ("microsoft-edge-", "microsoft-edge-")):
+            self.assertEqual(processos.nome_do_processo(comm), certo)
+        gravar(self.t + "/proc/7/comm", ".vlc-wrapped\n")
+        self.assertTrue(limpeza.rodando(("vlc",), self.t + "/proc"))
+        self.assertFalse(limpeza.rodando(("soffice.bin",), self.t + "/proc"))
+        gravar(self.t + "/proc/8/stat", "8 (.zen-beta-wrapp) S 1 " + " ".join(["0"] * 17) + " 55 0 0\n")
+        os.makedirs(self.t + "/proc/8/fd")
+        zen = next(processos_ for nome, _, processos_, _ in navegadores.MOZILLA if nome == "Zen")
+        nav = navegadores.Navegador("Zen", (), True, self.t, [], zen)
+        self.assertEqual(navegadores.donos(nav, self.t + "/proc"), [(8, 55)])
+
     def test_inicializacao_nao_guarda_endereco_da_loja(self):
         origem = self.t + "/sistema/a.desktop"
         gravar(origem, "[Desktop Entry]\nType=Application\nName=A\nExec=/nix/store/abc-a-1.0/bin/a --oi\n")

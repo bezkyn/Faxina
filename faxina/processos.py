@@ -87,6 +87,12 @@ def sem_embrulho(nome):
     return m[1] if m else nome
 
 
+def nome_do_processo(comm):
+    """O nome que o sistema dá vem cortado em 15 letras: `.firefox-wrappe` também é o Firefox."""
+    m = re.fullmatch(r"\.(.+?)(-(w(r(a(p(p(ed?)?)?)?)?)?)?)?", comm) if len(comm) == 15 else None
+    return m[1] if m else sem_embrulho(comm)
+
+
 # Programas que só abrem outros: o nome deles não identifica o aplicativo.
 LANCADORES = re.compile(r"(env|sh|bash|flatpak|snap|gapplication|gtk-launch|pkexec|sudo|python|perl|node|java|xdg-open)[\d.]*$")
 
