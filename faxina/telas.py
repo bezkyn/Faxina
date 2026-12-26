@@ -447,10 +447,9 @@ class Limpeza(Adw.Bin):
         antes_por_cat = {c.id: sum(i.tamanho for i in itens) for c, itens in grupos}
         filtrar = lambda sel: limpeza.filtrar_escolhidos(  # noqa: E731
             grupos, {
-                grupos[g_idx][0].id: idxs
-                for g_idx, idxs in sel.items()
-                if isinstance(g_idx, int) and not isinstance(g_idx, bool) and 0 <= g_idx < len(grupos)
-            })
+                c.id: sel.get(idx, ()) if isinstance(sel, dict) else ()
+                for idx, (c, _) in enumerate(grupos)
+            }) if isinstance(sel, dict) else []
         resumo_inicial = (f"Libera {tamanho(soma)}. Abra cada categoria para ajustar os itens."
                           if soma else "Abra cada categoria para ajustar os itens.")
         rotulo_inicial = f"Apagar {tamanho(soma)}" if soma else "Apagar selecionados"

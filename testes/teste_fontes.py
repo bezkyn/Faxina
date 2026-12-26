@@ -2842,7 +2842,7 @@ class SelecaoRevisao(unittest.TestCase):
         self.assertEqual(limpeza.filtrar_escolhidos(grupos, {"cache": {1}, "sobras": {0}, "miniaturas": set()}),
                          [(cat_cache, [i2]), (cat_sobras, [i1, i3])])
         self.assertEqual(limpeza.filtrar_escolhidos(grupos, {"cache": set(), "sobras": set(), "miniaturas": set()}), [])
-        self.assertEqual(limpeza.filtrar_escolhidos(grupos, {}), grupos)
+        self.assertEqual(limpeza.filtrar_escolhidos(grupos, {}), [])
 
     def test_atomicas_cobre_comandos_em_bloco_e_recentes(self):
         for tabela in (limpeza.COMANDOS_RAIZ, limpeza.COMANDOS_RAIZ_ARCH, limpeza.COMANDOS_RAIZ_FEDORA):
@@ -3003,8 +3003,9 @@ class SelecaoRevisao(unittest.TestCase):
         self.assertNotIn("0 MB", dialogo.child.content.children[0].get_label())
 
         capturado["ao_confirmar"]({True: set(), -1: set(), 5: set(), "0": set()})
-        self.assertEqual(len(limpos), 1)
-        self.assertEqual(limpos[0][0], [(cat_cache, [i1, i2])])
+        self.assertEqual(limpos, [])
+        capturado["ao_confirmar"]({})
+        self.assertEqual(limpos, [])
 
         limpos.clear()
         dialogo.child.bottom_bar.children[1].children[1].emit("clicked")
@@ -3728,7 +3729,8 @@ class PacotesOrfaos(unittest.TestCase):
         fp_item = limpeza.Item("GNOME 46", "", 10, onde="org.gnome.Platform", dados=("system", "org.gnome.Platform/x86_64/46"))
         cfg_item = limpeza.Item("vlc", "Versão 3.0", 0, onde="/var/lib/dpkg/info")
         sem_uso = [("system", "org.gnome.Platform/x86_64/46", "GNOME 46", "46", 10)]
-        for msg in ("erro: Autorização falhou", "Operação cancelada pelo usuário", "Permissão negada",
+        for msg in ("erro: Autorização falhou", "Operação cancelada pelo usuário",
+                    "erro: Autenticação é necessária para desinstalar org.gnome.Platform",
                     "GDBus.Error:org.freedesktop.PolicyKit1.Error.NotAuthorized"):
             self.assertTrue(limpeza._flatpak_cancelado(resposta(1, "", msg)), msg)
         self.assertFalse(limpeza._flatpak_cancelado(resposta(1, "", "HTTP 401 authentication required")))
@@ -3749,6 +3751,139 @@ class PacotesOrfaos(unittest.TestCase):
         self.assertEqual(limpeza.filtrar_escolhidos([(c, [it])], None), [])
         self.assertEqual(limpeza.filtrar_escolhidos([(c, [it])], {"dev_cache": None}), [])
         self.assertEqual(limpeza.filtrar_escolhidos([(c, [it])], {"dev_cache": 42}), [])
+
+    def test_r2_env_dotdot_symlink_home_xdg_flatpak_toctou_e_mutantes(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = os.path.realpath(t)
+            real_home = os.path.join(t, "real_home")
+            link_home = os.path.join(t, "link_home")
+            os.makedirs(real_home)
+            os.symlink(real_home, link_home)
+            vitima_pai = os.path.join(t, "vitima_pai")
+            vitima = os.path.join(vitima_pai, "precious")
+            gravar(os.path.join(vitima, "keep.txt"), "MANTER")
+            link_vp = os.path.join(t, "link_vp")
+            os.symlink(vitima_pai, link_vp)
+            outro = os.path.join(t, "outro")
+            os.makedirs(outro)
+
+            # 1. _env_abs() rejeita '..' (sem resolver symlinks antes de _sem_symlink_ate).
+            with mock.patch.dict(os.environ, HOME=real_home, XDG_CACHE_HOME=real_home + "/.cache",
+                                 PIP_CACHE_DIR=f"{outro}/../link_vp/precious"):
+                self.assertEqual(limpeza._env_abs("PIP_CACHE_DIR"), "")
+                self.assertFalse(any("precious" in c for _, c in limpeza.dev_cache_alvos()))
+                self.assertTrue(os.path.exists(os.path.join(vitima, "keep.txt")))
+
+            # 2. HOME symlinked: dedup, sobreposição e exclusão em alvos("cache") via realpath.
+            go_sub = os.path.join(real_home, ".cache", "go-build", "sub")
+            gravar(os.path.join(real_home, ".cache", "go-build", "a"), "1")
+            gravar(os.path.join(go_sub, "b"), "2")
+            gravar(os.path.join(real_home, ".cache", "pip", "p"), "3")
+            with mock.patch.dict(os.environ, HOME=link_home, XDG_CACHE_HOME=link_home + "/.cache",
+                                 PIP_CACHE_DIR=go_sub, UV_CACHE_DIR=real_home + "/.cache/pip"):
+                entradas = limpeza._dev_cache_entradas()
+                self.assertFalse(any(os.path.realpath(c) == os.path.realpath(os.path.join(link_home, ".cache", "go-build")) for _, c, _ in entradas))
+                self.assertTrue(any(os.path.realpath(c) == os.path.realpath(go_sub) for _, c, _ in entradas))
+                self.assertEqual([os.path.realpath(c) for c in limpeza.alvos("cache") if os.path.basename(c) == "pip"], [])
+
+            # 3. _dev_cache_seguro() falha fechado para caminhos fora de _dev_cache_entradas().
+            proj = os.path.join(real_home, "my_projects")
+            gravar(os.path.join(proj, "repo.txt"), "CODIGO")
+            ext_arb = os.path.join(t, "ext_arb")
+            gravar(os.path.join(ext_arb, "dado.txt"), "DADO")
+            with mock.patch.dict(os.environ, HOME=real_home, XDG_CACHE_HOME=real_home + "/.cache"):
+                self.assertFalse(limpeza._dev_cache_seguro(proj))
+                self.assertFalse(limpeza._dev_cache_seguro(ext_arb))
+                rest = limpeza.limpar({"dev_cache": [limpeza.Item("fake", "", 10, [proj]), limpeza.Item("fake2", "", 10, [ext_arb])]})
+                self.assertEqual(rest, 2)
+                self.assertTrue(os.path.exists(os.path.join(proj, "repo.txt")))
+                self.assertTrue(os.path.exists(os.path.join(ext_arb, "dado.txt")))
+
+            # 4. XDG_{CONFIG,DATA,STATE}_HOME symlinked + subárvore + ancestral + ~/.cache padrão + .var/.aws/.kube/.gnupg.
+            real_cfg = os.path.join(t, "real_cfg")
+            link_cfg = os.path.join(t, "link_cfg")
+            os.makedirs(real_cfg)
+            os.symlink(real_cfg, link_cfg)
+            real_state = os.path.join(t, "real_state")
+            link_state = os.path.join(t, "link_state")
+            os.makedirs(real_state)
+            os.symlink(real_state, link_state)
+            ext_root = os.path.join(t, "ext_root")
+            ext_data = os.path.join(ext_root, "share")
+            os.makedirs(ext_data)
+            ext_cache = os.path.join(t, "ext_cache")
+            os.makedirs(ext_cache)
+            with mock.patch.dict(os.environ, HOME=real_home, XDG_CACHE_HOME=ext_cache,
+                                 XDG_DATA_HOME=ext_data, XDG_CONFIG_HOME=link_cfg, XDG_STATE_HOME=link_state):
+                for proibido in (
+                    real_cfg, os.path.join(real_cfg, "sub"),
+                    real_state, os.path.join(real_state, "sub"),
+                    ext_data, os.path.join(ext_data, "sub"), ext_root,
+                    os.path.dirname(real_home), os.path.dirname(ext_cache),
+                    os.path.join(real_home, ".cache", "keyring"),
+                    os.path.join(real_home, ".cache", "huggingface"),
+                    os.path.join(real_home, ".gnupg"),
+                    os.path.join(real_home, ".var"),
+                    os.path.join(real_home, ".aws"),
+                    os.path.join(real_home, ".kube"),
+                ):
+                    self.assertFalse(limpeza._dev_cache_caminho_permitido(proibido), proibido)
+
+            # 5. _flatpak_cancelado(): strings reais do flatpak.mo (pt_BR/EN) e sem falso positivo em erro de FS/HTTP/ref.
+            self.assertTrue(limpeza._flatpak_cancelado(resposta(1, "", "error: Authorization failed")))
+            self.assertTrue(limpeza._flatpak_cancelado(resposta(1, "", "erro: Autenticação é necessária para desinstalar org.a.B")))
+            self.assertTrue(limpeza._flatpak_cancelado(resposta(1, "", "erro: GDBus.Error:org.freedesktop.Flatpak.Error.PermissionDenied: Denied")))
+            self.assertFalse(limpeza._flatpak_cancelado(resposta(1, "", "erro: Autenticação necessária para remoto “flathub”\n")))
+            self.assertFalse(limpeza._flatpak_cancelado(resposta(1, "", "erro: open(/var/lib/flatpak/repo/lock): Permission denied")))
+            self.assertFalse(limpeza._flatpak_cancelado(resposta(1, "", "error: Could not connect to policykit daemon")))
+            self.assertFalse(limpeza._flatpak_cancelado(resposta(1, "", "erro: Failed to uninstall runtime/org.example.Cancelled/x86_64/1: disk full")))
+
+            # 6. Anti-TOCTOU dir_fd: troca de pai por symlink após _dev_cache_seguro não apaga vítima externa.
+            py_cache = os.path.join(real_home, ".cache", "pypoetry", "cache")
+            gravar(os.path.join(py_cache, "wheel"), "W")
+            ext_vit = os.path.join(t, "ext_vit")
+            gravar(os.path.join(ext_vit, "cache", "KEEP.txt"), "VIVA")
+            with mock.patch.dict(os.environ, HOME=real_home, XDG_CACHE_HOME=real_home + "/.cache"):
+                self.assertTrue(limpeza._dev_cache_seguro(py_cache))
+                py_pai = os.path.join(real_home, ".cache", "pypoetry")
+                shutil.rmtree(py_pai)
+                os.symlink(ext_vit, py_pai)
+                self.assertFalse(limpeza._apagar_dev_cache(py_cache, real_home))
+                self.assertTrue(os.path.exists(os.path.join(ext_vit, "cache", "KEEP.txt")))
+
+            # 7. _dev_cache_seguro() bloqueia mountpoint / tem_montagem.
+            os.unlink(py_pai)
+            gravar(os.path.join(py_cache, "w"), "1")
+            with mock.patch.dict(os.environ, HOME=real_home, XDG_CACHE_HOME=real_home + "/.cache"):
+                with mock.patch.object(limpeza.os.path, "ismount", return_value=True):
+                    self.assertFalse(limpeza._dev_cache_seguro(py_cache))
+                with mock.patch.object(limpeza, "tem_montagem", return_value=True):
+                    self.assertFalse(limpeza._dev_cache_seguro(py_cache))
+
+            # 8. External PIP_CACHE_DIR continua podendo ser limpo via dir_fd (caminho_abs == base_abs).
+            ext_pip = os.path.join(t, "ext_pip")
+            gravar(os.path.join(ext_pip, "http", "x"), "1")
+            with mock.patch.dict(os.environ, HOME=real_home, XDG_CACHE_HOME=real_home + "/.cache", PIP_CACHE_DIR=ext_pip):
+                self.assertTrue(limpeza._dev_cache_seguro(ext_pip))
+                self.assertEqual(limpeza.limpar({"dev_cache": [limpeza.Item("Python (pip)", "", 1, [ext_pip])]}), 0)
+                self.assertFalse(os.path.exists(ext_pip))
+
+            # 9. configs_deb re-check no comando raiz, erro dpkg-query, regex em limpar e flatpak --user conferido=False.
+            with mock.patch.object(f, "base_debian", return_value=True), \
+                    mock.patch.object(f, "base_arch", return_value=False):
+                cmd = limpeza.comando_raiz({"configs_deb"}, configs=["vlc"])
+                self.assertIn("dpkg-query", cmd[3])
+                self.assertEqual(subprocess.run(["sh", "-n", "-c", cmd[3]], check=False).returncode, 0)
+                with mock.patch.object(limpeza.shutil, "which", return_value="/usr/bin/dpkg-query"), \
+                        mock.patch.object(limpeza, "rodar", return_value=resposta(2, "", "erro dpkg")):
+                    self.assertRaises(f.Falha, limpeza.configs_deb, True)
+                self.assertRaises(f.Falha, limpeza.limpar, {"configs_deb": [limpeza.Item("vlc;id", "", 0)]})
+            # flatpak --user após pkexec deve chamar tirar_flatpaks com conferido=False.
+            fp_u = limpeza.Item("App", "", 10, onde="org.a.B", dados=("user", "org.a.B/x86_64/1"))
+            with mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=[("user", "org.a.B/x86_64/1", "App", "1", 10)]), \
+                    mock.patch.object(limpeza, "tirar_flatpaks") as tf:
+                limpeza.limpar({"flatpaks": [fp_u]})
+                tf.assert_called_once_with([fp_u], escopos=("user",), conferido=False)
 
 
 if __name__ == "__main__":

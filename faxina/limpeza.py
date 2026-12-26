@@ -69,7 +69,7 @@ CACHE_MANTIDO = ("thumbnails", "tracker", "localsearch", "keyring", "ibus", "gvf
 COMANDOS_RAIZ = {
     "sobras": "/usr/bin/apt-get -o DPkg::Lock::Timeout=30 autoremove -y || r=1",
     "snaps": 'while [ $# -ge 2 ] && [ "$1" != "--" ]; do /usr/bin/snap remove "$1" --revision="$2" || r=1; shift 2; done; if [ "${1:-}" = "--" ]; then shift; fi',
-    "configs_deb": '[ $# -eq 0 ] || /usr/bin/dpkg --purge -- "$@" || r=1',
+    "configs_deb": 'for p in "$@"; do s=$(/usr/bin/dpkg-query -W -f=\'${db:Status-Abbrev}\' -- "$p" 2>/dev/null) || continue; case "$s" in rc|rc\\ *) /usr/bin/dpkg --purge -- "$p" || r=1;; esac; done',
     "pacotes": "/usr/bin/apt-get -o DPkg::Lock::Timeout=30 clean || r=1",
     "falhas": "/usr/bin/find /var/crash -xdev -mindepth 1 -maxdepth 1 -type f -delete || r=1",
     "registros": "/usr/bin/journalctl --vacuum-time=7d || r=1",
@@ -81,20 +81,26 @@ MARCAS_CANCELADO_FLATPAK = (
     "not allowed for user",
     "not authorized",
     "notauthorized",
-    "policykit",
-    "polkit",
-    "permission denied",
-    "permissão negada",
+    "authorization failed",
     "autorização falhou",
     "autorizacao falhou",
     "authentication failed",
     "autenticação cancelada",
-    "autenticação necessária",
+    "authentication cancelled",
+    "authentication canceled",
+    "autenticação é necessária para desinstalar",
+    "authentication is required to uninstall",
+    "permissiondenied",
+    "request dismissed",
+    "dialog was dismissed",
     "dismissed",
-    "cancelled",
-    "canceled",
-    "cancelado",
-    "cancelada",
+    "operation cancelled",
+    "operation canceled",
+    "cancelled by user",
+    "canceled by user",
+    "operação cancelada",
+    "cancelado pelo usuário",
+    "cancelada pelo usuário",
 )
 COMANDOS_RAIZ_ARCH = {
     "sobras": arch.TIRAR_SOBRAS,
@@ -126,8 +132,6 @@ def filtrar_escolhidos(grupos, selecao):
     filtrados = []
     for cat, lista_itens in grupos:
         if cat.id not in selecao:
-            if lista_itens:
-                filtrados.append((cat, list(lista_itens)))
             continue
         brutos = selecao[cat.id]
         if not isinstance(brutos, (list, tuple, set, frozenset)):
@@ -152,7 +156,7 @@ def _env_abs(nome):
     if not valor or not os.path.isabs(valor):
         return ""
     if ".." in valor.split(os.sep):
-        return os.path.realpath(valor)
+        return ""
     return os.path.abspath(valor)
 
 
@@ -237,7 +241,10 @@ def alvos(cat):
                 pass
         return achados
     if cat == "cache":
-        dev_caminhos = {os.path.abspath(c): b for _, c, b in _dev_cache_entradas()}
+        dev_caminhos = {}
+        for _, c, b in _dev_cache_entradas():
+            dev_caminhos[os.path.abspath(c)] = b
+            dev_caminhos[os.path.realpath(c)] = b
         achados = []
         for c in dentro(pasta_cache()):
             achados.extend(_expandir_cache(c, dev_caminhos))
@@ -262,30 +269,44 @@ def _dev_cache_caminho_permitido(caminho):
     home_real = os.path.realpath(home)
     cache = os.path.abspath(pasta_cache())
     cache_real = os.path.realpath(cache)
+    cache_padrao = os.path.abspath(casa(".cache"))
+    cache_padrao_real = os.path.realpath(cache_padrao)
+    dados = os.path.abspath(pasta_dados())
+    dados_real = os.path.realpath(dados)
+    cfg = os.path.abspath(_pasta_xdg("XDG_CONFIG_HOME", ".config"))
+    cfg_real = os.path.realpath(cfg)
+    state = os.path.abspath(_pasta_xdg("XDG_STATE_HOME", ".local", "state"))
+    state_real = os.path.realpath(state)
 
     proibidas_exatas = {
         "/",
         home, home_real,
         cache, cache_real,
-        os.path.abspath(pasta_dados()), os.path.realpath(pasta_dados()),
-        os.path.abspath(_pasta_xdg("XDG_CONFIG_HOME", ".config")),
-        os.path.abspath(_pasta_xdg("XDG_STATE_HOME", ".local", "state")),
+        cache_padrao, cache_padrao_real,
+        dados, dados_real,
+        cfg, cfg_real,
+        state, state_real,
     }
     if c_abs in proibidas_exatas or c_real in proibidas_exatas:
         return False
-    # Não pode ser ancestral de $HOME nem de pasta_cache().
-    if _esta_dentro(home, c_abs) or _esta_dentro(home_real, c_real):
-        return False
-    if _esta_dentro(cache, c_abs) or _esta_dentro(cache_real, c_real):
-        return False
-    # Dentro de pasta_cache(), respeita CACHE_MANTIDO.
-    for base_c, alvo_c in ((cache, c_abs), (cache_real, c_real)):
+    # Não pode ser ancestral de $HOME nem das raízes XDG.
+    for alvo_p, alvo_r in ((home, home_real), (cache, cache_real), (cache_padrao, cache_padrao_real),
+                           (dados, dados_real), (cfg, cfg_real), (state, state_real)):
+        if _esta_dentro(alvo_p, c_abs) or _esta_dentro(alvo_r, c_real):
+            return False
+    # Não pode ficar dentro de XDG_DATA_HOME, XDG_CONFIG_HOME nem XDG_STATE_HOME.
+    for base_p, base_r in ((dados, dados_real), (cfg, cfg_real), (state, state_real)):
+        if _esta_dentro(c_abs, base_p) or _esta_dentro(c_real, base_r):
+            return False
+    # Dentro de pasta_cache() ou ~/.cache padrão, respeita CACHE_MANTIDO, MODELOS e NAO_VOLTAM.
+    for base_c, alvo_c in ((cache, c_abs), (cache_real, c_real),
+                           (cache_padrao, c_abs), (cache_padrao_real, c_real)):
         if _esta_dentro(alvo_c, base_c):
             primeiro = os.path.relpath(alvo_c, base_c).split(os.sep)[0]
-            if primeiro.startswith(CACHE_MANTIDO):
+            if primeiro.startswith(CACHE_MANTIDO) or primeiro in (*MODELOS, *NAO_VOLTAM):
                 return False
     # Pastas pessoais e de credenciais dentro de $HOME nunca são caches de desenvolvimento.
-    for sub in (".ssh", ".gnupg", ".pki", ".mozilla", ".thunderbird", ".config", ".local",
+    for sub in (".ssh", ".gnupg", ".pki", ".aws", ".kube", ".var", ".mozilla", ".thunderbird", ".config", ".local",
                 "Documentos", "Documents", "Downloads", "Imagens", "Pictures",
                 "Música", "Music", "Vídeos", "Videos", "Área de Trabalho", "Desktop"):
         for h in (home, home_real):
@@ -357,15 +378,20 @@ def _dev_cache_entradas():
         if not _dev_cache_caminho_permitido(caminho):
             continue
         c_abs = os.path.abspath(caminho)
-        if c_abs in vistos:
+        c_real = os.path.realpath(caminho)
+        if c_abs in vistos or c_real in vistos:
             continue
         vistos.add(c_abs)
-        brutos.append((nome, caminho, _base_para(caminho, raiz), c_abs))
+        vistos.add(c_real)
+        brutos.append((nome, caminho, _base_para(caminho, raiz), c_abs, c_real))
     # Remove qualquer entrada que seja ancestral estrito de outra (evita dupla contagem e apagar item desmarcado).
-    todos_abs = [x[3] for x in brutos]
     return [
-        (nome, caminho, base) for nome, caminho, base, c_abs in brutos
-        if not any(outro != c_abs and outro.startswith(c_abs + os.sep) for outro in todos_abs)
+        (nome, caminho, base) for nome, caminho, base, c_abs, c_real in brutos
+        if not any(
+            (o_abs != c_abs and o_abs.startswith(c_abs + os.sep))
+            or (o_real != c_real and o_real.startswith(c_real + os.sep))
+            for _, _, _, o_abs, o_real in brutos
+        )
     ]
 
 
@@ -374,17 +400,22 @@ def dev_cache_alvos():
     return [(nome, caminho) for nome, caminho, _ in _dev_cache_entradas()]
 
 
+def _dev_cache_base_permitida(caminho):
+    c_abs = os.path.abspath(caminho)
+    c_real = os.path.realpath(caminho)
+    for _, c, b in _dev_cache_entradas():
+        if os.path.abspath(c) == c_abs or os.path.realpath(c) == c_real:
+            return b
+    return None
+
+
 def _dev_cache_seguro(caminho, base=None):
     if not _dev_cache_caminho_permitido(caminho):
         return False
     if base is None:
-        c_abs = os.path.abspath(caminho)
-        for _, c, b in _dev_cache_entradas():
-            if os.path.abspath(c) == c_abs:
-                base = b
-                break
-        else:
-            base = _base_para(caminho)
+        base = _dev_cache_base_permitida(caminho)
+        if base is None:
+            return False
     return (_sem_symlink_ate(caminho, base)
             and os.path.isdir(caminho)
             and not os.path.islink(caminho)
@@ -406,12 +437,14 @@ def _expandir_cache(caminho, dev_caminhos):
     if not mantivel(caminho):
         return []
     c_abs = os.path.abspath(caminho)
-    if c_abs in dev_caminhos:
+    c_real = os.path.realpath(caminho)
+    if c_abs in dev_caminhos or c_real in dev_caminhos:
         if os.path.isdir(caminho) and not os.path.islink(caminho):
             return []
         return [caminho]
     if os.path.isdir(caminho) and not os.path.islink(caminho):
-        if any(d.startswith(c_abs + os.sep) and os.path.isdir(d) and not os.path.islink(d)
+        if any((d.startswith(c_abs + os.sep) or d.startswith(c_real + os.sep))
+               and os.path.isdir(d) and not os.path.islink(d)
                for d in dev_caminhos):
             achados = []
             for filho in dentro(caminho):
@@ -453,7 +486,8 @@ def mantivel(caminho):
 # ---------- pastas protegidas ----------
 
 def sempre_protegidas():
-    return [os.path.join(pasta_cache(), n) for n in (*MODELOS, *NAO_VOLTAM)]
+    bases = list(dict.fromkeys((pasta_cache(), casa(".cache"))))
+    return [os.path.join(b, n) for b in bases for n in (*MODELOS, *NAO_VOLTAM)]
 
 
 def e_protegido(caminho, pastas):
@@ -930,6 +964,82 @@ def _destravar(topo):
     return liberar
 
 
+def _apagar_arvore_fd(dir_fd, dev_raiz):
+    try:
+        os.chmod(dir_fd, 0o700)
+    except OSError:
+        pass
+    for nome in os.listdir(dir_fd):
+        st = os.lstat(nome, dir_fd=dir_fd)
+        if stat.S_ISDIR(st.st_mode):
+            if st.st_dev != dev_raiz:
+                raise OSError("ponto de montagem interno")
+            sub_fd = os.open(nome, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
+            try:
+                _apagar_arvore_fd(sub_fd, dev_raiz)
+            finally:
+                os.close(sub_fd)
+            os.rmdir(nome, dir_fd=dir_fd)
+        else:
+            os.unlink(nome, dir_fd=dir_fd)
+
+
+def _apagar_dev_cache(caminho, base):
+    """Apaga `caminho` ancorado por `dir_fd` a partir de `base`, sem seguir symlinks (anti-TOCTOU)."""
+    if tem_montagem(caminho):
+        return False
+    base_abs = os.path.abspath(base)
+    caminho_abs = os.path.abspath(caminho)
+    if not _esta_dentro(caminho_abs, base_abs):
+        return False
+    flags_dir = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fds = []
+    try:
+        if caminho_abs == base_abs:
+            if base_abs == os.path.abspath(casa()) or os.path.realpath(caminho_abs) != os.path.normpath(caminho_abs):
+                return False
+            pai_abs = os.path.dirname(caminho_abs)
+            alvo_nome = os.path.basename(caminho_abs)
+            if not alvo_nome or os.path.realpath(pai_abs) != os.path.normpath(pai_abs):
+                return False
+            pai_fd = os.open(pai_abs, os.O_RDONLY | os.O_DIRECTORY)
+            fds.append(pai_fd)
+        else:
+            partes = [p for p in os.path.relpath(caminho_abs, base_abs).split(os.sep) if p and p != "."]
+            if not partes or ".." in partes:
+                return False
+            if base_abs != os.path.abspath(casa()) and os.path.realpath(base_abs) != os.path.normpath(base_abs):
+                return False
+            cur_fd = os.open(base_abs, os.O_RDONLY | os.O_DIRECTORY)
+            fds.append(cur_fd)
+            for parte in partes[:-1]:
+                cur_fd = os.open(parte, flags_dir, dir_fd=cur_fd)
+                fds.append(cur_fd)
+            pai_fd = cur_fd
+            alvo_nome = partes[-1]
+        pai_dev = os.fstat(pai_fd).st_dev
+        alvo_fd = os.open(alvo_nome, flags_dir, dir_fd=pai_fd)
+        fds.append(alvo_fd)
+        alvo_dev = os.fstat(alvo_fd).st_dev
+        if alvo_dev != pai_dev:
+            return False
+        _apagar_arvore_fd(alvo_fd, alvo_dev)
+        os.close(alvo_fd)
+        fds.pop()
+        os.rmdir(alvo_nome, dir_fd=pai_fd)
+        return True
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    finally:
+        for fd in reversed(fds):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
 def apagar(caminho):
     """Apaga um item sem seguir links. Devolve False se sobrou algo."""
     try:
@@ -1054,7 +1164,7 @@ def limpar(escolhidos):
             falha = f"{falha} {resumo_erro(r)}".strip()  # o resto da limpeza não depende disto
     if any(i.dados[:1] == ("user",) for i in flatpaks_escolhidos):
         try:
-            tirar_flatpaks(flatpaks_escolhidos, escopos=("user",), conferido=True)
+            tirar_flatpaks(flatpaks_escolhidos, escopos=("user",), conferido=False)
         except Falha as e:
             falha = f"{falha} {e}".strip()
     for cat in CATEGORIAS:
@@ -1064,12 +1174,17 @@ def limpar(escolhidos):
                 if item.dados[:1] == ("editar",):
                     restaram += e_protegido(item.caminhos[0], pastas) or not editar(item.dados[1], item.caminhos[0])
                     continue
-                saiu = (
-                    not e_protegido(c, pastas)
-                    and (cat.id != "dev_cache" or _dev_cache_seguro(c))
-                    and apagar(c)
-                    for c in item.caminhos
-                )
+                if cat.id == "dev_cache":
+                    def _apagar_um_dev(c):
+                        if e_protegido(c, pastas):
+                            return False
+                        base_dev = _dev_cache_base_permitida(c)
+                        if base_dev is None or not _dev_cache_seguro(c, base_dev):
+                            return False
+                        return _apagar_dev_cache(c, base_dev)
+                    saiu = (_apagar_um_dev(c) for c in item.caminhos)
+                else:
+                    saiu = (not e_protegido(c, pastas) and apagar(c) for c in item.caminhos)
                 # Na lixeira, a anotação de onde o arquivo estava só sai se ele saiu.
                 restaram += not all(saiu if cat.id in ("lixeira", "externa") and item.nome != "Restos da lixeira" else list(saiu))
     if falha:
