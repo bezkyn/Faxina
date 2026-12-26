@@ -23,6 +23,8 @@ PROTEGIDOS = {
     "cinnamon", "cinnamon-launcher", "nemo-desktop", "muffin", "plasmashell", "kded5", "kded6", "ksmserver", "startplasma-x11", "startplasma-wayland",
     "wrapper-1.0", "wrapper-2.0", "thunar-volman", "tumblerd", "nm-applet", "blueman-applet", "gpg-agent", "gsettings-helper", "crashhelper",
     "xfwm4", "xfdesktop", "xfsettingsd", "xfconfd", "Thunar", "marco", "caja", "openbox", "budgie-wm", "budgie-panel", "budgie-daemon",
+    # Hyprland e parecidos, comuns no Arch. O start-hyprland abre a sessão, e o hyprpolkitagent pede as senhas.
+    "Hyprland", "start-hyprland", "hyprpolkitagent", "sway", "niri", "river", "greetd",
 }
 PREFIXOS_PROTEGIDOS = ("gnome-shell-", "gsd-", "gvfs", "ibus", "xdg-", "goa-", "evolution-", "tracker-", "zorin-", "flatpak-",
                        "cinnamon-", "csd-", "kwin_", "org_kde_powerdevil", "polkit-", "glycin-", "xfce4-", "mate-", "lxqt-")

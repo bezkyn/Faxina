@@ -842,6 +842,10 @@ class Processos(unittest.TestCase):
         for fim, esperado in casos.items():
             self.assertEqual(processos.app_do_cgroup(base + fim + "\n"), esperado)
 
+    def test_processos_da_sessao_do_hyprland(self):
+        for nome in ("Hyprland", "start-hyprland", "hyprpolkitagent", "sway", "niri", "river", "greetd"):
+            self.assertTrue(processos.protegido(nome), nome)
+
     def test_encerra_o_certo_e_ignora_pid_reaproveitado(self):
         p = subprocess.Popen(["sleep", "60"])
         self.addCleanup(p.kill)
