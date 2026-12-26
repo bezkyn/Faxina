@@ -2,6 +2,17 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.21.1
+
+Consertos para quem baixa um `.flatpak` direto do site do programa.
+
+- **Agora ele instala.** O Faxina clicava em instalar, e aparecia só "Nada foi instalado", sem nem pedir a senha.
+- **Mostra o nome certo do programa** e avisa quando ele pede acesso aos seus arquivos.
+- **Um arquivo mais novo atualiza** o programa que você já tem.
+- **O backup desses programas funciona.** Eles não estão em nenhuma loja, então o Faxina guarda uma cópia inteira.
+- **Snap instalado por arquivo:** o Faxina avisa que não consegue fazer backup, em vez de prometer o que não dá.
+- Quando você desiste na hora da senha, a mensagem diz isso.
+
 ## 0.21.0
 
 O que ficou para trás dos programas que você já tirou. A ideia veio de quem testou e comentou. 💙
