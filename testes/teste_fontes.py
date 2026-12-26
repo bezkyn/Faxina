@@ -5611,6 +5611,17 @@ class ChamarONix(unittest.TestCase):
         self.assertIn("deleting 'a'", linhas)
         self.assertIn("sem fim", erro)
 
+    def test_andamento_da_leitura(self):
+        um = "/nix/store/" + "a" * 32 + "-x{}\n" + "0" * 64 + "\n10\n\n0\n"
+        self.fingir("".join(f"printf '{um.format(i)}'; sleep 0.3\n".replace("\n", "\\n", 5) for i in range(3)))
+        passos = []
+        with mock.patch.object(nix, "guarda_tambem", return_value=(True, False)), mock.patch.object(nix, "atalhos", return_value=[]), \
+                mock.patch.object(nix, "em_execucao", return_value=(set(), 0)), mock.patch.object(nix.os, "listdir", return_value=["x"] * 4):
+            self.assertEqual(nix.retratar(ao_olhar=lambda a, b: passos.append((a, b))).quantos, 3)
+        self.assertIn((1, 4), passos)
+        self.assertEqual(passos[-1], (3, 4))
+        self.assertEqual(passos, sorted(passos))  # nunca anda para trás
+
     def test_cancelar_e_demorar_encerram(self):
         self.fingir("exec sleep 60")
         antes = time.monotonic()

@@ -96,8 +96,9 @@ def explicar(erro):
     return next((x for x in reversed(linhas) if x.startswith("error")), linhas[-1] if linhas else "O Nix parou sem dizer por quê.")
 
 
-def chamar(args, parar=lambda: False, entrada="", ao_ler=lambda linha: None, tempo=1800):
-    """Roda um programa do Nix e devolve (código, arquivo com a saída, erro). `ao_ler` recebe cada linha de andamento.
+def chamar(args, parar=lambda: False, entrada="", ao_ler=lambda linha: None, tempo=1800, ao_sair=None):
+    """Roda um programa do Nix e devolve (código, arquivo com a saída, erro). `ao_ler` recebe cada linha de andamento,
+    e `ao_sair`, cada pedaço da saída, em bytes.
 
     A saída passa de 50 MB em um computador comum, por isso vai para um arquivo. Pedir para parar é seguro em qualquer ponto.
     """
@@ -108,7 +109,7 @@ def chamar(args, parar=lambda: False, entrada="", ao_ler=lambda linha: None, tem
             open(erros.name, encoding="utf-8", errors="replace") as leitura:
         dentro.write(entrada)
         dentro.seek(0)
-        texto, resto = [], ""
+        texto, resto, lidos = [], "", 0
         try:
             p = subprocess.Popen([caminho, *args[1:]], stdin=dentro, stdout=saida, stderr=erros, env=dict(os.environ, LC_ALL="C.UTF-8"))
         except OSError as e:
@@ -125,6 +126,10 @@ def chamar(args, parar=lambda: False, entrada="", ao_ler=lambda linha: None, tem
             for linha in linhas:
                 ao_ler(linha)
             texto = (texto + linhas)[-40:]
+            if ao_sair:
+                pedaco = os.pread(saida.fileno(), 1 << 24, lidos)  # não muda o lugar em que o Nix escreve
+                lidos += len(pedaco)
+                ao_sair(pedaco)
             if not fim and (parar() or time.monotonic() > limite):
                 p.terminate()
                 try:
@@ -210,6 +215,9 @@ class Retrato:
     sem_acesso: int = 0  # programas de outras contas, que podem estar usando algo
     pacotes: dict = field(default_factory=dict, repr=False)
     junto: tuple = (True, True)
+
+
+SOMA = re.compile(rb"^(?:sha256:)?[0-9a-f]{64}$", re.M)  # aparece uma vez por pacote
 
 
 def interpretar_lista(linhas):
@@ -325,9 +333,20 @@ def marcar(pacotes, donos, de):
     return marcas
 
 
-def retratar(parar=lambda: False, tambem=()):
-    """O que o Nix guarda, quem segura e o que ninguém usa mais. Só lê. `tambem` são pacotes a contar como em uso."""
-    codigo, saida, erro = chamar(["nix-store", "--dump-db"], parar)
+def retratar(parar=lambda: False, tambem=(), ao_olhar=lambda feitos, total: None):
+    """O que o Nix guarda, quem segura e o que ninguém usa mais. Só lê. `tambem` são pacotes a contar como em uso.
+
+    Quase todo o tempo é o Nix respondendo, pacote por pacote. O total que vai para `ao_olhar` é aproximado.
+    """
+    feitos, total = 0, 0
+    with contextlib.suppress(OSError):
+        total = len(os.listdir(LOJA))
+
+    def chegou(pedaco):
+        nonlocal feitos
+        feitos += len(SOMA.findall(pedaco))
+        ao_olhar(feitos, max(feitos, total))
+    codigo, saida, erro = chamar(["nix-store", "--dump-db"], parar, ao_sair=chegou)
     with saida:
         if codigo:
             raise fontes.Falha(explicar(erro))
@@ -458,7 +477,7 @@ def liberado(texto):
     return max(0, int(float(m[1]) * 1024 ** " KMGT".index(m[2][0].replace("B", " ").replace("b", " ")))) if m else None
 
 
-def limpar(vistos, parar=lambda: False, ao_andar=lambda feitos, total: None):
+def limpar(vistos, parar=lambda: False, ao_andar=lambda feitos, total: None, ao_olhar=lambda feitos, total: None):
     """Apaga da loja só o que está em `vistos`, {caminho: tamanho}, e continua sem uso.
 
     Não usa a limpeza geral do Nix, que levaria também o que apareceu depois da revisão. Quem apaga é `nix-store --delete`,
@@ -466,7 +485,7 @@ def limpar(vistos, parar=lambda: False, ao_andar=lambda feitos, total: None):
     """
     if versao() < MINIMA:
         raise fontes.Falha("Este Nix é antigo demais para o Faxina limpar com segurança. Atualize o Nix e tente de novo.")
-    retrato = retratar(parar, em_uso_pelo_nix(parar))
+    retrato = retratar(parar, em_uso_pelo_nix(parar), ao_olhar)
     lista = ainda_podem(vistos, retrato)
     de, r, feitos = vizinhos(retrato.pacotes, retrato.junto), Faxina(), 0
     tentados = set(lista)

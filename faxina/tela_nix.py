@@ -65,9 +65,14 @@ class Nix(Adw.Bin):
         self.parar.clear()
         self.titulo.set_label("Olhando…")
         self.frase.set_label("Conferindo cada pacote e quem ainda usa. Pode levar um minuto, e nada é alterado.")
+        self.mostrar_barra(True)
         self.botoes(True)
         em_segundo_plano(nix.versoes, self.mostrar_versoes)
-        em_segundo_plano(lambda: nix.retratar(self.parar.is_set), self.mostrar)
+        em_segundo_plano(lambda: nix.retratar(self.parar.is_set, (), self.olhou), self.mostrar)
+
+    def olhou(self, feitos, total):
+        """Chamado de fora da interface, enquanto o Nix responde."""
+        GLib.idle_add(self.mostrar_andamento, feitos, total, f"{pacotes(feitos)} conferidos. Pode levar um minuto.")
 
     def botoes(self, andando):
         tem = bool(not andando and self.retrato and self.retrato.podem_sair)
@@ -84,6 +89,7 @@ class Nix(Adw.Bin):
     def mostrar(self, retrato, erro):
         self.lendo = False
         self.retrato = retrato
+        self.mostrar_barra(False)
         self.botoes(False)
         self.maiores.set_visible(bool(retrato))
         if erro:
@@ -176,12 +182,12 @@ class Nix(Adw.Bin):
         return janela_de_revisao(self.janela, resumo,
                                  grupos, aviso, f"Apagar cerca de {soma}", lambda: self.limpar(vistos))
 
-    def mostrar_andamento(self, feitos, total):
-        if self.limpando:
+    def mostrar_andamento(self, feitos, total, frase):
+        if self.lendo or self.limpando:
             parte = feitos / max(1, total)
             self.barra.definir([("#1c71d8", parte), (None, 1 - parte)])
             if not self.parar.is_set():
-                self.frase.set_label(f"{mil(feitos)} de {mil(total)} pacotes")
+                self.frase.set_label(frase)
         return GLib.SOURCE_REMOVE
 
     def limpar(self, vistos):
@@ -198,7 +204,7 @@ class Nix(Adw.Bin):
         def andar(feitos, total):
             if time.monotonic() - visto[0] > 0.1:
                 visto[0] = time.monotonic()
-                GLib.idle_add(self.mostrar_andamento, feitos, total)
+                GLib.idle_add(self.mostrar_andamento, feitos, total, f"{mil(feitos)} de {mil(total)} pacotes")
 
         def pronto(r, erro):
             self.limpando = False
@@ -212,7 +218,7 @@ class Nix(Adw.Bin):
                 self.contar(r)
             self.retrato = None
             self.carregar()
-        em_segundo_plano(lambda: nix.limpar(vistos, self.parar.is_set, andar), pronto)
+        em_segundo_plano(lambda: nix.limpar(vistos, self.parar.is_set, andar, self.olhou), pronto)
 
     def mostrar_barra(self, sim):
         self.barra.definir([(None, 1)])
