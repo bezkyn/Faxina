@@ -1932,6 +1932,13 @@ class Atualizacoes(unittest.TestCase):
             self.assertRaises(f.Cancelado, atualizacoes.instalar, itens)
             self.assertEqual(rodar.call_count, 1)
 
+    def test_sem_autorizacao_nao_atualiza_nem_o_flatpak(self):
+        novo = atualizacoes.Atualizacao
+        itens = [novo(f.DEB, "vlc", "VLC", "1", "2"), novo(f.FLATPAK, "org.x.Y", "Ypsilon", "1", "2")]
+        with mock.patch.object(atualizacoes, "rodar_vivo", return_value=resposta(127, erro="Error executing command as another user: Not authorized\n")) as rodar:
+            self.assertRaisesRegex(f.Falha, "A senha não foi aceita. Nada foi atualizado", atualizacoes.instalar, itens)
+            self.assertEqual(rodar.call_count, 1)
+
     def test_andamento_so_vai_para_frente(self):
         novo = atualizacoes.Atualizacao
         a = atualizacoes.Andamento([novo(f.DEB, "vlc:amd64", "VLC", "1", "2"), novo(f.FLATPAK, "org.x.Y", "Ypsilon", "1", "2"),

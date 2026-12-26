@@ -291,6 +291,8 @@ def instalar(itens, ao_andar=lambda fracao, frase: None):
         r = rodar_vivo(c, ler)
         if r.returncode == 126:
             raise Cancelado()
+        if r.returncode == 127:  # é sempre do pkexec, antes de rodar: o roteiro só sai com 0 ou 1
+            raise Falha(resumo_erro(r) + " Nada foi atualizado.")
         if r.returncode != 0:
             falhas.append(resumo_erro(r))
     if FLATPAK in tipos:
