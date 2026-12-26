@@ -303,8 +303,11 @@ def tirar(escolhidas):
     sairam, voltas, ficaram = [], [], []
     for o in escolhidas:
         for c in o.pastas:
-            if limpeza.e_remoto(c) or limpeza.tem_montagem(c):
+            if limpeza.e_remoto(c):
                 ficaram.append(f"{limpeza.curto(c)}: está em uma pasta remota ou na nuvem. O Faxina não apaga arquivos remotos.")
+                continue
+            if os.path.isdir(c) and not os.path.islink(c) and limpeza.tem_montagem(c):
+                ficaram.append(f"{limpeza.curto(c)}: contém outro disco ou pasta montada dentro dela.")
                 continue
             if c not in agora.get((o.tipo, o.id), ()):
                 ficaram.append(f"{limpeza.curto(c)}: mudou desde a lista. Pode ser que o programa tenha voltado.")

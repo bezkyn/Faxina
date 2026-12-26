@@ -54,6 +54,9 @@ def sha256(caminho):
 
 
 def peso(caminho):
+    from . import limpeza
+    if limpeza.e_remoto(caminho):
+        return 0
     if os.path.islink(caminho) or not os.path.isdir(caminho):
         return os.lstat(caminho).st_size if os.path.lexists(caminho) else 0
     return sum(peso(os.path.join(p, n)) for p, _, arqs in os.walk(caminho) for n in arqs)

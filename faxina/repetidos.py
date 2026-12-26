@@ -40,6 +40,9 @@ def tipo(caminho):
 
 def candidatos(base, protegidas=()):
     """(caminho, tamanho, data), sem pastas ocultas, projetos de programação, links nem outros discos."""
+    montagens = limpeza._ler_montagens_ou_none()
+    if montagens is None or limpeza._e_remoto_em(base, montagens):
+        return []
     aparelho, vistos, fila, achados = os.stat(base).st_dev, set(), [base], []
     while fila:
         try:
@@ -49,7 +52,7 @@ def candidatos(base, protegidas=()):
         if any(e.name == ".git" for e in entradas):
             continue
         for e in entradas:
-            if e.name.startswith(".") or e.name in PULAR:
+            if e.name.startswith(".") or e.name in PULAR or limpeza._e_remoto_em(e.path, montagens):
                 continue
             try:
                 s = e.stat(follow_symlinks=False)

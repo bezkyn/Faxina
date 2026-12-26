@@ -234,11 +234,19 @@ def pacote_instalado(caminho):
 
 def esquecidos(pasta, agora=None):
     """Itens de Downloads que provavelmente não fazem mais falta."""
+    montagens = limpeza._ler_montagens_ou_none()
+    if montagens is None or limpeza._e_remoto_em(pasta, montagens):
+        return []
     agora, arquivos = agora or time.time(), []
     for raiz, subpastas, nomes in os.walk(pasta):
-        subpastas[:] = [s for s in subpastas if not s.startswith(".") and raiz.count(os.sep) - pasta.count(os.sep) < 2]
+        subpastas[:] = [s for s in subpastas
+                        if not s.startswith(".")
+                        and raiz.count(os.sep) - pasta.count(os.sep) < 2
+                        and not limpeza._e_remoto_em(os.path.join(raiz, s), montagens)]
         for n in nomes:
             c = os.path.join(raiz, n)
+            if limpeza._e_remoto_em(c, montagens):
+                continue
             try:
                 s = os.lstat(c)
             except OSError:
@@ -258,12 +266,17 @@ def esquecidos(pasta, agora=None):
 
 def retratar():
     base = casa()
+    montagens = limpeza._ler_montagens_ou_none()
+    if montagens is None:
+        raise Falha("Não foi possível verificar as montagens do sistema.")
     aparelho, vistos, grandes = os.stat(base).st_dev, set(), []
     disco = shutil.disk_usage(base)
     r = Retrato(disco.used + disco.free, disco.free)
     especiais = {v: k for k, v in pastas_do_usuario().items() if os.path.realpath(v) != os.path.realpath(base)}
     por_categoria, ocultas, soma = dict.fromkeys(dict(CATEGORIAS), 0), 0, 0
     for e in os.scandir(base):
+        if limpeza._e_remoto_em(e.path, montagens):
+            continue
         oculta = e.name.startswith(".") or e.name == "snap"  # dados de programas: apagar por aqui quebraria algo
         if e.is_dir(follow_symlinks=False):
             tamanho = percorrer(e.path, aparelho, vistos, None if oculta else grandes)
@@ -291,7 +304,7 @@ def retratar():
     r.grandes = [Arquivo(c, t, limpeza.curto(os.path.dirname(c))) for c, t in sorted(grandes, key=lambda g: -g[1])
                  if not e_appimage(c) and not limpeza.e_protegido(c, protegidas)][:100]
     downloads = pastas_do_usuario()["DOWNLOAD"]
-    if os.path.isdir(downloads) and os.path.realpath(downloads) != os.path.realpath(base):
+    if os.path.isdir(downloads) and not limpeza._e_remoto_em(downloads, montagens) and os.path.realpath(downloads) != os.path.realpath(base):
         r.esquecidos = [a for a in esquecidos(downloads) if not limpeza.e_protegido(a.caminho, protegidas)][:100]
     return r
 
@@ -317,6 +330,8 @@ def de_onde(nome):
 def desfazer(volta):
     """Traz o arquivo de volta para onde estava. `volta` é o que `para_lixeira` devolveu."""
     nome, caminho = volta
+    if limpeza.e_remoto(caminho):
+        raise Falha("Este arquivo está em uma pasta remota ou na nuvem. O Faxina não mexe em arquivos remotos.")
     guardado = os.path.join(limpeza.pasta_lixeira(), "files", nome.removesuffix(".trashinfo"))
     if de_onde(nome) != caminho or not os.path.lexists(guardado):
         raise Falha("Ele não está mais na lixeira.")
@@ -332,10 +347,12 @@ def desfazer(volta):
 
 def para_lixeira(caminho):
     """Devolve o que `desfazer` precisa, ou None se só der para restaurar pela lixeira."""
-    if limpeza.e_remoto(caminho) or limpeza.tem_montagem(caminho):
+    if limpeza.e_remoto(caminho):
         raise Falha("Este arquivo está em uma pasta remota ou na nuvem. O Faxina não apaga arquivos remotos.")
     if not (os.path.realpath(os.path.dirname(caminho)) + os.sep).startswith(os.path.realpath(casa()) + os.sep):
         raise Falha("Só dá para apagar arquivos da sua pasta pessoal.")
+    if os.path.isdir(caminho) and not os.path.islink(caminho) and limpeza.tem_montagem(caminho):
+        raise Falha("Há outro disco ou pasta montada aqui dentro. O Faxina não apaga pastas montadas.")
     if limpeza.e_protegido(caminho, config.protegidas()):
         raise Falha("Este arquivo está em uma pasta protegida nas Preferências.")
     antes = anotados_na_lixeira()

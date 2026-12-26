@@ -130,7 +130,11 @@ def dentro(pasta):
 def alvos(cat):
     """Caminhos que a categoria inclui."""
     if cat == "lixeira":
-        return [c for sub in ("files", "info", "expunged") for c in dentro(os.path.join(pasta_lixeira(), sub))]
+        montagens = _ler_montagens_ou_none()
+        if montagens is None:
+            return []
+        return [c for sub in ("files", "info", "expunged") for c in dentro(os.path.join(pasta_lixeira(), sub))
+                if not _e_remoto_em(c, montagens)]
     if cat == "pacotes":
         if fontes.base_arch():
             return arch.baixados_velhos()
@@ -138,7 +142,11 @@ def alvos(cat):
             return glob.glob("/var/cache/libdnf5/*/packages/*.rpm")
         return glob.glob("/var/cache/apt/archives/*.deb") + glob.glob("/var/cache/apt/archives/partial/*.deb")
     if cat == "miniaturas":
-        return dentro(os.path.join(pasta_cache(), "thumbnails"))
+        montagens = _ler_montagens_ou_none()
+        if montagens is None:
+            return []
+        return [c for c in dentro(os.path.join(pasta_cache(), "thumbnails"))
+                if not _e_remoto_em(c, montagens) and not _tem_montagem_em(c, montagens)]
     if cat == "falhas":
         pasta = "/var/lib/systemd/coredump" if fontes.base_arch() or (fontes.base_fedora() and not fontes.base_debian()) else "/var/crash"
         return [c for c in dentro(pasta) if os.path.isfile(c) and not os.path.islink(c)]
@@ -153,12 +161,21 @@ def alvos(cat):
                 pass
         return achados
     if cat == "cache":
-        return [c for c in dentro(pasta_cache()) if mantivel(c)]
+        montagens = _ler_montagens_ou_none()
+        if montagens is None:
+            return []
+        return [c for c in dentro(pasta_cache()) if mantivel(c, montagens)]
     raise ValueError(cat)
 
 
-def mantivel(caminho):
-    return not os.path.basename(caminho).startswith(CACHE_MANTIDO) and not os.path.ismount(caminho) and not e_remoto(caminho)
+def mantivel(caminho, montagens=None):
+    if os.path.basename(caminho).startswith(CACHE_MANTIDO) or os.path.ismount(caminho):
+        return False
+    if montagens is None:
+        return not e_remoto(caminho) and not tem_montagem(caminho)
+    return not _e_remoto_em(caminho, montagens) and not (
+        os.path.isdir(caminho) and not os.path.islink(caminho) and _tem_montagem_em(caminho, montagens)
+    )
 
 
 # ---------- pastas protegidas ----------
@@ -404,10 +421,13 @@ def discos_externos(montados="/proc/self/mounts"):
     except OSError:
         return []
     for linha in linhas:
-        c = linha.split(" ")
+        c = linha.split()
         if len(c) < 4:
             continue
-        ponto = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), c[1])  # espaços vêm como \040
+        ponto = _desescapar_octal(c[1])  # espaços vêm como \040
+        if "\x00" in ponto:
+            continue
+        ponto = _normalizar_ponto(ponto)
         if ponto.startswith(("/media/", "/run/media/", "/mnt/")) and c[0].startswith("/dev/") and "ro" not in c[3].split(","):
             achados.append(ponto)
     return sorted(set(achados))
@@ -475,8 +495,13 @@ def _ler(caminho):
 
 def itens_dos_programas():
     achados = []
+    montagens = _ler_montagens_ou_none()
+    if montagens is None:
+        return []
     for nome, _, tirar, padroes in EDITAVEIS:
         for c in (c for p in padroes for c in glob.glob(casa(p))):
+            if _e_remoto_em(c, montagens):
+                continue
             try:
                 texto = _ler(c)
             except (OSError, UnicodeError):
@@ -484,7 +509,7 @@ def itens_dos_programas():
             if sobra := len(texto.encode()) - len(tirar(texto).encode()):
                 achados.append(Item(nome, "Só a lista de recentes. O resto das preferências fica", sobra, [c], dados=("editar", nome)))
     for nome, detalhe, padroes in APAGAVEIS:
-        if cs := [c for p in padroes for c in glob.glob(casa(p)) if os.path.isfile(c)]:
+        if cs := [c for p in padroes for c in glob.glob(casa(p)) if os.path.isfile(c) and not _e_remoto_em(c, montagens)]:
             achados.append(Item(nome, detalhe, sum(map(ocupado, cs)), cs, curto(os.path.dirname(cs[0]) if len(cs) > 1 else cs[0])))
     return achados
 
@@ -503,7 +528,7 @@ def rodando(nomes, raiz="/proc"):
 def editar(nome, caminho):
     """Tira os recentes de dentro das preferências do programa. Aberto, ele gravaria tudo de volta."""
     _, processos, tirar, _ = next(e for e in EDITAVEIS if e[0] == nome)
-    if rodando(processos) or os.path.islink(caminho):
+    if rodando(processos) or os.path.islink(caminho) or e_remoto(caminho):
         return False
     novo = caminho + ".faxina"
     try:
@@ -591,12 +616,24 @@ REMOTOS = {
 }
 
 
+class _Montagens(list):
+    """Lista de montagens com cache preguiçoso de pontos resolvidos para evitar O(N*M) realpath."""
+    def __init__(self, itens):
+        super().__init__(itens)
+        self._resolvidas = None
+        self._remotos_lex = tuple(_normalizar_ponto(p) for p, t, _ in itens if t in REMOTOS)
+
+
+def _desescapar_octal(texto):
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), texto)
+
+
 def _normalizar_caminho(caminho):
     return os.path.normpath(os.path.abspath(caminho))
 
 
 def _normalizar_ponto(ponto):
-    return ponto.rstrip("/") or "/"
+    return os.path.normpath(ponto).rstrip("/") or "/"
 
 
 def _esta_sob(caminho, base):
@@ -604,17 +641,40 @@ def _esta_sob(caminho, base):
     return caminho == b or b == "/" or caminho.startswith(b + "/")
 
 
-def _candidatos_ponto(ponto, tipo):
+def _candidatos_ponto(ponto, tipo, remotos_lex=()):
     p = _normalizar_ponto(ponto)
     if p == "/":
         return ("/",)
     pai, nome = os.path.split(p)
-    if tipo in REMOTOS:
-        # Resolve só os pais (ex.: /var/run -> /run) sem fazer lstat na raiz remota.
-        real = _normalizar_ponto(os.path.join(os.path.realpath(pai), nome))
-    else:
-        real = _normalizar_ponto(os.path.realpath(p))
+    try:
+        if tipo in REMOTOS:
+            # Se um pai já é montagem remota conhecida, não faz lstat nem no pai.
+            if any(_esta_sob(pai, r) for r in remotos_lex):
+                return (p,)
+            # Resolve só os pais (ex.: /var/run -> /run) sem fazer lstat na raiz remota.
+            real = _normalizar_ponto(os.path.join(os.path.realpath(pai), nome))
+        else:
+            real = _normalizar_ponto(os.path.realpath(p))
+    except (OSError, ValueError):
+        return (p,)
     return (p,) if real == p else (p, real)
+
+
+def _resolvidas_de(montagens):
+    if isinstance(montagens, _Montagens) and montagens._resolvidas is not None:
+        return montagens._resolvidas
+    remotos_lex = montagens._remotos_lex if isinstance(montagens, _Montagens) else tuple(
+        _normalizar_ponto(p) for p, t, _ in montagens if t.casefold() in REMOTOS
+    )
+    resolvidas = []
+    for ponto, tipo, _ in montagens:
+        p_norm = _normalizar_ponto(ponto)
+        tipo_cf = tipo.casefold()
+        cands = _candidatos_ponto(p_norm, tipo_cf, remotos_lex)
+        resolvidas.append((p_norm, tipo_cf, cands))
+    if isinstance(montagens, _Montagens):
+        montagens._resolvidas = resolvidas
+    return resolvidas
 
 
 def _ler_montagens_ou_none(montados="/proc/self/mounts"):
@@ -623,14 +683,20 @@ def _ler_montagens_ou_none(montados="/proc/self/mounts"):
     try:
         with open(montados, encoding="utf-8", errors="replace") as arq:
             for linha in arq:
-                c = linha.rstrip("\r\n").split(" ")
+                linha = linha.strip()
+                if not linha or linha.startswith("#"):
+                    continue
+                c = linha.split()
                 if len(c) < 3 or not c[1]:
                     continue
-                ponto = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), c[1])
-                achadas.append((_normalizar_ponto(ponto), c[2], c[0]))
+                ponto = _desescapar_octal(c[1])
+                tipo = _desescapar_octal(c[2]).casefold()
+                if "\x00" in ponto or "\x00" in tipo or not ponto.startswith("/"):
+                    continue
+                achadas.append((_normalizar_ponto(ponto), tipo, c[0]))
     except OSError:
         return None
-    return achadas
+    return _Montagens(achadas)
 
 
 def ler_montagens(montados="/proc/self/mounts"):
@@ -641,21 +707,26 @@ def ler_montagens(montados="/proc/self/mounts"):
 def _montagem_mais_proxima_em(caminho, montagens):
     """(ponto, tipo) mais específico que contém `caminho`. Checa lexical antes de realpath."""
     lex = _normalizar_caminho(caminho)
-    melhor, melhor_len = ("", ""), 0
+    melhor_lex, melhor_lex_len = ("", ""), 0
     for ponto, tipo, _ in montagens:
         p = _normalizar_ponto(ponto)
-        if _esta_sob(lex, p) and len(p) >= melhor_len:
-            melhor, melhor_len = (p, tipo), len(p)
-    if melhor[1] in REMOTOS:
-        return melhor
-    real = _normalizar_caminho(os.path.realpath(caminho))
-    caminhos = (lex,) if real == lex else (lex, real)
-    for ponto, tipo, _ in montagens:
-        p_norm = _normalizar_ponto(ponto)
-        for cand in _candidatos_ponto(p_norm, tipo):
-            if any(_esta_sob(c, cand) for c in caminhos) and len(cand) >= melhor_len:
-                melhor, melhor_len = (p_norm, tipo), len(cand)
-    return melhor
+        tipo_cf = tipo.casefold()
+        if _esta_sob(lex, p) and len(p) >= melhor_lex_len:
+            melhor_lex, melhor_lex_len = (p, tipo_cf), len(p)
+    if melhor_lex[1] in REMOTOS:
+        return melhor_lex
+    try:
+        real = _normalizar_caminho(os.path.realpath(caminho))
+    except (OSError, ValueError):
+        return melhor_lex
+    melhor_real, melhor_real_len = ("", ""), 0
+    for p_norm, tipo_cf, cands in _resolvidas_de(montagens):
+        for cand in cands:
+            if _esta_sob(real, cand) and len(cand) >= melhor_real_len:
+                melhor_real, melhor_real_len = (p_norm, tipo_cf), len(cand)
+    if melhor_real[1] in REMOTOS:
+        return melhor_real
+    return melhor_real if melhor_real[1] else melhor_lex
 
 
 def _montagem_mais_proxima(caminho, montados="/proc/self/mounts"):
@@ -668,6 +739,22 @@ def _montagem_mais_proxima(caminho, montados="/proc/self/mounts"):
 def _e_remoto_em(caminho, montagens):
     _, tipo = _montagem_mais_proxima_em(caminho, montagens)
     return tipo in REMOTOS
+
+
+def _tem_montagem_em(pasta, montagens):
+    lex = _normalizar_caminho(pasta)
+    if any(_esta_sob(_normalizar_ponto(p), lex) for p, _, _ in montagens):
+        return True
+    try:
+        real = _normalizar_caminho(os.path.realpath(pasta))
+    except (OSError, ValueError):
+        return False
+    alvos_ = (lex,) if real == lex else (lex, real)
+    for _, _, cands in _resolvidas_de(montagens):
+        for cand in cands:
+            if any(_esta_sob(cand, a) for a in alvos_):
+                return True
+    return False
 
 
 def tipo_do_sistema(caminho, montados="/proc/self/mounts"):
@@ -698,23 +785,16 @@ def tem_montagem(pasta, montados="/proc/self/mounts"):
     montagens = _ler_montagens_ou_none(montados)
     if montagens is None:
         return True
-    lex = _normalizar_caminho(pasta)
-    if any(_esta_sob(_normalizar_ponto(p), lex) for p, _, _ in montagens):
-        return True
-    real = _normalizar_caminho(os.path.realpath(pasta))
-    alvos = (lex,) if real == lex else (lex, real)
-    for ponto, tipo, _ in montagens:
-        for cand in _candidatos_ponto(ponto, tipo):
-            if any(_esta_sob(cand, a) for a in alvos):
-                return True
-    return False
+    return _tem_montagem_em(pasta, montagens)
 
 
 def _destravar(topo):
     """Pastas somente leitura, como as do Go, só saem depois de liberadas. Nada fora de `topo` muda."""
+    topo_norm = os.path.normpath(topo)
+
     def liberar(_funcao, caminho, _erro):
         for p in (os.path.dirname(caminho), caminho):
-            if (p == topo or p.startswith(topo + os.sep)) and os.path.isdir(p) and not os.path.islink(p):
+            if (p == topo_norm or p.startswith(topo_norm + os.sep)) and os.path.isdir(p) and not os.path.islink(p):
                 try:
                     os.chmod(p, 0o700)
                 except OSError:
@@ -724,6 +804,17 @@ def _destravar(topo):
 
 def apagar(caminho):
     """Apaga um item sem seguir links nem mexer em montagens. Devolve False se sobrou algo."""
+    if os.path.islink(caminho):
+        pai = os.path.dirname(os.path.abspath(caminho))
+        if e_remoto(pai):
+            return False
+        try:
+            os.unlink(caminho)
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+        return not os.path.lexists(caminho)
     if e_remoto(caminho):
         return False
     try:
@@ -781,7 +872,9 @@ def limpar(escolhidos):
             # Só o que a pessoa viu: o que chegou depois à lixeira fica.
             for item in escolhidos.get(cat.id, []):
                 if item.dados[:1] == ("editar",):
-                    restaram += e_protegido(item.caminhos[0], pastas) or not editar(item.dados[1], item.caminhos[0])
+                    restaram += (e_remoto(item.caminhos[0])
+                                 or e_protegido(item.caminhos[0], pastas)
+                                 or not editar(item.dados[1], item.caminhos[0]))
                     continue
                 saiu = (not e_protegido(c, pastas) and apagar(c) for c in item.caminhos)
                 # Na lixeira, a anotação de onde o arquivo estava só sai se ele saiu.
