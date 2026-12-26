@@ -2094,6 +2094,12 @@ class Navegadores(unittest.TestCase):
         self.banco(p + "/Favicons", "create table outra (a int);")
         self.assertRaisesRegex(f.Falha, "ícones dos sites ficaram", navegadores.limpar, self.navegador(), ["historico"], [])
 
+    def test_zen_e_librewolf_nas_pastas_novas(self):
+        for pasta in (".zen/a", ".config/zen/b", ".librewolf/c", ".config/librewolf/librewolf/d"):
+            self.banco(f"{self.t}/{pasta}/places.sqlite", "create table moz_places (id integer primary key, url text);")
+        self.assertEqual([(n.nome, os.path.relpath(n.base, self.t)) for n in navegadores.listar()],
+                         [("LibreWolf", ".librewolf"), ("LibreWolf", ".config/librewolf/librewolf"), ("Zen", ".zen"), ("Zen", ".config/zen")])
+
     def test_brave_preserva_cartoes_e_favoritos(self):
         p = self.t + "/.config/BraveSoftware/Brave-Browser/Default"
         self.banco(p + "/History", "create table urls (url text); insert into urls values ('https://x.com/');")

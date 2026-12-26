@@ -25,8 +25,8 @@ MOZILLA = [
     ("Firefox", ("firefox",), ("firefox", "firefox-bin", "firefox-esr"),
      (".mozilla/firefox", ".config/mozilla/firefox", "snap/firefox/common/.mozilla/firefox",
       ".var/app/org.mozilla.firefox/.mozilla/firefox", ".var/app/org.mozilla.firefox/config/mozilla/firefox")),
-    ("LibreWolf", ("librewolf",), ("librewolf",), (".librewolf", ".var/app/io.gitlab.librewolf-community/.librewolf")),
-    ("Zen", ("zen-browser", "zen"), ("zen", "zen-bin"), (".zen", ".var/app/app.zen_browser.zen/.zen")),
+    ("LibreWolf", ("librewolf",), ("librewolf",), (".librewolf", ".config/librewolf/librewolf", ".var/app/io.gitlab.librewolf-community/.librewolf")),
+    ("Zen", ("zen-browser", "zen"), ("zen", "zen-bin", "zen-beta", "zen-twilight"), (".zen", ".config/zen", ".var/app/app.zen_browser.zen/.zen")),
     ("Waterfox", ("waterfox",), ("waterfox", "waterfox-bin"), (".waterfox", ".var/app/net.waterfox.waterfox/.waterfox")),
 ]
 CHROMIUM = [
