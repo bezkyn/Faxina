@@ -2,6 +2,14 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.22.0
+
+O Faxina chegou ao **NixOS**! ❄️ Quem trouxe foi o [@v1cferr](https://github.com/v1cferr).
+
+- **Experimente sem instalar**, com `nix run github:bezkyn/Faxina`. Para instalar pela configuração, veja o [guia do NixOS](docs/nixos.md).
+- **Cada tela respeita o NixOS.** O que vem da configuração aparece explicado, em vez de virar um botão que não funciona.
+- **Mais cuidado com as sobras.** Se o programa também veio do Nix ou do Home Manager, a pasta dele não aparece como sobra, em qualquer sistema.
+
 ## 0.21.2
 
 Consertos que valem para todos os sistemas. O primeiro é o mais importante.
