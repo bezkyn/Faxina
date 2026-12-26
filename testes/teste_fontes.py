@@ -3566,6 +3566,16 @@ class Remotos(unittest.TestCase):
             with self.assertRaises(OSError):
                 triturador.sobrescrever(loc_s, lambda _n: None, dev_esp=1)
 
+        # 9. '<rem>/..' resolve o pai mesmo quando 'pai' é montagem remota; guardar_sobras recusa destino remoto.
+        rem_par = os.path.join(self.t, "rem_par")
+        os.makedirs(rem_par, exist_ok=True)
+        gravar(os.path.join(self.t, "other_top.txt"), "KEEP")
+        mounts_rp = os.path.join(self.t, "mounts_rp")
+        gravar(mounts_rp, f"/dev/sda1 / ext4 rw 0 0\nsrv:/r1 {rem_par} nfs4 rw 0 0\nsrv:/r2 {rem_par}/.. nfs4 rw 0 0\n")
+        with mock.patch.object(limpeza, "_ler_montagens_ou_none", side_effect=lambda m=mounts_rp: orig_ler(mounts_rp)):
+            self.assertTrue(limpeza.e_remoto(os.path.join(self.t, "other_top.txt")))
+            self.assertEqual(backups.guardar_sobras([sobras.Sobra(sobras.CONFIGURACOES, loc_s, 4)], rem_par), [])
+
 
 if __name__ == "__main__":
     unittest.main()

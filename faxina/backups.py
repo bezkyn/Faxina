@@ -270,7 +270,7 @@ def guardar_sobras(sobras, pasta):
     from . import limpeza
     casa = os.path.expanduser("~")
     montagens = limpeza._ler_montagens_ou_none()
-    if montagens is None:
+    if montagens is None or limpeza._e_remoto_em(pasta, montagens):
         return []
     entram = [s for s in sobras if s.tipo != CACHE and not limpeza._e_remoto_em(s.caminho, montagens)]
     if not entram:

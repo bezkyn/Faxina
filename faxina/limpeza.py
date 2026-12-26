@@ -741,7 +741,7 @@ def _candidatos_ponto(ponto, tipo, remotos_lex=()):
     if tem_dd:
         try:
             if tipo in REMOTOS:
-                if not (".." in pai.split("/")) and any(_esta_sob_norm(pai, r) for r in remotos_lex):
+                if nome != ".." and not (".." in pai.split("/")) and any(_esta_sob_norm(pai, r) for r in remotos_lex):
                     return (p,)
                 real_dot = _normalizar_caminho(os.path.normpath(os.path.join(os.path.realpath(pai), nome)))
             else:
