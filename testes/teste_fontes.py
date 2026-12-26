@@ -523,6 +523,80 @@ class Inicio(unittest.TestCase):
 SNAPS = orfas.snaps_instalados  # o de verdade, antes de ser imitado
 
 
+class FlatpakDeArquivo(unittest.TestCase):
+    """Sem terminal, o Flatpak não pede a senha: só recusa. O .flatpak de um site parava em "Nada foi instalado"."""
+    CABECA = (b"flatpak\0\x01\0\x89\xe5\0u\x08\0ref\0\0\0\0\0app/ai.exemplo.artcraft-launcher/%s/stable\0\0s\x04\0\0metadata\0\0\0"
+              b"[Application]\nname=ai.exemplo.artcraft-launcher\n\n[Context]\nfilesystems=%s\n\n[Session Bus Policy]\n%s\n\0\0s\t\0appdata")
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.arquivo = t.name + "/artcraft-0.21-linux-x86_64.flatpak"
+
+    def olhar(self, maquina=None, pastas=b"xdg-download;", fala=b"org.kde.StatusNotifierWatcher=talk"):
+        with open(self.arquivo, "wb") as arq:
+            arq.write(self.CABECA % (maquina or os.uname().machine.encode(), pastas, fala))
+        with mock.patch.object(instalador, "tem_apoio", return_value=True):
+            return instalador.olhar(self.arquivo)
+
+    def test_le_nome_e_o_que_pede(self):
+        a = self.olhar()
+        self.assertEqual((a.nome, a.pacote, a.solto, a.impede), ("Artcraft launcher", "ai.exemplo.artcraft-launcher", False, ""))
+        self.assertTrue(self.olhar(pastas=b"home;").solto)
+        self.assertTrue(self.olhar(pastas=b"xdg-music;host:rw;").solto)
+        self.assertTrue(self.olhar(fala=b"org.freedesktop.Flatpak=talk").solto)
+        self.assertFalse(self.olhar(pastas=b"home:ro;").solto)
+        self.assertIn("processador", self.olhar(maquina=b"riscv64").impede)
+
+    def instalar(self, *respostas):
+        a, chamadas, fila = self.olhar(), [], list(respostas)
+        app = f.App(f.FLATPAK, a.pacote, "ArtCraft")
+
+        def rodar(args, **_):
+            chamadas.append(args)
+            return fila.pop(0)
+        with mock.patch.object(instalador, "rodar", side_effect=rodar), mock.patch.object(instalador.fontes, "listar_flatpak", side_effect=[[], [app]]):
+            try:
+                return instalador.instalar_flatpak(a), chamadas
+            except (f.Falha, f.Cancelado) as e:
+                return e, chamadas
+
+    def test_a_senha_e_pedida_pelo_sistema(self):
+        app, chamadas = self.instalar(resposta())
+        self.assertEqual(app.nome, "ArtCraft")
+        self.assertEqual([c[0] for c in chamadas], ["pkexec"])
+        self.assertIn("--bundle", chamadas[0][3])
+        self.assertIsInstance(self.instalar(resposta(126))[0], f.Cancelado)
+        self.assertRegex(str(self.instalar(resposta(1, erro="error: x already installed"))[0]), "já tem este programa")
+
+    def test_arquivo_novo_atualiza(self):
+        with mock.patch.object(instalador, "rodar", return_value=resposta()):
+            self.assertEqual(instalador.simular(self.olhar()).mudam, ["Artcraft launcher"])
+
+    def test_backup_guarda_o_programa_inteiro(self):
+        app, chamadas = f.App(f.FLATPAK, "ai.exemplo.Arte", "Arte", escopo="system"), []
+
+        def rodar(args, **_):
+            chamadas.append(args)
+            return resposta(saida={"--show-ref": "app/ai.exemplo.Arte/x86_64/stable\n", "--show-origin": self.origem + "\n"}.get(args[3] if len(args) > 3 else "", "")
+                            or "flathub\thttps://dl.flathub.org/repo/\narte-origin\t\n")
+        with mock.patch.object(backups, "rodar", side_effect=rodar), mock.patch.object(backups, "conferir_espaco"):
+            self.origem = "flathub"
+            self.assertNotIn("arquivo", backups.criar_flatpak(app, "/p", False))
+            self.origem = "arte-origin"
+            self.assertEqual(backups.criar_flatpak(app, "/p", False)["arquivo"], backups.SOLTO)
+        self.assertEqual(chamadas[-1][-4:], ["/var/lib/flatpak/repo", "/p/" + backups.SOLTO, "ai.exemplo.Arte", "stable"])
+        guardado = backups.Backup("/p", app, 0, "", 0, {"ref": "x", "origem": "arte-origin", "arquivo": backups.SOLTO, "somas": {backups.SOLTO: "s0"}})
+        with mock.patch.object(backups, "executar") as executar, mock.patch.object(backups.fontes, "ainda_instalado", return_value=True):
+            backups.reinstalar(guardado, ["pkexec"])
+        comando, com_senha = executar.call_args[0]
+        self.assertEqual((comando[0], comando[-2:], com_senha), ("pkexec", ["/p/" + backups.SOLTO, "s0"], True))
+
+    def test_snap_de_arquivo_nao_promete_backup(self):
+        with mock.patch.object(backups, "rodar", return_value=resposta(saida="Name Version Rev Tracking Publisher Notes\nx 1 x1 - - -\n")):
+            self.assertRaisesRegex(f.Falha, "veio de um arquivo", backups.criar_snap, f.App(f.SNAP, "x", "X"), "/p")
+
+
 class Orfas(unittest.TestCase):
     ANTIGO = 1_700_000_000
 
@@ -1102,7 +1176,8 @@ class Backups(unittest.TestCase):
         gravar(dados + "/config/a", "antigo")
         gravar(dados + "/cache/b", "x")
         app = f.App(f.FLATPAK, "org.x.Y", "Y", escopo="user")
-        with mock.patch.object(backups, "rodar", side_effect=[resposta(saida="app/org.x.Y/x86_64/stable\n"), resposta(saida="flathub\n")]):
+        with mock.patch.object(backups, "rodar", side_effect=[resposta(saida="app/org.x.Y/x86_64/stable\n"), resposta(saida="flathub\n"),
+                                                               resposta(saida="flathub\thttps://dl.flathub.org/repo/\n")]):
             b = backups.criar(app, apagar_dados=True)
         gravar(dados + "/config/a", "novo")
         with mock.patch.object(backups, "rodar", return_value=resposta()) as rodar, \
