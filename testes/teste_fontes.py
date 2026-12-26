@@ -3063,6 +3063,148 @@ class Jogos(unittest.TestCase):
             self.assertEqual(limpeza.pasta_cache(), jogos._pasta_cache())
         os.unlink(nv)
 
+    def test_r2_vdf_iterativo_fifo_nul_xdg_flatpak_toctou_rodando_e_mutantes(self):
+        from faxina import jogos
+        # 1. _parse_vdf iterativo rejeita aninhamento profundo sem RecursionError; rejeita NUL, '}' solto e string aberta; preserva escape desconhecido.
+        profundo = ('"a" {' * 1200) + ('}' * 1200)
+        self.assertIsNone(jogos._parse_vdf(profundo))
+        self.assertIsNone(jogos._parse_vdf('"libraryfolders" { "0" { "path" "/tmp/bad\x00path" } }'))
+        self.assertIsNone(jogos._parse_vdf('"a" "b" }'))
+        self.assertIsNone(jogos._parse_vdf('"a" "b'))
+        self.assertEqual(jogos._parse_vdf('"k" "/tmp/a\\xb"'), [("k", r"/tmp/a\xb")])
+
+        # 2. _ler_vdf_arquivo() recusa FIFO sem travar, symlink, UTF-8 inválido e arquivo > MAX_VDF_BYTES.
+        fifo = os.path.join(self.t, "fifo.vdf")
+        os.mkfifo(fifo)
+        self.assertIsNone(jogos._ler_vdf_arquivo(fifo))
+        bad_utf8 = os.path.join(self.t, "bad.vdf")
+        with open(bad_utf8, "wb") as arq:
+            arq.write(b'"a" "\xff\xfe"')
+        self.assertIsNone(jogos._ler_vdf_arquivo(bad_utf8))
+        real_vdf = os.path.join(self.t, "real.vdf")
+        gravar(real_vdf, '"k" "v"')
+        sym_vdf = os.path.join(self.t, "sym.vdf")
+        os.symlink(real_vdf, sym_vdf)
+        self.assertIsNone(jogos._ler_vdf_arquivo(sym_vdf))
+        with mock.patch.object(jogos, "MAX_VDF_BYTES", 4):
+            self.assertIsNone(jogos._ler_vdf_arquivo(real_vdf))
+
+        # 3. _pasta_xdg / _xdg_dir rejeitam symlink + '..' apontando para '/' ou HOME.
+        sym_root = os.path.join(self.t, "sym_root")
+        sym_home = os.path.join(self.t, "sym_home")
+        os.symlink("/", sym_root)
+        os.symlink(self.t, sym_home)
+        for ruim in (f"{sym_root}/etc/..", f"{sym_home}/x/..", sym_home, "/", self.t):
+            with mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=ruim):
+                self.assertEqual(limpeza.pasta_cache(), os.path.join(self.t, ".cache"), ruim)
+                self.assertEqual(jogos._pasta_cache(), os.path.join(self.t, ".cache"), ruim)
+
+        # 4. _raizes_steam() recusa ~/.steam/steam -> HOME, fuga de HOME e ~/.local/share symlinked.
+        steam_dir = os.path.join(self.t, ".steam")
+        os.makedirs(steam_dir, exist_ok=True)
+        steam_link = os.path.join(steam_dir, "steam")
+        os.symlink(self.t, steam_link)
+        self.assertNotIn(self.t, jogos._raizes_steam())
+        os.unlink(steam_link)
+        fora_st = os.path.join(self.t, "..", "fora_steam_nao_existe")
+        os.symlink(fora_st, steam_link)
+        self.assertEqual(jogos._raizes_steam(), [])
+        os.unlink(steam_link)
+
+        # 5. Flatpak Lutris e Bottles ficam só em jogos_cache (sem dupla contagem em cache).
+        lut_fp = os.path.join(self.t, ".var", "app", "net.lutris.Lutris", "cache", "lutris", "banners", "a.png")
+        bot_fp = os.path.join(self.t, ".var", "app", "com.usebottles.bottles", "cache", "dxvk", "b.bin")
+        gravar(lut_fp, b"L" * 4096)
+        gravar(bot_fp, b"B" * 4096)
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=self.t + "/.cache"):
+            caminhos_cache = [c for it in limpeza.itens("cache") for c in it.caminhos]
+            self.assertNotIn(os.path.dirname(os.path.dirname(lut_fp)), caminhos_cache)
+            self.assertNotIn(os.path.dirname(bot_fp), caminhos_cache)
+            caminhos_jogos = [c for it in limpeza.itens("jogos_cache") for c in it.caminhos]
+            self.assertIn(os.path.dirname(lut_fp), caminhos_jogos)
+            self.assertIn(os.path.dirname(bot_fp), caminhos_jogos)
+
+        # 6. cache_seguro_para_apagar() recusa arquivo fora da allow-list (ex.: ~/.ssh/id_ed25519).
+        ssh_key = os.path.join(self.t, ".ssh", "id_ed25519")
+        gravar(ssh_key, "KEY")
+        self.assertFalse(jogos.cache_seguro_para_apagar(ssh_key))
+
+        # 7. Anti-TOCTOU dir_fd em jogos_cache: troca de pai por symlink após validação não apaga vítima.
+        mesa = os.path.join(self.t, ".cache", "mesa_shader_cache")
+        gravar(os.path.join(mesa, "a"), "1")
+        vit = os.path.join(self.t, "vit_nv")
+        gravar(os.path.join(vit, "GLCache", "KEEP.txt"), "VIVA")
+        nv = os.path.join(self.t, ".cache", "nvidia")
+        os.makedirs(os.path.join(nv, "GLCache"), exist_ok=True)
+        gravar(os.path.join(nv, "GLCache", "x"), "1")
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=self.t + "/.cache"):
+            self.assertTrue(jogos.cache_seguro_para_apagar(os.path.join(nv, "GLCache")))
+            shutil.rmtree(nv)
+            os.symlink(vit, nv)
+            self.assertFalse(limpeza._apagar_jogo_cache(os.path.join(nv, "GLCache"), self.t))
+            self.assertTrue(os.path.exists(os.path.join(vit, "GLCache", "KEEP.txt")))
+        os.unlink(nv)
+
+        # 8. jogos_dados TOCTOU: compatdata trocado por symlink não chama gio trash.
+        st_root = os.path.join(self.t, ".local", "share", "Steam")
+        gravar(os.path.join(st_root, "steamapps", "libraryfolders.vdf"), f'"libraryfolders" {{ "0" {{ "path" "{st_root}" }} }}')
+        compat = os.path.join(st_root, "steamapps", "compatdata")
+        pfx = os.path.join(compat, "300")
+        gravar(os.path.join(pfx, "pfx"), "1")
+        vit_c = os.path.join(self.t, "vit_compat")
+        gravar(os.path.join(vit_c, "300", "SAVE"), "KEEP")
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_DATA_HOME=self.t + "/.local/share"):
+            itens_o = jogos.itens_prefixos_orfaos()
+            self.assertEqual([i.caminhos[0] for i in itens_o], [pfx])
+            shutil.rmtree(compat)
+            os.symlink(vit_c, compat)
+            with mock.patch.object(limpeza, "rodar") as rodar:
+                self.assertEqual(limpeza.limpar({"jogos_dados": itens_o}), 1)
+                rodar.assert_not_called()
+            self.assertTrue(os.path.exists(os.path.join(vit_c, "300", "SAVE")))
+
+        # 9. rodando(): PrismLauncher case-insensitive, Bottles/Lutris em Python, sem falso positivo em python3 -c.
+        proc = os.path.join(self.t, "fake_proc_r2")
+        gravar(os.path.join(proc, "10", "comm"), "PrismLauncher\n")
+        self.assertTrue(limpeza.rodando(("prismlauncher",), proc))
+        gravar(os.path.join(proc, "11", "comm"), "python3\n")
+        with open(os.path.join(proc, "11", "cmdline"), "wb") as arq:
+            arq.write(b"python3\x00/app/bin/bottles\x00")
+        self.assertTrue(limpeza.rodando(("bottles",), proc))
+        with open(os.path.join(proc, "11", "cmdline"), "wb") as arq:
+            arq.write(b"python3\x00-c\x00print('lutris')\x00")
+        self.assertFalse(limpeza.rodando(("lutris",), proc))
+        with open(os.path.join(proc, "11", "cmdline"), "wb") as arq:
+            arq.write(b"python3\x00-m\x00lutris\x00")
+        self.assertTrue(limpeza.rodando(("lutris",), proc))
+
+        # 10. Mata M10/M11/M14/M15/M20: VDF dup path, bloco sem path, _seguro mount/protegido, appmanifest symlink.
+        lib_dup = os.path.join(self.t, "lib_dup")
+        gravar(os.path.join(lib_dup, "steamapps", "libraryfolders.vdf"),
+               f'"libraryfolders" {{ "0" {{ "path" "{lib_dup}" "path" "{lib_dup}" }} }}')
+        self.assertIsNone(jogos.ler_bibliotecas_steam(lib_dup))
+        gravar(os.path.join(lib_dup, "steamapps", "libraryfolders.vdf"),
+               '"libraryfolders" { "0" { "label" "sem_path" } }')
+        self.assertIsNone(jogos.ler_bibliotecas_steam(lib_dup))
+        alvo_m = os.path.join(self.t, "alvo_m")
+        os.makedirs(alvo_m, exist_ok=True)
+        with mock.patch.object(jogos.os.path, "ismount", return_value=True):
+            self.assertFalse(jogos._seguro(alvo_m, [], self.t))
+        self.assertFalse(jogos._seguro(alvo_m, [alvo_m], self.t))
+        acf_sym = os.path.join(lib_dup, "steamapps", "appmanifest_55.acf")
+        os.symlink(os.path.join(self.t, "real.vdf"), acf_sym)
+        self.assertIsNone(jogos.appids_instalados([lib_dup]))
+
+        # 11. HERONITE_DATA_DIR funciona sob HOME symlinked.
+        real_h = os.path.join(self.t, "real_h")
+        link_h = os.path.join(self.t, "link_h")
+        os.makedirs(real_h)
+        os.symlink(real_h, link_h)
+        hd = os.path.join(link_h, "custom_heronite")
+        gravar(os.path.join(hd, ".heronite", "cache", "img", "a.png"), b"H" * 4096)
+        with mock.patch.dict(os.environ, HOME=link_h, XDG_CACHE_HOME=link_h + "/.cache", HERONITE_DATA_DIR=hd):
+            self.assertEqual(len(jogos._pastas_heronite()), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

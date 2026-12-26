@@ -96,12 +96,14 @@ def _pasta_xdg(nome, *padrao):
     valor = os.environ.get(nome, "").strip()
     if not valor or not os.path.isabs(valor):
         return casa(*padrao)
-    norm = os.path.normpath(valor)
-    home_norm = os.path.normpath(os.path.abspath(casa()))
-    if norm in ("/", home_norm):
-        return casa(*padrao)
     if ".." in valor.split(os.sep):
-        return os.path.realpath(valor)
+        return casa(*padrao)
+    norm = os.path.normpath(valor)
+    home_abs = os.path.abspath(casa())
+    home_real = os.path.realpath(home_abs)
+    real = os.path.realpath(norm)
+    if norm in ("/", home_abs, home_real) or real in ("/", home_real):
+        return casa(*padrao)
     return norm
 
 
@@ -566,18 +568,32 @@ def itens_dos_programas():
 
 
 def rodando(nomes, raiz="/proc"):
-    alvos_comm = {n for n in nomes} | {n[:15] for n in nomes if len(n) > 15}
-    checar_lutris_py = "lutris" in nomes
+    alvos_cf = {n.casefold() for n in nomes}
+    alvos_comm = alvos_cf | {n[:15] for n in alvos_cf if len(n) > 15}
+    checar_py = alvos_cf & {"lutris", "bottles"}
     for pid in filter(str.isdigit, os.listdir(raiz)):
         try:
             with open(f"{raiz}/{pid}/comm", encoding="utf-8", errors="replace") as arq:
-                comm = arq.read().strip()
+                comm = arq.read().strip().casefold()
             if comm in alvos_comm:
                 return True
-            if checar_lutris_py and comm.startswith("python"):
+            if checar_py and comm.startswith("python"):
                 with open(f"{raiz}/{pid}/cmdline", "rb") as arq:
-                    if b"lutris" in arq.read(4096):
+                    args = [a.decode("utf-8", errors="ignore") for a in arq.read(4096).split(b"\x00") if a]
+                for idx, arg in enumerate(args[1:], start=1):
+                    if arg in ("-c", "-"):
+                        break
+                    if arg == "-m" and idx + 1 < len(args):
+                        mod = args[idx + 1].split(".", 1)[0].casefold()
+                        if mod in checar_py:
+                            return True
+                        break
+                    if arg.startswith("-"):
+                        continue
+                    base = os.path.basename(arg).removesuffix(".py").casefold()
+                    if base in checar_py:
                         return True
+                    break
         except OSError:
             continue
     return False
@@ -659,9 +675,15 @@ def itens(cat):
                 detalhe = f"De {dia(c)}"
             achados.append(Item(nome, detalhe, ocupado(c), [c]))
         if cat == "cache":
+            from . import jogos
             for pasta in glob.glob(casa(".var/app/*/cache")):
-                # tmp está em uso enquanto o aplicativo está aberto.
-                partes = [c for c in dentro(pasta) if mantivel(c) and os.path.basename(c) not in ("tmp", *MODELOS)]
+                # tmp está em uso enquanto o aplicativo está aberto; caches de launchers ficam em jogos_cache.
+                partes = [
+                    c for c in dentro(pasta)
+                    if mantivel(c)
+                    and os.path.basename(c) not in ("tmp", *MODELOS)
+                    and not jogos.e_cache_jogo_flatpak(c)
+                ]
                 if partes:
                     achados.append(Item(pasta.split(os.sep)[-2], "Cache do Flatpak", sum(map(ocupado, partes)), partes, curto(pasta)))
     pastas = [*sempre_protegidas(), *config.protegidas()]
@@ -696,6 +718,84 @@ def _destravar(topo):
                 except OSError:
                     pass
     return liberar
+
+
+def _apagar_arvore_fd(dir_fd, dev_raiz):
+    try:
+        os.chmod(dir_fd, 0o700)
+    except OSError:
+        pass
+    for nome in os.listdir(dir_fd):
+        st = os.lstat(nome, dir_fd=dir_fd)
+        if stat.S_ISDIR(st.st_mode):
+            if st.st_dev != dev_raiz:
+                raise OSError("ponto de montagem interno")
+            sub_fd = os.open(nome, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
+            try:
+                _apagar_arvore_fd(sub_fd, dev_raiz)
+            finally:
+                os.close(sub_fd)
+            os.rmdir(nome, dir_fd=dir_fd)
+        else:
+            os.unlink(nome, dir_fd=dir_fd)
+
+
+def _apagar_jogo_cache(caminho, raiz):
+    """Apaga item de jogos_cache ancorado por `dir_fd` a partir de `raiz`, sem seguir symlinks (anti-TOCTOU)."""
+    if tem_montagem(caminho):
+        return False
+    raiz_abs = os.path.abspath(raiz)
+    alvo_abs = os.path.abspath(caminho)
+    try:
+        rel = os.path.relpath(alvo_abs, raiz_abs)
+    except ValueError:
+        return False
+    if rel in (".", "..") or rel.startswith(".." + os.sep):
+        return False
+    partes = [p for p in rel.split(os.sep) if p and p != "."]
+    if not partes or ".." in partes:
+        return False
+    flags_dir = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fds = []
+    try:
+        home_abs = os.path.abspath(casa())
+        if raiz_abs != home_abs and os.path.realpath(raiz_abs) != os.path.realpath(home_abs):
+            if os.path.realpath(raiz_abs) != os.path.normpath(raiz_abs):
+                return False
+        cur_fd = os.open(raiz_abs, os.O_RDONLY | os.O_DIRECTORY)
+        fds.append(cur_fd)
+        for parte in partes[:-1]:
+            cur_fd = os.open(parte, flags_dir, dir_fd=cur_fd)
+            fds.append(cur_fd)
+        pai_fd = cur_fd
+        alvo_nome = partes[-1]
+        st = os.lstat(alvo_nome, dir_fd=pai_fd)
+        if stat.S_ISLNK(st.st_mode):
+            return False
+        if stat.S_ISDIR(st.st_mode):
+            pai_dev = os.fstat(pai_fd).st_dev
+            alvo_fd = os.open(alvo_nome, flags_dir, dir_fd=pai_fd)
+            fds.append(alvo_fd)
+            alvo_dev = os.fstat(alvo_fd).st_dev
+            if alvo_dev != pai_dev:
+                return False
+            _apagar_arvore_fd(alvo_fd, alvo_dev)
+            os.close(alvo_fd)
+            fds.pop()
+            os.rmdir(alvo_nome, dir_fd=pai_fd)
+        else:
+            os.unlink(alvo_nome, dir_fd=pai_fd)
+        return True
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    finally:
+        for fd in reversed(fds):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
 def apagar(caminho):
@@ -750,13 +850,13 @@ def limpar(escolhidos):
             tirar_flatpaks(escolhidos["flatpaks"])
         except Falha as e:
             falha = f"{falha} {e}".strip()
-    orfaos_atuais = None
-    if escolhidos.get("jogos_dados"):
-        from . import jogos
-        orfaos_atuais = {p for it in jogos.itens_prefixos_orfaos() for p in it.caminhos}
     for cat in CATEGORIAS:
         if not cat.raiz and cat.id != "flatpaks":
             # Só o que a pessoa viu: o que chegou depois à lixeira fica.
+            orfaos_atuais = None
+            if cat.id == "jogos_dados" and escolhidos.get("jogos_dados"):
+                from . import jogos
+                orfaos_atuais = {p for it in jogos.itens_prefixos_orfaos() for p in it.caminhos}
             for item in escolhidos.get(cat.id, []):
                 if item.dados[:1] == ("editar",):
                     restaram += e_protegido(item.caminhos[0], pastas) or not editar(item.dados[1], item.caminhos[0])
@@ -765,11 +865,13 @@ def limpar(escolhidos):
                     restaram += 1
                     continue
                 if cat.id == "jogos_dados":
+                    from . import jogos
+                    if rodando(("steam", "steamwebhelper", "wineserver", "gamescope", "reaper")):
+                        restaram += 1
+                        continue
                     falhou_item = False
                     for c in item.caminhos:
-                        if (not os.path.isabs(c) or c not in (orfaos_atuais or set())
-                                or os.path.islink(c) or os.path.ismount(c)
-                                or tem_montagem(c) or e_protegido(c, pastas)):
+                        if c not in (orfaos_atuais or set()) or not jogos.prefixo_orfao_seguro(c, pastas):
                             falhou_item = True
                             continue
                         r = rodar(["gio", "trash", "--", c], tempo=600)
@@ -779,7 +881,15 @@ def limpar(escolhidos):
                     continue
                 if cat.id == "jogos_cache":
                     from . import jogos
-                    saiu = [not e_protegido(c, pastas) and jogos.cache_seguro_para_apagar(c) and apagar(c) for c in item.caminhos]
+
+                    def _apagar_um_jogo_cache(c):
+                        if e_protegido(c, pastas):
+                            return False
+                        raiz_c = jogos._raiz_cache_permitida(c)
+                        if raiz_c is None or not jogos.cache_seguro_para_apagar(c):
+                            return False
+                        return _apagar_jogo_cache(c, raiz_c)
+                    saiu = [_apagar_um_jogo_cache(c) for c in item.caminhos]
                     restaram += not all(saiu)
                     continue
                 saiu = (not e_protegido(c, pastas) and apagar(c) for c in item.caminhos)

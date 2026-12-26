@@ -3,6 +3,7 @@
 
 import os
 import re
+import stat
 
 from . import config, limpeza
 
@@ -32,16 +33,7 @@ def _casa(*partes):
 
 
 def _xdg_dir(nome, *padrao):
-    valor = os.environ.get(nome, "").strip()
-    if not valor or not os.path.isabs(valor):
-        return _casa(*padrao)
-    norm = os.path.normpath(valor)
-    home_norm = os.path.normpath(os.path.abspath(_casa()))
-    if norm in ("/", home_norm):
-        return _casa(*padrao)
-    if ".." in valor.split(os.sep):
-        return os.path.realpath(valor)
-    return norm
+    return limpeza._pasta_xdg(nome, *padrao)
 
 
 def _pasta_cache():
@@ -73,7 +65,8 @@ def _sem_symlink_no_caminho(caminho, raiz=None):
     if rel == ".." or rel.startswith(".." + os.sep):
         return False
     home_abs = os.path.abspath(_casa())
-    if base != home_abs and os.path.realpath(alvo) != os.path.normpath(alvo):
+    home_real = os.path.realpath(home_abs)
+    if base != home_abs and os.path.realpath(base) != home_real and os.path.realpath(alvo) != os.path.normpath(alvo):
         return False
     if rel == ".":
         return True
@@ -107,8 +100,20 @@ def e_cache_jogo(caminho):
     return alvo in aninhados
 
 
+def e_cache_jogo_flatpak(caminho):
+    """Verdadeiro se `caminho` é cache Flatpak de launcher gerenciado em jogos_cache."""
+    alvo = os.path.abspath(caminho)
+    lutris_fp = os.path.abspath(_casa(".var", "app", "net.lutris.Lutris", "cache", "lutris"))
+    bottles_fp = os.path.abspath(_casa(".var", "app", "com.usebottles.bottles", "cache"))
+    return (
+        alvo == lutris_fp or alvo.startswith(lutris_fp + os.sep)
+        or alvo == bottles_fp or alvo.startswith(bottles_fp + os.sep)
+    )
+
+
 def _raizes_steam():
-    home_real = os.path.realpath(_casa())
+    home_abs = os.path.abspath(_casa())
+    home_real = os.path.realpath(home_abs)
     candidatas = [
         (os.path.join(_pasta_dados(), "Steam"), False),
         (_casa(".steam", "steam"), True),
@@ -116,14 +121,21 @@ def _raizes_steam():
     ]
     vistas, achadas = set(), []
     for c, permitir_link_interno in candidatas:
+        raiz = _raiz_usuario(c)
         if os.path.islink(c):
             if not permitir_link_interno:
                 continue
-            real_link = os.path.realpath(c)
-            if real_link != home_real and not real_link.startswith(home_real + os.sep):
+            if not _sem_symlink_no_caminho(os.path.dirname(c), raiz):
                 continue
+            real_link = os.path.realpath(c)
+            if not real_link.startswith(home_real + os.sep):
+                continue
+        elif not _sem_symlink_no_caminho(c, raiz):
+            continue
         if os.path.isdir(c):
             real = os.path.realpath(c)
+            if real == home_real or real == "/":
+                continue
             if real not in vistas:
                 vistas.add(real)
                 achadas.append(real)
@@ -136,9 +148,13 @@ def _pastas_heronite_com_raiz():
     extra = os.environ.get("HERONITE_DATA_DIR", "").strip()
     if extra and os.path.isabs(extra):
         extra_norm = os.path.normpath(extra)
-        home_norm = os.path.normpath(os.path.abspath(_casa()))
-        if extra_norm not in ("/", home_norm) and ".." not in extra.split(os.sep):
-            candidatas.append((os.path.join(extra_norm, ".heronite", "cache"), extra_norm))
+        home_abs = os.path.abspath(_casa())
+        home_real = os.path.realpath(home_abs)
+        if (extra_norm not in ("/", home_abs, home_real)
+                and ".." not in extra.split(os.sep)
+                and os.path.realpath(extra_norm) not in ("/", home_real)):
+            raiz_extra = home_abs if extra_norm.startswith(home_abs + os.sep) else extra_norm
+            candidatas.append((os.path.join(extra_norm, ".heronite", "cache"), raiz_extra))
     vistas, achadas = set(), []
     for c, raiz in candidatas:
         if _sem_symlink_no_caminho(c, raiz) and os.path.isdir(c):
@@ -195,11 +211,12 @@ def _desescapar_vdf(valor):
     return re.sub(r'\\(["\\])', r"\1", valor)
 
 
-MAX_VDF_BYTES = 16 * 1024 * 1024
+MAX_VDF_BYTES = 2 * 1024 * 1024
+MAX_VDF_DEPTH = 32
 
 
 def _tokenizar_vdf(texto):
-    """Tokeniza Valve KeyValues (VDF/ACF). Devolve None se houver string aberta ou token inválido."""
+    """Tokeniza Valve KeyValues (VDF/ACF). Devolve None se houver string aberta, NUL ou token inválido."""
     tokens = []
     i, n = 0, len(texto)
     if texto.startswith("\ufeff"):
@@ -224,10 +241,14 @@ def _tokenizar_vdf(texto):
             fechou = False
             while i < n:
                 c = texto[i]
+                if c == "\x00":
+                    return None
                 if c == "\\":
                     if i + 1 >= n:
                         return None
                     prox = texto[i + 1]
+                    if prox == "\x00":
+                        return None
                     if prox in ('"', "\\"):
                         buf.append(prox)
                     elif prox == "n":
@@ -235,7 +256,7 @@ def _tokenizar_vdf(texto):
                     elif prox == "t":
                         buf.append("\t")
                     else:
-                        buf.append(prox)
+                        buf.append("\\" + prox)
                     i += 2
                     continue
                 if c == '"':
@@ -253,55 +274,64 @@ def _tokenizar_vdf(texto):
 
 
 def _parse_vdf(texto):
-    """Converte VDF/ACF em lista de pares (chave_cf, valor) preservando duplicatas; None se inválido."""
+    """Converte VDF/ACF em lista de pares (chave_cf, valor) preservando duplicatas (iterativo, limite de profundidade)."""
     tokens = _tokenizar_vdf(texto)
     if not tokens:
         return None
-    pos = [0]
-
-    def ler_bloco(no_topo=False):
-        pares = []
-        while pos[0] < len(tokens):
-            tipo, val = tokens[pos[0]]
-            if tipo == "}":
-                if no_topo:
-                    return None
-                pos[0] += 1
-                return pares
-            if tipo != "str":
+    raiz = []
+    pilha = [(raiz, None)]  # (lista_atual, chave_aberta_no_pai)
+    pos = 0
+    total = len(tokens)
+    while pos < total:
+        tipo, val = tokens[pos]
+        if tipo == "}":
+            if len(pilha) == 1:
                 return None
-            chave = val.casefold()
-            pos[0] += 1
-            if pos[0] >= len(tokens):
-                return None
-            t_val, v_val = tokens[pos[0]]
-            if t_val == "str":
-                pares.append((chave, v_val))
-                pos[0] += 1
-            elif t_val == "{":
-                pos[0] += 1
-                sub = ler_bloco(False)
-                if sub is None:
-                    return None
-                pares.append((chave, sub))
-            else:
-                return None
-        if not no_topo:
+            pilha.pop()
+            pos += 1
+            continue
+        if tipo != "str":
             return None
-        return pares
-
-    return ler_bloco(True)
+        chave = val.casefold()
+        pos += 1
+        if pos >= total:
+            return None
+        t_val, v_val = tokens[pos]
+        if t_val == "str":
+            pilha[-1][0].append((chave, v_val))
+            pos += 1
+        elif t_val == "{":
+            if len(pilha) >= MAX_VDF_DEPTH:
+                return None
+            sub = []
+            pilha[-1][0].append((chave, sub))
+            pilha.append((sub, chave))
+            pos += 1
+        else:
+            return None
+    if len(pilha) != 1:
+        return None
+    return raiz
 
 
 def _ler_vdf_arquivo(caminho):
+    fd = -1
     try:
-        st = os.lstat(caminho)
-        if st.st_size > MAX_VDF_BYTES:
+        fd = os.open(caminho, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_VDF_BYTES:
             return None
-        with open(caminho, encoding="utf-8", errors="replace") as arq:
+        with os.fdopen(fd, "r", encoding="utf-8", errors="strict") as arq:
+            fd = -1
             texto = arq.read(MAX_VDF_BYTES + 1)
-    except OSError:
+    except (OSError, UnicodeDecodeError, ValueError):
         return None
+    finally:
+        if fd != -1:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
     if len(texto) > MAX_VDF_BYTES:
         return None
     return _parse_vdf(texto)
@@ -574,38 +604,105 @@ def itens_cache():
 
     cache_home = _pasta_cache()
     cache_raiz = _raiz_usuario(cache_home)
+    shader_procs = ("steam", "steamwebhelper", "wineserver", "gamescope", "reaper")
+    shader_ativo = "Feche jogos ou a Steam antes." if limpeza.rodando(shader_procs) else ""
     for rel in CACHE_SHADERS:
         alvo = os.path.join(cache_home, rel)
         if _seguro(alvo, protegidas, cache_raiz):
             tam = limpeza.tamanho_se_conteudo(alvo)
             if tam > 0:
+                detalhe = f"Cache de compilação de shaders (recriável). {shader_ativo}".strip()
                 achados.append(
                     limpeza.Item(
                         f"Shaders GPU: {rel}",
-                        "Cache de compilação de shaders (recriável)",
+                        detalhe,
                         tam,
                         [alvo],
                         limpeza.curto(alvo),
+                        dados=("processos", shader_procs),
                     )
                 )
 
     return achados
 
 
-def cache_seguro_para_apagar(caminho):
-    """Revalida symlink pai, montagem e proteção antes de apagar item de jogos_cache."""
-    protegidas = [*limpeza.sempre_protegidas(), *config.protegidas()]
-    raiz = _raiz_usuario(caminho)
+def _raiz_cache_permitida(caminho):
+    """Confere se `caminho` pertence a um alvo conhecido de jogos_cache e devolve sua raiz confiável."""
+    alvo = os.path.abspath(caminho)
+    if ".." in caminho.split(os.sep):
+        return None
     for steam in _raizes_steam():
-        if caminho == steam or caminho.startswith(steam + os.sep):
-            raiz = steam
-            break
-    else:
-        for _, r_h in _pastas_heronite_com_raiz():
-            if caminho == r_h or caminho.startswith(r_h + os.sep):
-                raiz = r_h
-                break
+        for rel in ("config/htmlcache", "appcache/httpcache", "logs", "dumps"):
+            if alvo == os.path.normpath(os.path.join(steam, rel)):
+                return steam
+        shaders = os.path.normpath(os.path.join(steam, "steamapps", "shadercache"))
+        if os.path.dirname(alvo) == shaders:
+            return steam
+    for base_h, raiz_h in _pastas_heronite_com_raiz():
+        if os.path.dirname(alvo) == os.path.abspath(base_h):
+            return raiz_h
+    launchers = _pastas_launchers()
+    for base in launchers["Heroic"]:
+        b_abs = os.path.abspath(base)
+        for rel in ("Cache", "Code Cache", "GPUCache", "DawnCache", "images-cache", "logs", "Crashpad/reports"):
+            if alvo == os.path.normpath(os.path.join(b_abs, rel)):
+                return _raiz_usuario(base)
+    for base in launchers["Lutris"]:
+        b_abs = os.path.abspath(base)
+        if os.path.basename(b_abs) == "logs":
+            if os.path.dirname(alvo) == b_abs:
+                return _raiz_usuario(base)
+        else:
+            for rel in LUTRIS_CACHE_PERMITIDOS:
+                if alvo == os.path.normpath(os.path.join(b_abs, rel)):
+                    return _raiz_usuario(base)
+    for nome_extra in ("Bottles", "Prism Launcher"):
+        for base in launchers[nome_extra]:
+            if os.path.dirname(alvo) == os.path.abspath(base):
+                return _raiz_usuario(base)
+    cache_home = os.path.abspath(_pasta_cache())
+    for rel in CACHE_SHADERS:
+        if alvo == os.path.normpath(os.path.join(cache_home, rel)):
+            return _raiz_usuario(cache_home)
+    return None
+
+
+def cache_seguro_para_apagar(caminho):
+    """Revalida allow-list, symlink pai, montagem e proteção antes de apagar item de jogos_cache."""
+    raiz = _raiz_cache_permitida(caminho)
+    if raiz is None:
+        return False
+    protegidas = [*limpeza.sempre_protegidas(), *config.protegidas()]
     return _seguro(caminho, protegidas, raiz)
+
+
+def prefixo_orfao_seguro(caminho, protegidas):
+    """Revalida biblioteca dona, ausência de symlink nos pais, montagem e AppID imediatamente antes da Lixeira."""
+    if not os.path.isabs(caminho) or ".." in caminho.split(os.sep):
+        return False
+    if os.path.islink(caminho) or os.path.ismount(caminho) or limpeza.tem_montagem(caminho):
+        return False
+    if limpeza.e_protegido(caminho, protegidas):
+        return False
+    alvo = os.path.abspath(caminho)
+    for steam in _raizes_steam():
+        bibliotecas, apps_vdf = _ler_libraryfolders_info(steam)
+        if not bibliotecas:
+            continue
+        instalados = appids_instalados(bibliotecas)
+        if instalados is None:
+            continue
+        if apps_vdf:
+            instalados |= apps_vdf
+        for lib in bibliotecas:
+            compat = os.path.normpath(os.path.join(lib, "steamapps", "compatdata"))
+            if os.path.dirname(alvo) != compat:
+                continue
+            appid = _appid_valido(os.path.basename(alvo))
+            if not appid or int(appid) >= APPID_NAO_STEAM or appid in instalados:
+                return False
+            return _sem_symlink_no_caminho(alvo, lib) and os.path.isdir(alvo)
+    return False
 
 
 def itens_prefixos_orfaos():
