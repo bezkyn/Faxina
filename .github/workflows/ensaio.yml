@@ -50,8 +50,26 @@ jobs:
                   if b.count(b"assword:")>n: n+=1; time.sleep(.5); os.write(fd,sys.argv[2].encode()+b"\n")
           print("PEDIU SENHA",n,"VEZES"); print(b.decode(errors="replace")[-2500:])
           X
-          for m in velho novo novo; do echo "######## $m"; python3 pty_.py $m segredo9; done
-          echo "######## senha errada"; sudo flatpak uninstall -y --noninteractive $A >/dev/null; python3 pty_.py novo errada
+          cat > q.py <<'X'
+          import pty,os,sys,select,time
+          pid,fd=pty.fork()
+          if pid==0: os.execvp("bash",["bash","-c",sys.argv[1]])
+          t=time.time(); b=b""; n=0
+          while time.time()-t<150:
+              r,_,_=select.select([fd],[],[],5)
+              if r:
+                  try: x=os.read(fd,4096)
+                  except OSError: break
+                  if not x: break
+                  b+=x
+                  if b.count(b"assword:")>n: n+=1; time.sleep(.5); os.write(fd,b"segredo9\n")
+          print("PEDIU",n); print(b.decode(errors="replace")[-1800:])
+          X
+          id; getent group sudo; cat /etc/polkit-1/rules.d/* /usr/share/polkit-1/rules.d/* 2>/dev/null | head -60; pkaction --version; which pkttyagent
+          echo "#### pkcheck"; python3 q.py 'pkttyagent --process $$ & sleep 2; exec pkcheck --action-id org.freedesktop.Flatpak.configure-remote --process $$ -u'
+          for f in "--noninteractive" ""; do echo "#### flatpak [$f]"; python3 q.py "pkttyagent --process \$\$ & sleep 2; exec flatpak install -y $f --bundle '/tmp/um dois.flatpak'"; done
+          echo "#### de novo por cima"; python3 q.py "pkttyagent --process \$\$ & sleep 2; exec flatpak install -y --bundle '/tmp/um dois.flatpak'"
+          flatpak list --app; sudo journalctl -u polkit --no-pager | tail -20
           } > saida/1.txt 2>&1
           git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
           git checkout --orphan s; git reset -q; git add -f saida; git commit -qm ensaio; git push -f origin s:saida-imagens
