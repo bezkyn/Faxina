@@ -966,26 +966,47 @@ def _destravar(topo):
 
 
 def _apagar_arvore_fd(dir_fd, dev_raiz):
+    """Remove recursivamente via dir_fd usando pilha explícita (sem RecursionError)."""
+    pilha = [(dir_fd, False, None, None, None)]
     try:
-        os.chmod(dir_fd, 0o700)
-    except OSError:
-        pass
-    for nome in os.listdir(dir_fd):
-        try:
-            st = os.lstat(nome, dir_fd=dir_fd)
-            if stat.S_ISDIR(st.st_mode):
-                if st.st_dev != dev_raiz:
-                    raise OSError("ponto de montagem interno")
-                sub_fd = os.open(nome, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
+        while pilha:
+            fd, fechar, pai_fd, nome_dir, nomes = pilha[-1]
+            if nomes is None:
                 try:
-                    _apagar_arvore_fd(sub_fd, dev_raiz)
-                finally:
-                    os.close(sub_fd)
-                os.rmdir(nome, dir_fd=dir_fd)
-            else:
-                os.unlink(nome, dir_fd=dir_fd)
-        except FileNotFoundError:
-            continue
+                    os.chmod(fd, 0o700)
+                except OSError:
+                    pass
+                pilha[-1] = (fd, fechar, pai_fd, nome_dir, os.listdir(fd))
+                continue
+            if not nomes:
+                pilha.pop()
+                if fechar:
+                    os.close(fd)
+                if pai_fd is not None and nome_dir is not None:
+                    try:
+                        os.rmdir(nome_dir, dir_fd=pai_fd)
+                    except FileNotFoundError:
+                        pass
+                continue
+            nome = nomes.pop()
+            try:
+                st = os.lstat(nome, dir_fd=fd)
+                if stat.S_ISDIR(st.st_mode):
+                    if st.st_dev != dev_raiz:
+                        raise OSError("ponto de montagem interno")
+                    sub_fd = os.open(nome, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                    pilha.append((sub_fd, True, fd, nome, None))
+                else:
+                    os.unlink(nome, dir_fd=fd)
+            except FileNotFoundError:
+                continue
+    finally:
+        for fd, fechar, _, _, _ in pilha:
+            if fechar:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
 
 
 def _apagar_dev_cache(caminho, base):
