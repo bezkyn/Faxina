@@ -217,6 +217,8 @@ MAX_VDF_DEPTH = 32
 
 def _tokenizar_vdf(texto):
     """Tokeniza Valve KeyValues (VDF/ACF). Devolve None se houver string aberta, NUL ou token inválido."""
+    if "\x00" in texto:
+        return None
     tokens = []
     i, n = 0, len(texto)
     if texto.startswith("\ufeff"):
@@ -676,6 +678,27 @@ def cache_seguro_para_apagar(caminho):
     return _seguro(caminho, protegidas, raiz)
 
 
+def _bibliotecas_e_instalados_globais():
+    """Agrega bibliotecas e AppIDs instalados entre todas as raízes Steam para não classificar jogo compartilhado como órfão."""
+    libs_vistas = []
+    apps_vdf_global = set()
+    for steam in _raizes_steam():
+        bibliotecas, apps_vdf = _ler_libraryfolders_info(steam)
+        if not bibliotecas:
+            return None, None
+        for lib in bibliotecas:
+            if lib not in libs_vistas:
+                libs_vistas.append(lib)
+        if apps_vdf:
+            apps_vdf_global |= apps_vdf
+    if not libs_vistas:
+        return [], set()
+    instalados = appids_instalados(libs_vistas)
+    if instalados is None:
+        return None, None
+    return libs_vistas, instalados | apps_vdf_global
+
+
 def prefixo_orfao_seguro(caminho, protegidas):
     """Revalida biblioteca dona, ausência de symlink nos pais, montagem e AppID imediatamente antes da Lixeira."""
     if not os.path.isabs(caminho) or ".." in caminho.split(os.sep):
@@ -684,24 +707,18 @@ def prefixo_orfao_seguro(caminho, protegidas):
         return False
     if limpeza.e_protegido(caminho, protegidas):
         return False
+    bibliotecas, instalados = _bibliotecas_e_instalados_globais()
+    if not bibliotecas:
+        return False
     alvo = os.path.abspath(caminho)
-    for steam in _raizes_steam():
-        bibliotecas, apps_vdf = _ler_libraryfolders_info(steam)
-        if not bibliotecas:
+    for lib in bibliotecas:
+        compat = os.path.normpath(os.path.join(lib, "steamapps", "compatdata"))
+        if os.path.dirname(alvo) != compat:
             continue
-        instalados = appids_instalados(bibliotecas)
-        if instalados is None:
-            continue
-        if apps_vdf:
-            instalados |= apps_vdf
-        for lib in bibliotecas:
-            compat = os.path.normpath(os.path.join(lib, "steamapps", "compatdata"))
-            if os.path.dirname(alvo) != compat:
-                continue
-            appid = _appid_valido(os.path.basename(alvo))
-            if not appid or int(appid) >= APPID_NAO_STEAM or appid in instalados:
-                return False
-            return _sem_symlink_no_caminho(alvo, lib) and os.path.isdir(alvo)
+        appid = _appid_valido(os.path.basename(alvo))
+        if not appid or int(appid) == 0 or int(appid) >= APPID_NAO_STEAM or appid in instalados:
+            return False
+        return _sem_symlink_no_caminho(alvo, lib) and os.path.isdir(alvo)
     return False
 
 
@@ -713,49 +730,43 @@ def itens_prefixos_orfaos():
     steam_procs = ("steam", "steamwebhelper")
     steam_ativo = "Feche a Steam antes." if limpeza.rodando(steam_procs) else ""
 
-    for steam in _raizes_steam():
-        bibliotecas, apps_vdf = _ler_libraryfolders_info(steam)
-        if not bibliotecas:
+    bibliotecas, instalados = _bibliotecas_e_instalados_globais()
+    if not bibliotecas:
+        return []
+    for lib in bibliotecas:
+        compat = os.path.join(lib, "steamapps", "compatdata")
+        if not _sem_symlink_no_caminho(compat, lib) or not os.path.isdir(compat):
             continue
-        instalados = appids_instalados(bibliotecas)
-        if instalados is None:
-            continue
-        if apps_vdf:
-            instalados |= apps_vdf
-        for lib in bibliotecas:
-            compat = os.path.join(lib, "steamapps", "compatdata")
-            if not _sem_symlink_no_caminho(compat, lib) or not os.path.isdir(compat):
+        for entry in limpeza.dentro(compat):
+            nome = os.path.basename(entry)
+            if not nome or len(nome) > 10 or not (nome.isascii() and nome.isdigit()):
                 continue
-            for entry in limpeza.dentro(compat):
-                nome = os.path.basename(entry)
-                if not nome or len(nome) > 10 or not (nome.isascii() and nome.isdigit()):
-                    continue
-                numero = int(nome)
-                if numero == 0 or numero >= APPID_NAO_STEAM:
-                    continue
-                appid = str(numero)
-                if appid in instalados:
-                    continue
-                if not _seguro(entry, protegidas, lib) or not os.path.isdir(entry):
-                    continue
-                real = os.path.realpath(entry)
-                if real in vistas:
-                    continue
-                tam = limpeza.tamanho_se_conteudo(entry)
-                if tam <= 0:
-                    continue
-                vistas.add(real)
-                detalhe = "Prefixo Wine/Proton sem jogo instalado. Pode conter saves. Vai para a lixeira."
-                if steam_ativo:
-                    detalhe += f" {steam_ativo}"
-                achados.append(
-                    limpeza.Item(
-                        f"Steam: prefixo {appid}",
-                        detalhe,
-                        tam,
-                        [entry],
-                        limpeza.curto(entry),
-                        dados=("processos", steam_procs),
-                    )
+            numero = int(nome)
+            if numero == 0 or numero >= APPID_NAO_STEAM:
+                continue
+            appid = str(numero)
+            if appid in instalados:
+                continue
+            if not _seguro(entry, protegidas, lib) or not os.path.isdir(entry):
+                continue
+            real = os.path.realpath(entry)
+            if real in vistas:
+                continue
+            tam = limpeza.tamanho_se_conteudo(entry)
+            if tam <= 0:
+                continue
+            vistas.add(real)
+            detalhe = "Prefixo Wine/Proton sem jogo instalado. Pode conter saves. Vai para a lixeira."
+            if steam_ativo:
+                detalhe += f" {steam_ativo}"
+            achados.append(
+                limpeza.Item(
+                    f"Steam: prefixo {appid}",
+                    detalhe,
+                    tam,
+                    [entry],
+                    limpeza.curto(entry),
+                    dados=("processos", steam_procs),
                 )
+            )
     return achados

@@ -3205,6 +3205,48 @@ class Jogos(unittest.TestCase):
         with mock.patch.dict(os.environ, HOME=link_h, XDG_CACHE_HOME=link_h + "/.cache", HERONITE_DATA_DIR=hd):
             self.assertEqual(len(jogos._pastas_heronite()), 1)
 
+        # 12. Round 3: NUL em comentário VDF, AppID 0 em prefixo_orfao_seguro, bibliotecas Steam compartilhadas, flags Python em rodando() e _apagar_arvore_fd iterativo.
+        self.assertIsNone(jogos._parse_vdf('"a" "b" // c\x00x\n"c" "d"'))
+        # Dual Steam roots sharing a library: app 300 in Flatpak apps_vdf protects native view.
+        st_nat = os.path.join(self.t, ".local", "share", "Steam")
+        st_fp = os.path.join(self.t, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam")
+        ext_lib = os.path.join(self.t, "ext_steam_lib")
+        gravar(os.path.join(ext_lib, "steamapps", "compatdata", "300", "pfx"), "1")
+        gravar(os.path.join(ext_lib, "steamapps", "compatdata", "0", "pfx"), "1")
+        gravar(os.path.join(st_nat, "steamapps", "libraryfolders.vdf"),
+               f'"libraryfolders" {{ "0" {{ "path" "{st_nat}" }} "1" {{ "path" "{ext_lib}" }} }}')
+        gravar(os.path.join(st_fp, "steamapps", "libraryfolders.vdf"),
+               f'"libraryfolders" {{ "0" {{ "path" "{st_fp}" }} "1" {{ "path" "{ext_lib}" "apps" {{ "300" "123" }} }} }}')
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_DATA_HOME=self.t + "/.local/share"):
+            self.assertEqual(jogos.itens_prefixos_orfaos(), [])
+            self.assertFalse(jogos.prefixo_orfao_seguro(os.path.join(ext_lib, "steamapps", "compatdata", "300"), []))
+            self.assertFalse(jogos.prefixo_orfao_seguro(os.path.join(ext_lib, "steamapps", "compatdata", "0"), []))
+        # rodando() Python flags -W, -X, --check-hash-based-pycs, -m<mod>, -c<script>.
+        for cmdline, esperado in (
+            (b"python3\x00-W\x00ignore\x00-m\x00lutris\x00", True),
+            (b"python3\x00-X\x00dev\x00/usr/bin/lutris\x00", True),
+            (b"python3\x00-mlutris\x00", True),
+            (b"python3\x00--check-hash-based-pycs\x00always\x00-m\x00bottles\x00", True),
+            (b"python3\x00-cpass\x00lutris\x00", False),
+        ):
+            with open(os.path.join(proc, "11", "cmdline"), "wb") as arq:
+                arq.write(cmdline)
+            self.assertEqual(limpeza.rodando(("lutris", "bottles"), proc), esperado, cmdline)
+        # _apagar_arvore_fd iterativo suporta árvore mais funda que recursionlimit.
+        deep_root = os.path.join(self.t, "deep_fd")
+        cur = deep_root
+        for _ in range(80):
+            cur = os.path.join(cur, "d")
+        gravar(os.path.join(cur, "f.txt"), "1")
+        import sys
+        old_lim = sys.getrecursionlimit()
+        try:
+            sys.setrecursionlimit(150)
+            self.assertTrue(limpeza._apagar_jogo_cache(deep_root, self.t))
+        finally:
+            sys.setrecursionlimit(old_lim)
+        self.assertFalse(os.path.exists(deep_root))
+
 
 if __name__ == "__main__":
     unittest.main()
