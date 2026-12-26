@@ -273,8 +273,8 @@ def esquecidos(pasta, agora=None):
 def retratar():
     base = casa()
     montagens = limpeza._ler_montagens_ou_none()
-    if montagens is None:
-        raise Falha("Não foi possível verificar as montagens do sistema.")
+    if montagens is None or limpeza._e_remoto_em(base, montagens):
+        raise Falha("Não foi possível verificar as montagens do sistema ou a pasta pessoal é remota.")
     aparelho, vistos, grandes = os.stat(base).st_dev, set(), []
     disco = shutil.disk_usage(base)
     r = Retrato(disco.used + disco.free, disco.free)
@@ -340,7 +340,8 @@ def desfazer(volta):
     if limpeza.e_remoto(caminho):
         raise Falha("Este arquivo está em uma pasta remota ou na nuvem. O Faxina não mexe em arquivos remotos.")
     guardado = os.path.join(limpeza.pasta_lixeira(), "files", nome.removesuffix(".trashinfo"))
-    if limpeza.e_remoto(guardado):
+    info_path = os.path.join(limpeza.pasta_lixeira(), "info", nome)
+    if limpeza.e_remoto(guardado) or limpeza.e_remoto(info_path):
         raise Falha("A lixeira está em uma pasta remota ou na nuvem. O Faxina não mexe em arquivos remotos.")
     if de_onde(nome) != caminho or not os.path.lexists(guardado):
         raise Falha("Ele não está mais na lixeira.")
@@ -349,7 +350,7 @@ def desfazer(volta):
     try:
         os.makedirs(os.path.dirname(caminho), exist_ok=True)
         os.rename(guardado, caminho)
-        os.unlink(os.path.join(limpeza.pasta_lixeira(), "info", nome))
+        os.unlink(info_path)
     except OSError as e:
         raise Falha("Não deu para trazer de volta por aqui. Abra a lixeira e restaure por lá.") from e
 

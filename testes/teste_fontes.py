@@ -3458,6 +3458,114 @@ class Remotos(unittest.TestCase):
             self.assertTrue(any("disco mudou" in m for m in ficaram))
             self.assertTrue(os.path.exists(loc_doc))
 
+    def test_r3_guardar_pasta_trailing_sobras_dotdot_nonutf8_same_p_e_discos(self):
+        import tarfile
+        from faxina import backups, espaco
+        orig_ler = limpeza._ler_montagens_ou_none
+
+        # 1. backups.guardar_pasta() com '/' final e destino remoto.
+        app_ts = os.path.join(self.t, "app_ts")
+        gravar(os.path.join(app_ts, "local.txt"), "ok")
+        gravar(os.path.join(app_ts, "cloud", "secret.txt"), "REMOTO")
+        tar_dst = os.path.join(self.t, "ts.tar.gz")
+        mounts_ts = os.path.join(self.t, "mounts_ts")
+        gravar(mounts_ts, f"/dev/sda1 / ext4 rw 0 0\ngdrive: {app_ts}/cloud fuse.rclone rw 0 0\n")
+        with mock.patch.object(limpeza, "_ler_montagens_ou_none", side_effect=lambda m=mounts_ts: orig_ler(mounts_ts)):
+            backups.guardar_pasta(app_ts + "/", tar_dst)
+            with self.assertRaises(f.Falha):
+                backups.guardar_pasta(app_ts, os.path.join(app_ts, "cloud", "out.tar.gz"))
+        with tarfile.open(tar_dst, "r:gz") as tf:
+            self.assertEqual(tf.getnames(), ["app_ts", "app_ts/local.txt"])
+
+        # 2. Same-p_norm nfs4-then-ext4 via alias symlink.
+        nas_same = os.path.join(self.t, "nas_same")
+        alias_same = os.path.join(self.t, "alias_same")
+        gravar(os.path.join(nas_same, "f.txt"), "KEEP")
+        os.symlink(nas_same, alias_same)
+        mounts_same = os.path.join(self.t, "mounts_same")
+        gravar(mounts_same, f"/dev/sda1 / ext4 rw 0 0\nsrv:/n {nas_same} nfs4 rw 0 0\n/dev/sdb1 {nas_same} ext4 rw 0 0\n")
+        with mock.patch.object(limpeza, "_ler_montagens_ou_none", side_effect=lambda m=mounts_same: orig_ler(mounts_same)):
+            self.assertTrue(limpeza.e_remoto(os.path.join(alias_same, "f.txt")))
+            self.assertFalse(limpeza.apagar(os.path.join(alias_same, "f.txt")))
+            self.assertTrue(os.path.exists(os.path.join(nas_same, "f.txt")))
+
+        # 3. '..' escapando remoto e '..' final sobre symlink.
+        rem_esc = os.path.join(self.t, "rem_esc")
+        loc_esc = os.path.join(self.t, "loc_esc")
+        os.makedirs(rem_esc)
+        gravar(os.path.join(loc_esc, "s.txt"), "KEEP")
+        par_real = os.path.join(self.t, "par_real")
+        child_real = os.path.join(par_real, "child")
+        os.makedirs(child_real)
+        gravar(os.path.join(par_real, "p.txt"), "KEEP")
+        sym_d = os.path.join(self.t, "sym_d")
+        os.symlink(child_real, sym_d)
+        mounts_esc = os.path.join(self.t, "mounts_esc")
+        gravar(mounts_esc, (
+            f"/dev/sda1 / ext4 rw 0 0\n"
+            f"srv:/r1 {rem_esc} nfs4 rw 0 0\n"
+            f"srv:/r2 {rem_esc}/../loc_esc nfs4 rw 0 0\n"
+            f"srv:/r3 {sym_d}/.. nfs4 rw 0 0\n"
+        ))
+        with mock.patch.object(limpeza, "_ler_montagens_ou_none", side_effect=lambda m=mounts_esc: orig_ler(mounts_esc)):
+            self.assertTrue(limpeza.e_remoto(os.path.join(loc_esc, "s.txt")))
+            self.assertTrue(limpeza.e_remoto(os.path.join(par_real, "p.txt")))
+
+        # 4. Byte não-UTF-8 em mountpoint via surrogateescape.
+        raw_dir = os.fsdecode(os.fsencode(self.t) + b"/rem_\xff")
+        raw_file = os.path.join(raw_dir, "k.txt")
+        gravar(raw_file, "KEEP")
+        mounts_raw = os.path.join(self.t, "mounts_raw")
+        with open(mounts_raw, "wb") as arq:
+            arq.write(b"/dev/sda1 / ext4 rw 0 0\ngdrive: " + os.fsencode(raw_dir) + b" fuse.rclone rw 0 0\n")
+        with mock.patch.object(limpeza, "_ler_montagens_ou_none", side_effect=lambda m=mounts_raw: orig_ler(mounts_raw)):
+            self.assertTrue(limpeza.e_remoto(raw_file))
+            self.assertFalse(limpeza.apagar(raw_file))
+            self.assertTrue(os.path.exists(raw_file))
+
+        # 5. discos_externos() rejeita '..', overmount remoto e mantém casefold.
+        mounts_de = os.path.join(self.t, "mounts_de")
+        gravar(mounts_de, (
+            "/dev/sdb1 /media/usb/../../etc ext4 rw 0 0\n"
+            "/dev/sdc1 /media/over ext4 rw 0 0\n"
+            "srv:/r /media/over nfs4 rw 0 0\n"
+            "/dev/fuse /media/rc FUSE.RCLONE rw 0 0\n"
+            "/dev/sdd1 /media/ok ext4 rw 0 0\n"
+        ))
+        self.assertEqual(limpeza.discos_externos(mounts_de), ["/media/ok"])
+
+        # 6. alvos("lixeira") retorna [] quando Trash/files é remoto; espaco.desfazer recusa Trash/info remoto.
+        trash = os.path.join(self.t, ".local", "share", "Trash")
+        gravar(os.path.join(trash, "files", "r.txt"), "r")
+        gravar(os.path.join(trash, "info", "r.txt.trashinfo"), "[Trash Info]\nPath=/tmp/r.txt\n")
+        mounts_l = os.path.join(self.t, "mounts_l")
+        gravar(mounts_l, f"/dev/sda1 / ext4 rw 0 0\nsrv:/f {trash}/files nfs4 rw 0 0\nsrv:/i {trash}/info nfs4 rw 0 0\n")
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_DATA_HOME=self.t + "/.local/share"), \
+                mock.patch.object(limpeza, "_ler_montagens_ou_none", side_effect=lambda m=mounts_l: orig_ler(mounts_l)):
+            self.assertEqual(limpeza.alvos("lixeira"), [])
+            with self.assertRaisesRegex(f.Falha, "remota"):
+                espaco.desfazer(("r.txt.trashinfo", os.path.join(self.t, "dst.txt")))
+
+        # 7. sobras.procurar() ignora pasta remota .config/meuapp e mantivel() com cache.
+        meuapp = os.path.join(self.t, ".config", "meuapp")
+        gravar(os.path.join(meuapp, "s.conf"), "x")
+        mounts_sp = os.path.join(self.t, "mounts_sp")
+        gravar(mounts_sp, f"/dev/sda1 / ext4 rw 0 0\nsrv:/m {meuapp} nfs4 rw 0 0\n")
+        fake_app = mock.Mock(id="meuapp", nome="MeuApp", tipo="deb", atalhos=[], nomes=["meuapp"], pacotes=[])
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_CONFIG_HOME=self.t + "/.config"), \
+                mock.patch.object(limpeza, "_ler_montagens_ou_none", side_effect=lambda m=mounts_sp: orig_ler(mounts_sp)):
+            self.assertEqual(sobras.procurar(fake_app), [])
+            m_obj = limpeza._ler_montagens_ou_none(mounts_sp)
+            self.assertFalse(limpeza.mantivel(meuapp, m_obj))
+
+        # 8. triturador.sobrescrever() valida st_dev no fd aberto.
+        loc_s = os.path.join(self.t, "s_dev.txt")
+        gravar(loc_s, "ABCD")
+        orig_fstat = os.fstat
+        with mock.patch.object(triturador.os, "fstat", side_effect=lambda fd: mock.Mock(st_dev=999999, st_nlink=1, st_size=orig_fstat(fd).st_size)):
+            with self.assertRaises(OSError):
+                triturador.sobrescrever(loc_s, lambda _n: None, dev_esp=1)
+
 
 if __name__ == "__main__":
     unittest.main()

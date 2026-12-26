@@ -130,11 +130,13 @@ def planejar(escolhidos):
     return plano
 
 
-def sobrescrever(caminho, andou):
+def sobrescrever(caminho, andou, dev_esp=None):
     """Uma passada de dados aleatórios basta nos discos de hoje. Devolve False se o conteúdo tem outro nome no disco."""
     fd = os.open(caminho, os.O_WRONLY | os.O_NOFOLLOW)
     with open(fd, "wb", buffering=0) as arq:
         s = os.fstat(fd)
+        if dev_esp is not None and s.st_dev != dev_esp:
+            raise OSError("o disco mudou desde o plano")
         if s.st_nlink > 1:
             return False
         feito = 0
@@ -210,7 +212,7 @@ def triturar(plano, andar=lambda f: None, parar=lambda: False):
             ficaram.append(f"{os.path.basename(caminho)}: está em uma pasta remota ou na nuvem.")
             continue
         try:
-            if stat.S_ISREG(st.st_mode) and not sobrescrever(caminho, andou):
+            if stat.S_ISREG(st.st_mode) and not sobrescrever(caminho, andou, dev_esp):
                 ficaram.append(f"{os.path.basename(caminho)}: saiu daqui, mas o mesmo conteúdo existe com outro nome.")
             sumir(caminho, os.unlink)
             apagar_miniaturas(caminho)

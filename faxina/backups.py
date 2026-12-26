@@ -95,21 +95,39 @@ def guardar_pasta(pasta, destino, ignorar=()):
     """Compacta uma pasta de dados. `ignorar` são subpastas de primeiro nível."""
     from . import limpeza
     montagens = limpeza._ler_montagens_ou_none()
-    if montagens is None or limpeza._e_remoto_em(pasta, montagens):
+    pasta = os.path.normpath(os.path.abspath(pasta))
+    if montagens is None or limpeza._e_remoto_em(pasta, montagens) or limpeza._e_remoto_em(destino, montagens):
         raise Falha("Esta pasta está em uma montagem remota ou não foi possível verificar as montagens.")
     base = os.path.basename(pasta)
-    pai = os.path.dirname(os.path.abspath(pasta))
-
-    def filtro(info):
-        partes = info.name.split("/")
-        if len(partes) > 1 and partes[1] in ignorar:
-            return None
-        real_orig = os.path.join(pai, info.name)
-        if limpeza._e_remoto_em(real_orig, montagens):
-            return None
-        return info
+    pai = os.path.dirname(pasta)
     with tarfile.open(destino, "w:gz", compresslevel=3) as tar:
-        tar.add(pasta, arcname=base, filter=filtro)
+        raiz_info = tar.gettarinfo(pasta, arcname=base)
+        tar.addfile(raiz_info)
+        for p, subpastas, arqs in os.walk(pasta):
+            rel_p = os.path.relpath(p, pasta)
+            em_topo = rel_p == "."
+            subpastas[:] = sorted(
+                s for s in subpastas
+                if not (em_topo and s in ignorar)
+                and not limpeza._e_remoto_em(os.path.join(p, s), montagens)
+            )
+            for s in subpastas:
+                full_s = os.path.join(p, s)
+                arc_s = os.path.relpath(full_s, pai)
+                tar.addfile(tar.gettarinfo(full_s, arcname=arc_s))
+            for n in sorted(arqs):
+                if em_topo and n in ignorar:
+                    continue
+                full_a = os.path.join(p, n)
+                if limpeza._e_remoto_em(full_a, montagens):
+                    continue
+                arc_a = os.path.relpath(full_a, pai)
+                info = tar.gettarinfo(full_a, arcname=arc_a)
+                if info.isreg():
+                    with open(full_a, "rb") as arq:
+                        tar.addfile(info, arq)
+                else:
+                    tar.addfile(info)
 
 
 def criar_deb(app, outros, pasta, cache="/var/cache/apt/archives"):
@@ -249,14 +267,34 @@ def criar_appimage(app, pasta):
 
 def guardar_sobras(sobras, pasta):
     """Guarda configurações e dados escolhidos. Cache não entra: o programa recria."""
+    from . import limpeza
     casa = os.path.expanduser("~")
-    entram = [s for s in sobras if s.tipo != CACHE]
+    montagens = limpeza._ler_montagens_ou_none()
+    if montagens is None:
+        return []
+    entram = [s for s in sobras if s.tipo != CACHE and not limpeza._e_remoto_em(s.caminho, montagens)]
     if not entram:
         return []
     conferir_espaco(pasta, sum(s.tamanho for s in entram))
     with tarfile.open(f"{pasta}/sobras.tar.gz", "w:gz", compresslevel=3) as tar:
         for s in entram:
-            tar.add(s.caminho, arcname=os.path.relpath(s.caminho, casa))
+            if os.path.isdir(s.caminho) and not os.path.islink(s.caminho):
+                for p, subpastas, arqs in os.walk(s.caminho):
+                    subpastas[:] = [d for d in subpastas if not limpeza._e_remoto_em(os.path.join(p, d), montagens)]
+                    arc_p = os.path.relpath(p, casa)
+                    tar.addfile(tar.gettarinfo(p, arcname=arc_p))
+                    for n in arqs:
+                        full = os.path.join(p, n)
+                        if limpeza._e_remoto_em(full, montagens):
+                            continue
+                        info = tar.gettarinfo(full, arcname=os.path.relpath(full, casa))
+                        if info.isreg():
+                            with open(full, "rb") as arq:
+                                tar.addfile(info, arq)
+                        else:
+                            tar.addfile(info)
+            else:
+                tar.add(s.caminho, arcname=os.path.relpath(s.caminho, casa), recursive=False)
     return [{"caminho": os.path.relpath(s.caminho, casa), "servico": s.tipo == SERVICO, "ativo": s.ativo} for s in entram]
 
 
