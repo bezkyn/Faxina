@@ -84,7 +84,9 @@ def definir(texto, valores):
 def gravar(origem, nome, ativo, usuario=None):
     pasta = usuario or pasta_usuario()
     with open(origem, encoding="utf-8") as arq:
-        texto = definir(arq.read(), {CHAVE: "true" if ativo else "false", "Hidden": "false"})
+        # Hidden é o que todos entendem. A outra chave é do GNOME, e o systemd, que abre estes itens em várias áreas de trabalho, não a lê.
+        valores = {CHAVE: "true" if ativo else "false", "Hidden": "false" if ativo else "true"}
+        texto = definir(arq.read(), valores)
     os.makedirs(pasta, exist_ok=True)
     fd, temporario = tempfile.mkstemp(dir=pasta, prefix=".faxina-")
     try:

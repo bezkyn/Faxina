@@ -559,6 +559,16 @@ class Inicio(unittest.TestCase):
             gravar(t + "/meu/a.desktop", "[Desktop Entry]\nType=Application\nName=A\nHidden=true\n")
             self.assertFalse(inicio.listar(t + "/meu", t + "/nada")[0].ativo)
 
+    def test_desligado_vale_em_qualquer_area_de_trabalho(self):
+        """Só o GNOME lê a chave dele. O systemd, que abre estes itens no KDE, no Hyprland e em outros, só entende Hidden."""
+        with tempfile.TemporaryDirectory() as t:
+            gravar(t + "/sis/a.desktop", "[Desktop Entry]\nType=Application\nName=A\nExec=a\n")
+            for ativo, certo in ((False, ("false", "true")), (True, ("true", "false"))):
+                inicio.alternar(inicio.listar(t + "/meu", t + "/sis")[0], ativo, t + "/meu")
+                d = f.ler_desktop(t + "/meu/a.desktop")
+                self.assertEqual((d[inicio.CHAVE], d["Hidden"]), certo)
+                self.assertEqual(inicio.listar(t + "/meu", t + "/sis")[0].ativo, ativo)
+
 
 SNAPS = orfas.snaps_instalados  # o de verdade, antes de ser imitado
 
