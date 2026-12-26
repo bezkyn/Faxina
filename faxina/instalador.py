@@ -653,7 +653,7 @@ def instalar_flatpak(a):
     r = None if solto else rodar(["flatpak", "install", "-y", "--noninteractive", "--from", a.caminho], tempo=None)
     # Sem ninguém no terminal, o Flatpak nunca pede a senha: ele só recusa. Então quem pede é o Faxina.
     if solto or (r.returncode != 0 and "not allowed for user" in r.stderr):
-        r = rodar(["pkexec", "/bin/sh", "-c", INSTALAR_FLATPAK if solto else INSTALAR_FLATPAKREF, "faxina", a.caminho, a.soma], tempo=None)
+        r = rodar(["pkexec", "/bin/sh", "-c", nix.aqui(INSTALAR_FLATPAK if solto else INSTALAR_FLATPAKREF), "faxina", a.caminho, a.soma], tempo=None)
         if r.returncode == 126:
             raise Cancelado()
         if r.returncode == 3:

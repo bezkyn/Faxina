@@ -28,6 +28,11 @@ def da_loja(caminho):
     return os.path.realpath(caminho).startswith(LOJA + "/")
 
 
+def aqui(roteiro):
+    """O mesmo roteiro com senha, com os programas onde o NixOS guarda. Lá, /usr/bin não tem quase nada."""
+    return f"PATH={PROGRAMAS}/bin\n" + roteiro.replace("/usr/bin/", PROGRAMAS + "/bin/") if base() else roteiro
+
+
 def perfis():
     """Onde aparecem os programas da configuração do sistema, do Home Manager e do `nix profile`."""
     casa = os.path.expanduser("~")

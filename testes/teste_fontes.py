@@ -2980,6 +2980,25 @@ class NixOS(unittest.TestCase):
             with self.programa_do_nix("vlc", "vlc"):
                 self.assertEqual(orfas.procurar(), [])
 
+    def test_flatpak_de_arquivo_acha_os_programas(self):
+        """O roteiro com senha chamava /usr/bin/flatpak, que no NixOS não existe. Vale para instalar e para o backup que volta."""
+        arquivo = instalador.Arquivo(self.t + "/a.flatpak", f.FLATPAK, "Arte", soma="s0", pacote="org.x.Arte")
+        app = f.App(f.FLATPAK, "org.x.Arte", "Arte", escopo="system")
+        roteiros = []
+        for comeco in (b"flatpak", b"[Flatpak Ref]"):
+            gravar(arquivo.caminho, comeco.decode())
+            respostas = [resposta(1, erro="error: Flatpak system operation Deploy not allowed for user")] * (comeco != b"flatpak") + [resposta()]
+            with mock.patch.object(instalador, "rodar", side_effect=respostas) as rodar, mock.patch.object(f, "listar_flatpak", side_effect=[[], [app]]):
+                instalador.instalar_flatpak(arquivo)
+            roteiros.append(rodar.call_args.args[0][3])
+        copia = backups.Backup("/p", app, 0, "", 0, {"arquivo": backups.SOLTO, "somas": {backups.SOLTO: "s0"}})
+        with mock.patch.object(backups, "executar") as executar, mock.patch.object(f, "ainda_instalado", return_value=True):
+            backups.reinstalar(copia, ["pkexec"])
+        roteiros.append(executar.call_args.args[0][3])
+        for r in roteiros:
+            self.assertNotIn("/usr/bin", r)
+            self.assertIn("/run/current-system/sw/bin/flatpak install", r)
+
     def test_instalador_explica_o_nixos(self):
         gravar(self.t + "/p.deb", b"!<arch>\ndebian-binary   ")
         gravar(self.t + "/p.AppImage", b"\x7fELF" + b"\0" * 4 + b"AI\x02" + b"\0" * 50)
