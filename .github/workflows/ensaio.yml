@@ -11,6 +11,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: |
           mkdir -p saida; set +e
+          curl -sL -o f.flatpakref https://dl.flathub.org/repo/appstream/com.github.johnfactotum.Foliate.flatpakref
           { sudo apt-get update >/dev/null 2>&1; sudo apt-get install -y flatpak polkitd >/dev/null 2>&1; flatpak --version; echo "runner:segredo9" | sudo chpasswd; sudo usermod -aG sudo runner; sudo systemctl restart polkit
           sed -n '/install-bundle"/,/<.action>/p' /usr/share/polkit-1/actions/org.freedesktop.Flatpak.policy | grep "allow_"
           id; sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
@@ -18,58 +19,37 @@ jobs:
           sudo flatpak install -y --noninteractive flathub $A | tail -1
           sudo flatpak build-bundle /var/lib/flatpak/repo "/tmp/um dois.flatpak" $A stable --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo; ls -l /tmp/*.flatpak; sudo chmod 644 "/tmp/um dois.flatpak"
           sudo flatpak uninstall -y --noninteractive $A; sudo flatpak uninstall -y --noninteractive --unused | tail -1; flatpak list --all
+          cat > regra <<'X'
+          polkit.addRule(function(action, subject) {
+            if (["app-install","runtime-install","app-uninstall","runtime-uninstall","modify-repo"].some(function(x){return action.id=="org.freedesktop.Flatpak."+x;}) && subject.isInGroup("sudo")) return polkit.Result.YES;
+          });
+          X
+          sudo cp regra /etc/polkit-1/rules.d/00-zorin.rules; sudo systemctl restart polkit; sleep 2
+          printf '#!/bin/sh\necho "PKEXEC foi chamado" >&2\nexec sudo "$@"\n' > pkexec; chmod +x pkexec
           cat > d.py <<'X'
-          import sys,os; sys.path.insert(0,os.getcwd())
-          from faxina import instalador as i, fontes
-          if sys.argv[1]=="velho":
-              r=i.rodar; i.rodar=lambda c,**k: r([*c[:3],"--noninteractive",*c[3:]] if c[:2]==["flatpak","install"] else c,**k)
+          import sys,os; sys.path.insert(0,os.getcwd()); os.environ["PATH"]=os.getcwd()+":"+os.environ["PATH"]
+          from faxina import instalador as i, fontes, limpeza
           r0=i.rodar
           def ver(c,**k):
-              if c[:2]==["flatpak","install"]: c2=["sh","-c",'pkttyagent --process $$ & sleep 2; exec "$@"',"x",*c]
-              else: c2=c
-              x=r0(c2,**k)
-              if c[:2]==["flatpak","install"]: print("RC",x.returncode,"STDERR",x.stderr[-300:],"FIM",x.stdout[-300:])
+              x=r0(c,**k)
+              if c[0]=="pkexec" or c[:2]==["flatpak","install"]: print("  ",c[0],"rc",x.returncode,x.stderr[-250:])
               return x
           i.rodar=ver
-          a=i.olhar("/tmp/um dois.flatpak"); p=i.simular(a); print("ARQ",a.nome,a.pacote,a.maquina,a.solto,a.impede,"PLANO",p)
-          try: print("APP", i.instalar(a,p))
-          except BaseException as e: print("ERRO", type(e).__name__, e)
+          def por(f):
+              a=i.olhar(f); p=i.simular(a); print("ARQ",a.nome,a.pacote,a.solto,"|",p)
+              try: app=i.instalar(a,p); print("APP",app); return app
+              except BaseException as e: print("ERRO",type(e).__name__,e)
+          print("## 1 pacote"); por("/tmp/um dois.flatpak")
+          print("## 2 por cima"); app=por("/tmp/um dois.flatpak")
+          print(os.popen("flatpak remotes -d --show-disabled; flatpak list --app").read())
+          print("## 3 remover"); 
+          try: print(fontes.remover(app), fontes.ainda_instalado(app))
+          except BaseException as e: print("ERRO",type(e).__name__,e)
+          print(os.popen("flatpak remotes -d --show-disabled").read())
+          print("## 4 ref com flathub"); app=por("f.flatpakref"); fontes.remover(app)
+          print("## 5 ref sem flathub"); os.system("sudo flatpak uninstall -y --noninteractive --all >/dev/null; sudo flatpak remote-delete --force flathub"); por("f.flatpakref"); print(os.popen("flatpak remotes; flatpak list --app").read())
           X
-          cat > pty_.py <<'X'
-          import pty,os,sys,select,time
-          pid,fd=pty.fork()
-          if pid==0: os.execvp("python3",["python3","-B","d.py",sys.argv[1]])
-          t=time.time(); b=b""; n=0
-          while time.time()-t<400:
-              r,_,_=select.select([fd],[],[],5)
-              if r:
-                  try: x=os.read(fd,4096)
-                  except OSError: break
-                  if not x: break
-                  b+=x
-                  if b.count(b"assword:")>n: n+=1; time.sleep(.5); os.write(fd,sys.argv[2].encode()+b"\n")
-          print("PEDIU SENHA",n,"VEZES"); print(b.decode(errors="replace")[-2500:])
-          X
-          cat > q.py <<'X'
-          import pty,os,sys,select,time
-          pid,fd=pty.fork()
-          if pid==0: os.execvp("bash",["bash","-c",sys.argv[1]])
-          t=time.time(); b=b""; n=0
-          while time.time()-t<150:
-              r,_,_=select.select([fd],[],[],5)
-              if r:
-                  try: x=os.read(fd,4096)
-                  except OSError: break
-                  if not x: break
-                  b+=x
-                  if b.count(b"assword:")>n: n+=1; time.sleep(.5); os.write(fd,b"segredo9\n")
-          print("PEDIU",n); print(b.decode(errors="replace")[-1800:])
-          X
-          id; getent group sudo; cat /etc/polkit-1/rules.d/* /usr/share/polkit-1/rules.d/* 2>/dev/null | head -60; pkaction --version; which pkttyagent
-          echo "#### pkcheck"; python3 q.py 'pkttyagent --process $$ & sleep 2; exec pkcheck --action-id org.freedesktop.Flatpak.configure-remote --process $$ -u'
-          for f in "--noninteractive" ""; do echo "#### flatpak [$f]"; python3 q.py "pkttyagent --process \$\$ & sleep 2; exec flatpak install -y $f --bundle '/tmp/um dois.flatpak'"; done
-          echo "#### de novo por cima"; python3 q.py "pkttyagent --process \$\$ & sleep 2; exec flatpak install -y --bundle '/tmp/um dois.flatpak'"
-          flatpak list --app; sudo journalctl -u polkit --no-pager | tail -20
+          id=$(id); sg sudo -c 'id; python3 -B d.py' 2>&1
           } > saida/1.txt 2>&1
           git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
           git checkout --orphan s; git reset -q; git add -f saida; git commit -qm ensaio; git push -f origin s:saida-imagens

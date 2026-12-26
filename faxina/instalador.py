@@ -65,6 +65,8 @@ INSTALAR = {
 # Só usado quando a pessoa viu na tela o que vai sair.
 INSTALAR[SNAP] = _roteiro("pacote.snap", 'timeout 120 /usr/bin/snap wait system seed.loaded; /usr/bin/snap install --dangerous "$d/pacote.snap"')
 INSTALAR_SOLTO = INSTALAR[SNAP].replace("--dangerous", "--dangerous --classic")
+INSTALAR_FLATPAK = _roteiro("programa.flatpak", '/usr/bin/flatpak install -y --noninteractive --system --bundle "$d/programa.flatpak"')
+INSTALAR_FLATPAKREF = _roteiro("programa.flatpakref", '/usr/bin/flatpak install -y --noninteractive --system --from "$d/programa.flatpakref"')
 INSTALAR_TIRANDO = INSTALAR[DEB].replace(" --no-remove", "")
 
 
@@ -635,12 +637,16 @@ def menu_ve(tipo):
 
 def instalar_flatpak(a):
     antes = {x.id for x in fontes.listar_flatpak()}
-    modo = "--bundle" if _comeco(a.caminho, 7) == b"flatpak" else "--from"
-    # Sem --noninteractive: com ele, o Flatpak não deixa o sistema pedir a senha, e recusa todo arquivo .flatpak.
-    r = rodar(["flatpak", "install", "-y", modo, a.caminho], tempo=None)
-    if r.returncode != 0:
-        if re.search(r"not allowed|dismissed|cancell?ed", r.stderr, re.I):
+    solto = _comeco(a.caminho, 7) == b"flatpak"
+    r = None if solto else rodar(["flatpak", "install", "-y", "--noninteractive", "--from", a.caminho], tempo=None)
+    # Sem ninguém no terminal, o Flatpak nunca pede a senha: ele só recusa. Então quem pede é o Faxina.
+    if solto or (r.returncode != 0 and "not allowed for user" in r.stderr):
+        r = rodar(["pkexec", "/bin/sh", "-c", INSTALAR_FLATPAK if solto else INSTALAR_FLATPAKREF, "faxina", a.caminho, a.soma], tempo=None)
+        if r.returncode == 126:
             raise Cancelado()
+        if r.returncode == 3:
+            raise Falha("O arquivo mudou no meio do caminho, então não foi instalado.")
+    if r.returncode != 0:
         raise Falha(resumo_erro(r))
     achados = [x for x in fontes.listar_flatpak() if x.id == a.pacote or x.id not in antes]
     if not achados:
