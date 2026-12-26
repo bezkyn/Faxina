@@ -2560,6 +2560,38 @@ class AtalhoDoAppImage(ComPastaPropria):
         self.assertTrue(os.path.exists(atalho))
 
 
+class TarefasDemoradas(unittest.TestCase):
+    """O aviso comum some em segundos, e a tarefa pode levar minutos."""
+
+    def rodar(self, metodo, *args):
+        from faxina import telas
+        eu = mock.Mock()
+        eu.janela.ocupado = False
+        with mock.patch.object(telas, "em_segundo_plano") as fundo:
+            getattr(telas.Aplicativos, metodo)(eu, *args)
+        eu.janela.avisar.assert_called_once()
+        self.assertTrue(eu.janela.avisar.call_args.kwargs.get("fica"))
+        frase, aviso = eu.janela.avisar.call_args.args[0], eu.janela.avisar.return_value
+        aviso.dismiss.assert_not_called()
+        fundo.call_args.args[1](None, f.Cancelado())
+        aviso.dismiss.assert_called_once()
+        return frase
+
+    def test_restaurar(self):
+        def frase(tipo, **dados):
+            return self.rodar("restaurar", backups.Backup("/p", f.App(tipo, "x", "Bloco"), 0, "", 0, dados))
+        for tipo in (f.FLATPAK, f.SNAP):
+            self.assertEqual(frase(tipo), "Restaurando Bloco. Ele é baixado de novo e pode levar alguns minutos.")
+        self.assertEqual(frase(f.DEB), "Restaurando Bloco. Pode levar alguns minutos.")
+        # O Flatpak que veio de um arquivo volta da cópia guardada no backup.
+        self.assertEqual(frase(f.FLATPAK, arquivo=backups.SOLTO), "Restaurando Bloco. Pode levar alguns minutos.")
+
+    def test_remover(self):
+        app = f.App(f.FLATPAK, "x", "Bloco")
+        self.assertEqual(self.rodar("remover", app, False, [], True), "Fazendo backup de Bloco e removendo. Pode levar alguns minutos.")
+        self.assertEqual(self.rodar("remover", app, False, [], False), "Removendo Bloco. Pode levar alguns minutos.")
+
+
 class Icones(unittest.TestCase):
     def test_o_arquivo_junto_tem_todos_e_iguais(self):
         """Falhou? Rode ferramentas/juntar-icones.sh."""

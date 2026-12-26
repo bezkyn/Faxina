@@ -219,16 +219,25 @@ class Janela(Adw.ApplicationWindow):
     def ao_fechar(self, *_):
         """Fechar no meio poderia interromper a instalação pela metade."""
         if self.alterando:
-            self.avisar("Espere terminar antes de fechar")
+            # Na frente do aviso da própria tarefa, que só sai quando ela termina.
+            self.avisar("Espere terminar antes de fechar", na_frente=True)
         return self.alterando
 
-    def avisar(self, mensagem, acao="", fazer=None):
+    def avisar(self, mensagem, acao="", fazer=None, fica=False, na_frente=False):
+        """Com `fica`, o aviso não some sozinho: quem chamou o tira com `dismiss()` quando a tarefa termina."""
         aviso = Adw.Toast(title=esc(mensagem))
+        if fica:
+            # Frase comprida, que na janela estreita seria cortada. A altura do aviso sai da largura que o texto pede, não da que ele recebe.
+            aviso.set_custom_title(texto(mensagem, "heading", wrap=True, max_width_chars=34, xalign=0, margin_top=8, margin_bottom=8))
+            aviso.set_timeout(0)
+        if na_frente:
+            aviso.set_priority(Adw.ToastPriority.HIGH)
         if acao:
             aviso.set_button_label(acao)
             aviso.set_timeout(12)  # tempo de ler e decidir
             aviso.connect("button-clicked", lambda *_: fazer())
         self.avisos.add_toast(aviso)
+        return aviso
 
     def registrar(self, tipo, titulo, detalhe="", itens=(), backup=""):
         """Guarda no histórico o que acabou de ser feito."""

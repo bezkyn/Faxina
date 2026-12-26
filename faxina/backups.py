@@ -43,6 +43,11 @@ class Backup:
     tamanho: int
     dados: dict
 
+    @property
+    def baixa_de_novo(self):
+        """Vem da loja ao restaurar? O Flatpak que veio de um arquivo não: a cópia inteira está no backup."""
+        return self.app.tipo in (FLATPAK, SNAP) and not self.dados.get("arquivo")
+
 
 def raiz():
     return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "faxina", "backups")

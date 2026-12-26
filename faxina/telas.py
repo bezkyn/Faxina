@@ -592,8 +592,7 @@ class Aplicativos(Adw.Bin):
 
     def remover(self, app, apagar_dados, esperados, guardar, restos=()):
         self.janela.trabalhar(True)
-        if guardar:
-            self.janela.avisar(f"Fazendo backup de {app.nome}…")
+        aviso = self.janela.avisar((f"Fazendo backup de {app.nome} e removendo." if guardar else f"Removendo {app.nome}.") + " Pode levar alguns minutos.", fica=True)
 
         nome_da_copia = []
 
@@ -616,6 +615,7 @@ class Aplicativos(Adw.Bin):
 
         def pronto(ficaram, erro):
             self.janela.trabalhar(False)
+            aviso.dismiss()
             if isinstance(erro, SemBackup):
                 self.janela.perguntar("O backup não deu certo", f"{erro}\n\n{app.nome} continua instalado.", "Remover sem backup",
                                       lambda: self.remover(app, apagar_dados, esperados, False, restos))
@@ -693,10 +693,12 @@ class Aplicativos(Adw.Bin):
         if self.janela.ocupado:
             return
         self.janela.trabalhar(True)
-        self.janela.avisar(f"Restaurando {b.app.nome}…")
+        como = "Ele é baixado de novo e pode" if b.baixa_de_novo else "Pode"
+        aviso = self.janela.avisar(f"Restaurando {b.app.nome}. {como} levar alguns minutos.", fica=True)
 
         def pronto(_resultado, erro):
             self.janela.trabalhar(False)
+            aviso.dismiss()
             if isinstance(erro, fontes.Cancelado):
                 self.janela.avisar("Restauração cancelada")
             elif erro:
