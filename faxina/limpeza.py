@@ -7,6 +7,7 @@ import platform
 import re
 import shlex
 import shutil
+import stat
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -27,7 +28,7 @@ class Categoria:
     grupo: str
 
 
-GRUPOS = ("Arquivos", "Sistema", "Rastros")
+GRUPOS = ("Arquivos", "Sistema", "Rastros", "Desenvolvimento")
 CATEGORIAS = [
     Categoria("lixeira", "ph-trash-symbolic", "Lixeira", "Arquivos que você já apagou", True, False, "Arquivos"),
     Categoria("externa", "ph-usb-symbolic", "Lixeira de pendrives e HDs externos",
@@ -38,6 +39,8 @@ CATEGORIAS = [
     Categoria("pacotes", "ph-package-symbolic", "Pacotes baixados", "Instaladores que o sistema já usou", True, True, "Sistema"),
     Categoria("sobras", "ph-puzzle-piece-symbolic", "Pacotes que sobraram (órfãos)",
               "Vieram junto com programas que não usam mais eles", False, True, "Sistema"),
+    Categoria("configs_deb", "ph-package-symbolic", "Configurações de pacotes removidos",
+              "Restos de programas .deb que já foram desinstalados", False, True, "Sistema"),
     Categoria("flatpaks", "ph-stack-symbolic", "Peças do Flatpak sem uso",
               "Vieram com Flatpaks que você já removeu. Se precisar, o Flatpak baixa de novo", False, False, "Sistema"),
     Categoria("snaps", "ph-clock-counter-clockwise-symbolic", "Versões antigas de Snap",
@@ -51,6 +54,8 @@ CATEGORIAS = [
     Categoria("terminal", "ph-terminal-window-symbolic", "Histórico do terminal", "Comandos que você já digitou", False, False, "Rastros"),
     Categoria("atalhos", "ph-link-break-symbolic", "Atalhos quebrados",
               "Itens do menu que abrem programas que não existem mais", False, False, "Rastros"),
+    Categoria("dev_cache", "ph-code-symbolic", "Caches de desenvolvimento",
+              "Downloads recriáveis de pip, uv, poetry, npm, yarn, pnpm, cargo, go e gradle", False, False, "Desenvolvimento"),
 ]
 
 # Downloads grandes que ficam em ~/.cache, mas não são recriados sozinhos.
@@ -60,14 +65,28 @@ NAO_VOLTAM = ("rclone", "ms-playwright")
 # Em uso pela sessão, com categoria própria, ou índice de busca de arquivos, que leva horas para ser refeito.
 CACHE_MANTIDO = ("thumbnails", "tracker", "localsearch", "keyring", "ibus", "gvfs", "dconf")
 
-# Textos fixos. Só as versões de Snap entram como argumentos, já conferidas, e nunca dentro do texto.
+# Textos fixos. Argumentos validados (revisões de Snap e pacotes .deb) entram sempre fora do texto.
 COMANDOS_RAIZ = {
     "sobras": "/usr/bin/apt-get -o DPkg::Lock::Timeout=30 autoremove -y || r=1",
-    "snaps": 'while [ $# -ge 2 ]; do /usr/bin/snap remove "$1" --revision="$2" || r=1; shift 2; done',
+    "snaps": 'while [ $# -ge 2 ] && [ "$1" != "--" ]; do /usr/bin/snap remove "$1" --revision="$2" || r=1; shift 2; done; if [ "${1:-}" = "--" ]; then shift; fi',
+    "configs_deb": '[ $# -eq 0 ] || /usr/bin/dpkg --purge -- "$@" || r=1',
     "pacotes": "/usr/bin/apt-get -o DPkg::Lock::Timeout=30 clean || r=1",
     "falhas": "/usr/bin/find /var/crash -xdev -mindepth 1 -maxdepth 1 -type f -delete || r=1",
     "registros": "/usr/bin/journalctl --vacuum-time=7d || r=1",
 }
+NOME_DEB = re.compile(r"^[a-z0-9][a-z0-9+.-]*(?::[a-z0-9]+(?:-[a-z0-9]+)*)?$")
+NOME_SNAP = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+REV_SNAP = re.compile(r"^x?\d+$")
+MARCAS_CANCELADO_FLATPAK = (
+    "not allowed for user",
+    "not authorized",
+    "polkit",
+    "authentication",
+    "dismissed",
+    "cancelled",
+    "canceled",
+    "cancelado",
+)
 COMANDOS_RAIZ_ARCH = {
     "sobras": arch.TIRAR_SOBRAS,
     "pacotes": "/usr/bin/pacman -Sc --noconfirm || r=1",
@@ -81,18 +100,54 @@ COMANDOS_RAIZ_FEDORA = {
 
 
 RAIZ = {c.id for c in CATEGORIAS if c.raiz}
+# Categorias limpas em bloco único (sem desmarcar itens individuais).
+ATOMICAS = {"configs_deb", "falhas", "pacotes", "recentes", "registros", "sobras"}
+# Categorias que só aparecem quando há algo aplicável no computador.
+DINAMICAS = {"dev_cache", "configs_deb", "snaps", "flatpaks"}
+
+
+def filtrar_escolhidos(grupos, selecao):
+    """Filtra [(categoria, itens)] conforme {categoria.id: índices marcados}.
+
+    Categorias em ATOMICAS são mantidas inteiras (se ao menos um índice válido estiver marcado)
+    ou removidas por completo.
+    """
+    filtrados = []
+    for cat, lista_itens in grupos:
+        if cat.id not in selecao:
+            if lista_itens:
+                filtrados.append((cat, list(lista_itens)))
+            continue
+        marcados = {idx for idx in selecao[cat.id] if isinstance(idx, int) and not isinstance(idx, bool) and 0 <= idx < len(lista_itens)}
+        if cat.id in ATOMICAS:
+            if marcados and lista_itens:
+                filtrados.append((cat, list(lista_itens)))
+        else:
+            escolhidos = [item for idx, item in enumerate(lista_itens) if idx in marcados]
+            if escolhidos:
+                filtrados.append((cat, escolhidos))
+    return filtrados
 
 
 def casa(*partes):
     return os.path.join(os.path.expanduser("~"), *partes)
 
 
+def _env_abs(nome):
+    valor = os.environ.get(nome, "").strip()
+    return os.path.abspath(valor) if valor and os.path.isabs(valor) else ""
+
+
+def _pasta_xdg(nome, *padrao):
+    return _env_abs(nome) or casa(*padrao)
+
+
 def pasta_cache():
-    return os.environ.get("XDG_CACHE_HOME") or casa(".cache")
+    return _pasta_xdg("XDG_CACHE_HOME", ".cache")
 
 
 def pasta_dados():
-    return os.environ.get("XDG_DATA_HOME") or casa(".local", "share")
+    return _pasta_xdg("XDG_DATA_HOME", ".local", "share")
 
 
 def pasta_lixeira():
@@ -113,6 +168,22 @@ def ocupado(caminho):
                 except OSError:
                     pass
     return total
+
+
+def tem_conteudo(caminho):
+    """Verdadeiro se `caminho` for arquivo/link ou pasta com ao menos uma entrada não-diretório."""
+    try:
+        st = os.lstat(caminho)
+    except OSError:
+        return False
+    if not stat.S_ISDIR(st.st_mode):
+        return True
+    for pasta, subpastas, arquivos in os.walk(caminho):
+        if arquivos:
+            return True
+        if any(os.path.islink(os.path.join(pasta, d)) for d in subpastas):
+            return True
+    return False
 
 
 def dentro(pasta):
@@ -148,8 +219,147 @@ def alvos(cat):
                 pass
         return achados
     if cat == "cache":
-        return [c for c in dentro(pasta_cache()) if mantivel(c)]
+        dev_caminhos = {os.path.abspath(c): b for _, c, b in _dev_cache_entradas()}
+        achados = []
+        for c in dentro(pasta_cache()):
+            achados.extend(_expandir_cache(c, dev_caminhos))
+        return achados
     raise ValueError(cat)
+
+
+def _esta_dentro(caminho, base):
+    base_abs = os.path.abspath(base)
+    caminho_abs = os.path.abspath(caminho)
+    try:
+        return os.path.commonpath([base_abs, caminho_abs]) == base_abs
+    except ValueError:
+        return False
+
+
+def _sem_symlink_ate(caminho, base):
+    """Confere que `caminho` e cada componente abaixo de `base` não são symlinks."""
+    base_abs = os.path.abspath(base)
+    caminho_abs = os.path.abspath(caminho)
+    if not _esta_dentro(caminho_abs, base_abs):
+        return False
+    if caminho_abs == base_abs:
+        return True
+    atual = base_abs
+    for parte in os.path.relpath(caminho_abs, base_abs).split(os.sep):
+        if not parte or parte == ".":
+            continue
+        atual = os.path.join(atual, parte)
+        if os.path.islink(atual):
+            return False
+    return True
+
+
+def _base_para(caminho, raiz_env=""):
+    home = casa()
+    if _esta_dentro(caminho, home):
+        return os.path.abspath(home)
+    if raiz_env and _esta_dentro(caminho, raiz_env):
+        return os.path.abspath(raiz_env)
+    return os.path.abspath(caminho)
+
+
+def _dev_cache_entradas():
+    """[(nome, caminho, base)] de caches recriáveis de ferramentas de desenvolvimento."""
+    cache = pasta_cache()
+    pip = _env_abs("PIP_CACHE_DIR")
+    uv = _env_abs("UV_CACHE_DIR")
+    npm = _env_abs("NPM_CONFIG_CACHE")
+    cargo = _env_abs("CARGO_HOME")
+    go = _env_abs("GOCACHE")
+    gradle = _env_abs("GRADLE_USER_HOME")
+
+    pares = [
+        ("Python (pip)", pip or os.path.join(cache, "pip"), pip or cache),
+        ("Python (uv)", uv or os.path.join(cache, "uv"), uv or cache),
+        ("Python (poetry)", os.path.join(cache, "pypoetry", "cache"), cache),
+        ("Node (npm)", os.path.join(npm, "_cacache") if npm else casa(".npm", "_cacache"), npm or casa()),
+        ("Node (yarn)", os.path.join(cache, "yarn"), cache),
+        ("Node (pnpm)", os.path.join(cache, "pnpm"), cache),
+        ("Rust (cargo)", os.path.join(cargo or casa(".cargo"), "registry", "cache"), cargo or casa()),
+        ("Go (build)", go or os.path.join(cache, "go-build"), go or cache),
+        ("Java (gradle)", os.path.join(gradle or casa(".gradle"), "caches"), gradle or casa()),
+    ]
+    return [(nome, caminho, _base_para(caminho, raiz)) for nome, caminho, raiz in pares]
+
+
+def dev_cache_alvos():
+    """[(nome, caminho)] de caches recriáveis de ferramentas de desenvolvimento."""
+    return [(nome, caminho) for nome, caminho, _ in _dev_cache_entradas()]
+
+
+def _dev_cache_seguro(caminho, base=None):
+    if base is None:
+        c_abs = os.path.abspath(caminho)
+        for _, c, b in _dev_cache_entradas():
+            if os.path.abspath(c) == c_abs:
+                base = b
+                break
+        else:
+            base = _base_para(caminho)
+    return (_sem_symlink_ate(caminho, base)
+            and os.path.isdir(caminho)
+            and not os.path.islink(caminho)
+            and not os.path.ismount(caminho)
+            and not tem_montagem(caminho))
+
+
+def _dev_cache_itens(pastas=None):
+    if pastas is None:
+        pastas = [*sempre_protegidas(), *config.protegidas()]
+    for nome_dev, caminho_dev, base_dev in _dev_cache_entradas():
+        if _dev_cache_seguro(caminho_dev, base_dev) and not e_protegido(caminho_dev, pastas) and tem_conteudo(caminho_dev):
+            tam = ocupado(caminho_dev)
+            if tam > 0:
+                yield Item(nome_dev, "Cache de desenvolvimento (recriável)", tam, [caminho_dev], curto(caminho_dev))
+
+
+def _expandir_cache(caminho, dev_caminhos):
+    if not mantivel(caminho):
+        return []
+    c_abs = os.path.abspath(caminho)
+    if c_abs in dev_caminhos:
+        if os.path.isdir(caminho) and not os.path.islink(caminho) and _sem_symlink_ate(caminho, dev_caminhos[c_abs]):
+            return []
+        return [caminho]
+    if os.path.isdir(caminho) and not os.path.islink(caminho):
+        if any(d.startswith(c_abs + os.sep) and os.path.isdir(d) and not os.path.islink(d) and _sem_symlink_ate(d, base)
+               for d, base in dev_caminhos.items()):
+            achados = []
+            for filho in dentro(caminho):
+                achados.extend(_expandir_cache(filho, dev_caminhos))
+            return achados
+    return [caminho]
+
+
+def _disponivel_estatico(cat_id):
+    if cat_id == "configs_deb":
+        return fontes.base_debian() and not fontes.base_arch()
+    if cat_id == "snaps":
+        return fontes.snap_responde()
+    if cat_id == "flatpaks":
+        return bool(shutil.which("flatpak"))
+    return True
+
+
+def disponivel(cat_id):
+    """Indica se a categoria se aplica ao sistema e tem itens disponíveis."""
+    if cat_id == "dev_cache":
+        return any(_dev_cache_itens())
+    if cat_id == "configs_deb":
+        return _disponivel_estatico(cat_id) and bool(configs_deb())
+    if cat_id == "snaps":
+        return _disponivel_estatico(cat_id) and bool(snaps_antigos())
+    if cat_id == "flatpaks":
+        return _disponivel_estatico(cat_id) and bool(flatpaks_sem_uso())
+    return True
+
+
+_disponivel_padrao = disponivel
 
 
 def mantivel(caminho):
@@ -254,10 +464,40 @@ def interpretar_snaps(saida):
     achados = []
     for linha in saida.splitlines()[1:]:
         c = linha.split()
-        if len(c) >= 6 and "disabled" in c[-1].split(",") and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", c[0]) \
-                and re.fullmatch(r"x?\d+", c[2]):
+        if len(c) >= 6 and "disabled" in c[-1].split(",") and NOME_SNAP.fullmatch(c[0]) \
+                and REV_SNAP.fullmatch(c[2]):
             achados.append((c[0], c[1], c[2]))
     return achados
+
+
+def configs_deb(levantar=False):
+    """{pacote: versão} em estado `rc` (removido com arquivos de configuração)."""
+    if not (fontes.base_debian() and not fontes.base_arch()):
+        return {}
+    if not shutil.which("dpkg-query"):
+        return {}
+    r = rodar(["dpkg-query", "-W", "-f=${db:Status-Abbrev}\t${binary:Package}\t${Version}\n"])
+    if r.returncode != 0:
+        if levantar:
+            raise Falha("Não deu para conferir as configurações residuais. " + resumo_erro(r))
+        return {}
+    achados = {}
+    for linha in r.stdout.splitlines():
+        partes = linha.split("\t")
+        if len(partes) >= 3 and len(partes[0]) >= 2 and partes[0][:2] == "rc" \
+                and (len(partes[0]) == 2 or partes[0][2] == " ") and NOME_DEB.fullmatch(partes[1]):
+            achados[partes[1]] = partes[2]
+    return achados
+
+
+def _flatpak_cancelado(r):
+    """Detecta cancelamento/negação Polkit em `flatpak uninstall --system` (rc 126 ou rc 1)."""
+    if r.returncode == 126:
+        return True
+    if r.returncode != 1:
+        return False
+    texto = f"{r.stdout or ''}\n{r.stderr or ''}".casefold()
+    return any(marca in texto for marca in MARCAS_CANCELADO_FLATPAK)
 
 
 def snaps_antigos():
@@ -302,15 +542,18 @@ def flatpaks_sem_uso(levantar=False):
     return achados
 
 
-def tirar_flatpaks(itens_):
+def tirar_flatpaks(itens_, escopos=("system", "user"), conferido=False):
     """Remove só as peças que estavam na revisão e que continuam sem uso."""
-    ainda = {(onde, ref) for onde, ref, *_ in flatpaks_sem_uso(levantar=True)}
     querem = [i.dados for i in itens_]
-    if set(querem) - ainda:
-        raise Falha("Algumas peças do Flatpak voltaram a ser usadas desde a revisão. Tente de novo.")
-    for onde in ("system", "user"):
+    if not conferido:
+        ainda = {(onde, ref) for onde, ref, *_ in flatpaks_sem_uso(levantar=True)}
+        if set(querem) - ainda:
+            raise Falha("Algumas peças do Flatpak voltaram a ser usadas desde a revisão. Tente de novo.")
+    for onde in escopos:
         if refs := [ref for o, ref in querem if o == onde]:
             r = rodar(["flatpak", "uninstall", "-y", "--noninteractive", f"--{onde}", *(f"runtime/{ref}" for ref in refs)], tempo=None)
+            if onde == "system" and _flatpak_cancelado(r):
+                raise Cancelado()
             if r.returncode != 0:
                 raise Falha("O Flatpak não conseguiu tirar as peças sem uso. " + resumo_erro(r))
 
@@ -522,6 +765,10 @@ def itens(cat):
     achados = []
     if cat == "sobras":
         achados = [Item(n, f"Versão {v}", t) for n, (v, t) in sobras().items()]
+    elif cat == "configs_deb":
+        achados = [Item(n, f"Versão {v}", 0, onde="/var/lib/dpkg/info") for n, v in configs_deb().items()]
+    elif cat == "dev_cache":
+        achados = list(_dev_cache_itens())
     elif cat == "snaps":
         for nome, versao, rev in snaps_antigos():
             c = f"/var/lib/snapd/snaps/{nome}_{rev}.snap"
@@ -617,16 +864,67 @@ def apagar(caminho):
     return not os.path.lexists(caminho)
 
 
+def _medir_com_disponibilidade():
+    tamanhos, contagens, disponiveis = {}, {}, {}
+    usar_padrao = disponivel is _disponivel_padrao
+    for c in CATEGORIAS:
+        if usar_padrao:
+            if not _disponivel_estatico(c.id):
+                tamanhos[c.id], contagens[c.id], disponiveis[c.id] = 0, 0, False
+                continue
+            achados = itens(c.id)
+            tamanhos[c.id] = sum(i.tamanho for i in achados)
+            contagens[c.id] = len(achados)
+            disponiveis[c.id] = bool(achados) if c.id in DINAMICAS else True
+        else:
+            ativa = disponivel(c.id)
+            disponiveis[c.id] = ativa
+            if not ativa:
+                tamanhos[c.id], contagens[c.id] = 0, 0
+                continue
+            achados = itens(c.id)
+            tamanhos[c.id] = sum(i.tamanho for i in achados)
+            contagens[c.id] = len(achados)
+    return tamanhos, contagens, disponiveis
+
+
+def medir_com_contagens():
+    tamanhos, contagens, _ = _medir_com_disponibilidade()
+    return tamanhos, contagens
+
+
 def medir():
-    return {c.id: sum(i.tamanho for i in itens(c.id)) for c in CATEGORIAS}
+    return medir_com_contagens()[0]
 
 
-def comando_raiz(ids, snaps=()):
+def comando_raiz(ids, snaps=(), configs=()):
     """Junta o que precisa de senha em um pedido só."""
     fedora = fontes.base_fedora() and not fontes.base_debian()
     tabela = {**COMANDOS_RAIZ, **(COMANDOS_RAIZ_ARCH if fontes.base_arch() else COMANDOS_RAIZ_FEDORA if fedora else {})}
-    partes = [tabela[i] for i in COMANDOS_RAIZ if i in ids]
-    argumentos = [x for par in snaps for x in par] if "snaps" in ids else []
+    if fedora or fontes.base_arch():
+        tabela.pop("configs_deb", None)
+    snaps_validos = [
+        (par[0], par[1]) for par in snaps
+        if isinstance(par, (tuple, list)) and len(par) == 2
+        and isinstance(par[0], str) and isinstance(par[1], str)
+        and NOME_SNAP.fullmatch(par[0]) and REV_SNAP.fullmatch(par[1])
+    ] if "snaps" in ids and "snaps" in tabela else []
+    configs_validos = [
+        p for p in configs if isinstance(p, str) and NOME_DEB.fullmatch(p)
+    ] if "configs_deb" in ids and "configs_deb" in tabela else []
+    ativas = set(ids)
+    if not snaps_validos:
+        ativas.discard("snaps")
+    if not configs_validos:
+        ativas.discard("configs_deb")
+    partes = [tabela[i] for i in COMANDOS_RAIZ if i in ativas and i in tabela]
+    argumentos = []
+    if "snaps" in ativas and "snaps" in tabela:
+        argumentos += [x for par in snaps_validos for x in par]
+    if "configs_deb" in ativas and "configs_deb" in tabela:
+        if "snaps" in ativas and "snaps" in tabela:
+            argumentos.append("--")
+        argumentos += configs_validos
     preparo = "trap '' PIPE; r=0; " if fedora or fontes.base_arch() else "trap '' PIPE; export DEBIAN_FRONTEND=noninteractive; r=0; "
     return ["pkexec", "/bin/sh", "-c", preparo + "; ".join(partes) + "; exit $r", "faxina", *argumentos] if partes else []
 
@@ -636,19 +934,38 @@ def limpar(escolhidos):
     pastas = [*sempre_protegidas(), *config.protegidas()]
     if "sobras" in escolhidos and set(sobras(levantar=True)) - {i.nome for i in escolhidos["sobras"]}:
         raise Falha("A lista de pacotes mudou desde a revisão. Tente de novo.")
+    nomes_configs = [i.nome for i in escolhidos.get("configs_deb", [])]
+    if "configs_deb" in escolhidos:
+        if not nomes_configs or any(not NOME_DEB.fullmatch(n) for n in nomes_configs):
+            raise Falha("A lista de configurações residuais é inválida. Tente de novo.")
+        atuais_configs = set(configs_deb(levantar=True))
+        if atuais_configs - set(nomes_configs):
+            raise Falha("A lista de configurações residuais mudou desde a revisão. Tente de novo.")
+        nomes_configs = [n for n in nomes_configs if n in atuais_configs]
+    flatpaks_escolhidos = escolhidos.get("flatpaks") or []
+    if flatpaks_escolhidos:
+        ainda_fp = {(onde, ref) for onde, ref, *_ in flatpaks_sem_uso(levantar=True)}
+        if {i.dados for i in flatpaks_escolhidos} - ainda_fp:
+            raise Falha("Algumas peças do Flatpak voltaram a ser usadas desde a revisão. Tente de novo.")
     # A senha vem primeiro: se for cancelada, nada é apagado.
+    # flatpak --system roda antes do pkexec para que negação Polkit não apague configs_deb antes do Cancelado.
     falha = ""
-    comando = comando_raiz(set(escolhidos), [i.dados for i in escolhidos.get("snaps", [])])
+    restaram = 0
+    if any(i.dados[:1] == ("system",) for i in flatpaks_escolhidos):
+        try:
+            tirar_flatpaks(flatpaks_escolhidos, escopos=("system",), conferido=True)
+        except Falha as e:
+            falha = f"{falha} {e}".strip()
+    comando = comando_raiz(set(escolhidos), [i.dados for i in escolhidos.get("snaps", [])], nomes_configs)
     if comando:
         r = rodar(comando, tempo=None)
         if r.returncode == 126:
             raise Cancelado()
         if r.returncode != 0:
-            falha = resumo_erro(r)  # o resto da limpeza não depende disto
-    restaram = 0
-    if escolhidos.get("flatpaks"):
+            falha = f"{falha} {resumo_erro(r)}".strip()  # o resto da limpeza não depende disto
+    if any(i.dados[:1] == ("user",) for i in flatpaks_escolhidos):
         try:
-            tirar_flatpaks(escolhidos["flatpaks"])
+            tirar_flatpaks(flatpaks_escolhidos, escopos=("user",), conferido=True)
         except Falha as e:
             falha = f"{falha} {e}".strip()
     for cat in CATEGORIAS:
@@ -658,7 +975,12 @@ def limpar(escolhidos):
                 if item.dados[:1] == ("editar",):
                     restaram += e_protegido(item.caminhos[0], pastas) or not editar(item.dados[1], item.caminhos[0])
                     continue
-                saiu = (not e_protegido(c, pastas) and apagar(c) for c in item.caminhos)
+                saiu = (
+                    not e_protegido(c, pastas)
+                    and (cat.id != "dev_cache" or _dev_cache_seguro(c))
+                    and apagar(c)
+                    for c in item.caminhos
+                )
                 # Na lixeira, a anotação de onde o arquivo estava só sai se ele saiu.
                 restaram += not all(saiu if cat.id in ("lixeira", "externa") and item.nome != "Restos da lixeira" else list(saiu))
     if falha:

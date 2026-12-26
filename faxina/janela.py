@@ -395,7 +395,8 @@ class Aplicativo(Adw.Application):
         if proximo is None and self.atual == "lentidao":
             # Um grupo inventado confere a aparência dos repetidos sem ler os arquivos da pessoa.
             for dialogo in reversed(self.abertos):
-                dialogo.force_close()
+                if dialogo is not None:
+                    dialogo.force_close()
             self.atual = "instalar"
             janela.abrir("apps")
             janela.telas["apps"].abrir_instalar()
@@ -428,7 +429,8 @@ class Aplicativo(Adw.Application):
             janela.abrir("limpeza")
             self.atual = "revisao"
             limpar = janela.telas["limpeza"]
-            self.abertos = [limpar.revisar([(c, limpeza.itens(c.id)) for c in limpeza.CATEGORIAS], None)]
+            dialogo = limpar.revisar([(c, limpeza.itens(c.id)) for c in limpeza.CATEGORIAS], None)
+            self.abertos = [dialogo] if dialogo is not None else []
             return GLib.SOURCE_CONTINUE
         if proximo is None:
             with open("/proc/self/status", encoding="utf-8") as arq:

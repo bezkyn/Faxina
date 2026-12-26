@@ -1806,12 +1806,13 @@ class Confirmacao(unittest.TestCase):
             with open(os.path.join(raiz, nome), encoding="utf-8") as arq:
                 return arq.read()
         for nome, chamada, guarda in (("tela_espaco.py", "self.apagar(itens, depois)", "self.janela.perguntar("), ("tela_instalar.py", "self.instalar(a, plano)", "self.cabeca("), ("tela_repetidos.py", "self.mandar(escolhidas)", "self.janela.perguntar("),
-                                      ("tela_triturador.py", "self.triturar(plano, quantos_)", "janela_de_revisao("), ("telas.py", "self.limpar(grupos, soma)", "janela_de_revisao("),
+                                      ("tela_triturador.py", "self.triturar(plano, quantos_)", "janela_de_revisao("), ("telas.py", "self.limpar(f, sum(i.tamanho for _, its in f for i in its), antes_por_cat)", "janela_de_revisao("),
                                       ("telas.py", "self.apagar_backup(b)", "self.janela.perguntar(")):
             s = ler(nome)
             self.assertEqual(s.count(chamada), 1, chamada)
             antes = s[:s.index(chamada)]
             self.assertIn(guarda, antes[antes.rindex("    def "):], chamada)
+        self.assertEqual(ler("telas.py").count("self.limpar("), 1)
         for nome in os.listdir(raiz):
             if nome.startswith("tela") and nome.endswith(".py"):
                 self.assertNotIn("para_lixeira(", ler(nome), nome)
@@ -2690,6 +2691,969 @@ class NovaVersao(ComPastaPropria):
                                env={"PATH": programas + ":/usr/bin:/bin", "SAIU": saiu, "QUEM": quem, "TMPDIR": sobra}, check=False)
             self.assertEqual((r.returncode, os.path.exists(saiu)), (codigo, codigo == 0))
         self.assertEqual(os.listdir(sobra), [])
+
+
+def _carregar_telas_com_stubs():
+    """Carrega faxina.telas com widgets falsos para testar janela_de_revisao sem display."""
+    import importlib
+    import types
+
+    class Widget:
+        def __init__(self, **kw):
+            self.props = dict(kw)
+            self.handlers = {}
+            self.children = []
+            self.suffixes = []
+            self.rows = []
+            self.label = kw.get("label", "")
+            self.active = bool(kw.get("active", False))
+            self.sensitive = bool(kw.get("sensitive", True))
+            self.inconsistent = False
+            self.closed = False
+            self.presented = False
+            self.on_set_active = None
+
+        def connect(self, sinal, fn, *args):
+            self.handlers.setdefault(sinal, []).append((fn, args))
+
+        def emit(self, sinal):
+            for fn, args in list(self.handlers.get(sinal, ())):
+                fn(self, *args)
+
+        def append(self, w):
+            self.children.append(w)
+
+        def add_prefix(self, _w):
+            pass
+
+        def add_suffix(self, w):
+            self.suffixes.append(w)
+
+        def add_row(self, w):
+            self.rows.append(w)
+
+        def set_activatable_widget(self, w):
+            self.activatable = w
+
+        def set_label(self, txt):
+            self.label = txt
+
+        def get_label(self):
+            return self.label
+
+        def set_active(self, ativo):
+            if self.on_set_active is not None:
+                self.on_set_active(ativo)
+            mudou = self.active != bool(ativo)
+            self.active = bool(ativo)
+            if mudou:
+                self.emit("toggled")
+
+        def get_active(self):
+            return self.active
+
+        def set_inconsistent(self, valor):
+            self.inconsistent = bool(valor)
+
+        def set_sensitive(self, valor):
+            self.sensitive = bool(valor)
+
+        def add_top_bar(self, _w):
+            pass
+
+        def add_bottom_bar(self, w):
+            self.bottom_bar = w
+
+        def set_content(self, w):
+            self.content = w
+
+        def set_child(self, w):
+            self.child = w
+
+        def set_focus(self, _w):
+            pass
+
+        def close(self):
+            self.closed = True
+
+        def present(self, _janela):
+            self.presented = True
+
+    gtk = types.SimpleNamespace(
+        Box=Widget,
+        Button=Widget,
+        CheckButton=Widget,
+        Image=Widget,
+        Align=types.SimpleNamespace(CENTER=0),
+        Justification=types.SimpleNamespace(CENTER=0),
+    )
+    adw = types.SimpleNamespace(
+        ActionRow=Widget,
+        Bin=Widget,
+        Dialog=Widget,
+        ExpanderRow=Widget,
+        HeaderBar=Widget,
+        ToolbarView=Widget,
+    )
+    base = types.ModuleType("faxina.base")
+    base.Adw = adw
+    base.Gio = types.SimpleNamespace()
+    base.GLib = types.SimpleNamespace()
+    base.Gtk = gtk
+    base.Pango = types.SimpleNamespace()
+    base.coluna = lambda _s=0, **kw: Widget(**kw)
+    base.em_segundo_plano = lambda *_a, **_kw: None
+    base.esc = lambda s: s
+    base.linhas = lambda _w: []
+    base.lista = lambda: Widget()
+    base.pagina = lambda w, _m=0: w
+    base.texto = lambda t="", *_c, **kw: Widget(label=t, **kw)
+    animacao = types.ModuleType("faxina.animacao")
+    animacao.Animacao = Widget
+    tela_instalar = types.ModuleType("faxina.tela_instalar")
+    tela_instalar.Instalar = Widget
+    tela_orfas = types.ModuleType("faxina.tela_orfas")
+    tela_orfas.Orfas = Widget
+
+    stubs = {
+        "faxina.base": base,
+        "faxina.animacao": animacao,
+        "faxina.tela_instalar": tela_instalar,
+        "faxina.tela_orfas": tela_orfas,
+    }
+    antigo = sys.modules.pop("faxina.telas", None)
+    try:
+        with mock.patch.dict(sys.modules, stubs):
+            return importlib.import_module("faxina.telas")
+    finally:
+        sys.modules.pop("faxina.telas", None)
+        if antigo is not None:
+            sys.modules["faxina.telas"] = antigo
+
+
+class SelecaoRevisao(unittest.TestCase):
+    def test_filtrar_escolhidos_parcial_atomico_e_ordem(self):
+        cat_cache = next(c for c in limpeza.CATEGORIAS if c.id == "cache")
+        cat_sobras = next(c for c in limpeza.CATEGORIAS if c.id == "sobras")
+        cat_mini = next(c for c in limpeza.CATEGORIAS if c.id == "miniaturas")
+        i1, i2, i3 = limpeza.Item("a", "", 10), limpeza.Item("b", "", 20), limpeza.Item("c", "", 30)
+        grupos = [(cat_cache, [i1, i2]), (cat_sobras, [i1, i3]), (cat_mini, [i2])]
+
+        self.assertEqual(limpeza.filtrar_escolhidos(grupos, {"cache": {1}, "sobras": {0}, "miniaturas": set()}),
+                         [(cat_cache, [i2]), (cat_sobras, [i1, i3])])
+        self.assertEqual(limpeza.filtrar_escolhidos(grupos, {"cache": set(), "sobras": set(), "miniaturas": set()}), [])
+        self.assertEqual(limpeza.filtrar_escolhidos(grupos, {}), grupos)
+
+    def test_atomicas_cobre_comandos_em_bloco_e_recentes(self):
+        for tabela in (limpeza.COMANDOS_RAIZ, limpeza.COMANDOS_RAIZ_ARCH, limpeza.COMANDOS_RAIZ_FEDORA):
+            for chave in tabela:
+                if chave != "snaps":
+                    self.assertIn(chave, limpeza.ATOMICAS, chave)
+        self.assertIn("configs_deb", limpeza.ATOMICAS)
+        self.assertIn("recentes", limpeza.ATOMICAS)
+        self.assertIn("falhas", limpeza.ATOMICAS)
+        self.assertNotIn("flatpaks", limpeza.ATOMICAS)
+
+    def test_filtrar_escolhidos_rejeita_indices_invalidos(self):
+        cat_sobras = next(c for c in limpeza.CATEGORIAS if c.id == "sobras")
+        cat_cache = next(c for c in limpeza.CATEGORIAS if c.id == "cache")
+        i1, i2 = limpeza.Item("a", "", 10), limpeza.Item("b", "", 20)
+        grupos = [(cat_sobras, [i1, i2]), (cat_cache, [i1, i2])]
+
+        for invalido in ({-1}, {2}, {99}, {True}, {False}, {"0"}, {None}):
+            with self.subTest(invalido=invalido):
+                self.assertEqual(limpeza.filtrar_escolhidos(grupos, {"sobras": invalido, "cache": invalido}), [])
+        self.assertEqual(limpeza.filtrar_escolhidos(grupos, {"sobras": [True, 1], "cache": [False, 1]}),
+                         [(cat_sobras, [i1, i2]), (cat_cache, [i2])])
+
+    def test_janela_revisao_excedentes_inconsistent_e_totais(self):
+        telas = _carregar_telas_com_stubs()
+        itens = [(f"item {i}", "", "1 MB") for i in range(205)]
+        tamanhos = [[1_000_000] * 205]
+        recebidos = []
+        dialogo = telas.janela_de_revisao(
+            object(), "Resumo", [("icone", "Cache", "205 itens", "205 MB", itens)],
+            "Aviso", "Apagar 205 MB", lambda: recebidos.append("fallback"),
+            selecionavel=True, tamanhos=tamanhos, ao_confirmar=recebidos.append,
+        )
+        resumo_lbl = dialogo.child.content.children[0]
+        grupo_row = dialogo.child.content.children[1].children[0]
+        caixa_g = grupo_row.suffixes[1]
+        apagar_btn = dialogo.child.bottom_bar.children[1].children[1]
+        self.assertEqual(len(grupo_row.rows), telas.MOSTRAR + 1)
+        linha_extra = grupo_row.rows[-1]
+        self.assertEqual(linha_extra.props["title"], "E mais 5 menores")
+        caixa_extra = linha_extra.suffixes[0]
+
+        for row in grupo_row.rows[:telas.MOSTRAR]:
+            row.suffixes[1].set_active(False)
+        self.assertTrue(caixa_extra.get_active())
+        self.assertTrue(caixa_g.get_active())
+        self.assertTrue(caixa_g.inconsistent)
+        self.assertEqual(apagar_btn.get_label(), "Apagar 5 MB")
+
+        apagar_btn.emit("clicked")
+        self.assertEqual(recebidos, [{0: {200, 201, 202, 203, 204}}])
+
+        caixa_extra.set_active(False)
+        self.assertFalse(caixa_g.get_active())
+        self.assertFalse(caixa_g.inconsistent)
+        self.assertFalse(apagar_btn.sensitive)
+        self.assertEqual(apagar_btn.get_label(), "Nada selecionado")
+        self.assertEqual(resumo_lbl.get_label(), "Nenhum item selecionado.")
+
+        caixa_g.set_active(True)
+        self.assertTrue(caixa_extra.get_active())
+        self.assertFalse(caixa_g.inconsistent)
+        self.assertTrue(all(row.suffixes[1].get_active() for row in grupo_row.rows[:telas.MOSTRAR]))
+        self.assertEqual(apagar_btn.get_label(), "Apagar 205 MB")
+
+        caixa_g.set_active(False)
+        self.assertFalse(caixa_extra.get_active())
+        self.assertFalse(any(row.suffixes[1].get_active() for row in grupo_row.rows[:telas.MOSTRAR]))
+
+    def test_janela_revisao_tamanhos_curto_vazio_zero_bytes_e_sem_ao_confirmar(self):
+        telas = _carregar_telas_com_stubs()
+        fazer_chamado = []
+        d_curto = telas.janela_de_revisao(
+            object(), "Resumo", [("icone", "Cache", "3 itens", "10 MB", [("a", "", ""), ("b", "", ""), ("c", "", "")])],
+            "Aviso", "Apagar", lambda: fazer_chamado.append("fazer"),
+            selecionavel=True, tamanhos=[[10_000_000]], ao_confirmar=None,
+        )
+        apagar_curto = d_curto.child.bottom_bar.children[1].children[1]
+        self.assertEqual(apagar_curto.get_label(), "Apagar 10 MB")
+        apagar_curto.emit("clicked")
+        self.assertEqual(fazer_chamado, [])
+        self.assertTrue(d_curto.closed)
+
+        d_vazio = telas.janela_de_revisao(
+            object(), "Resumo", [("icone", "Cache", "0 itens", "0 MB", [])],
+            "Aviso", "Apagar", lambda: fazer_chamado.append("fazer"),
+            selecionavel=True, tamanhos=[[]], ao_confirmar=lambda _s: None,
+        )
+        grupo_vazio = d_vazio.child.content.children[1].children[0]
+        apagar_vazio = d_vazio.child.bottom_bar.children[1].children[1]
+        self.assertFalse(grupo_vazio.suffixes[1].get_active())
+        self.assertFalse(apagar_vazio.sensitive)
+        self.assertEqual(apagar_vazio.get_label(), "Nada selecionado")
+
+        d_zero = telas.janela_de_revisao(
+            object(), "Libera 0 MB. Abra cada categoria para ajustar os itens.",
+            [("icone", "Recentes", "1 item", "0 MB", [("Lista", "", "")])],
+            "Aviso", "Apagar 0 MB", lambda: None,
+            selecionavel=True, tamanhos=[[0]], ao_confirmar=lambda _s: None, atomicos={0},
+        )
+        resumo_zero = d_zero.child.content.children[0]
+        apagar_zero = d_zero.child.bottom_bar.children[1].children[1]
+        self.assertEqual(apagar_zero.get_label(), "Apagar selecionados")
+        self.assertNotIn("0 MB", resumo_zero.get_label())
+
+    def test_janela_revisao_libera_trava_atualizando_apos_excecao(self):
+        telas = _carregar_telas_com_stubs()
+        recebidos = []
+        dialogo = telas.janela_de_revisao(
+            object(), "Resumo", [("icone", "Cache", "2 itens", "2 MB", [("a", "", "1 MB"), ("b", "", "1 MB")])],
+            "Aviso", "Apagar 2 MB", lambda: None,
+            selecionavel=True, tamanhos=[[1_000_000, 1_000_000]], ao_confirmar=recebidos.append,
+        )
+        grupo_row = dialogo.child.content.children[1].children[0]
+        caixa_g = grupo_row.suffixes[1]
+        cb0, cb1 = grupo_row.rows[0].suffixes[1], grupo_row.rows[1].suffixes[1]
+        apagar_btn = dialogo.child.bottom_bar.children[1].children[1]
+
+        def falhar_uma_vez(_ativo):
+            cb0.on_set_active = None
+            raise RuntimeError("falha simulada")
+
+        cb0.on_set_active = falhar_uma_vez
+        with self.assertRaises(RuntimeError):
+            caixa_g.set_active(False)
+
+        cb1.set_active(False)
+        self.assertEqual(apagar_btn.get_label(), "Nada selecionado")
+        cb1.set_active(True)
+        self.assertEqual(apagar_btn.get_label(), "Apagar 1 MB")
+        apagar_btn.emit("clicked")
+        self.assertEqual(recebidos, [{0: {1}}])
+
+    def test_limpeza_revisar_vazio_e_chaves_invalidas(self):
+        telas = _carregar_telas_com_stubs()
+        avisos = []
+        limpos = []
+        tela = object.__new__(telas.Limpeza)
+        tela.janela = mock.Mock(esperar=lambda _v: None, avisar=avisos.append, mostrar_erro=lambda *_a: None)
+        tela.limpar = lambda g, s, a: limpos.append((g, s, a))
+
+        cat_cache = next(c for c in limpeza.CATEGORIAS if c.id == "cache")
+        ret = tela.revisar([(cat_cache, [])], None)
+        self.assertIsNone(ret)
+        self.assertEqual(avisos, ["Nada para apagar."])
+
+        i1, i2 = limpeza.Item("a", "", 0), limpeza.Item("b", "", 0)
+        capturado = {}
+        real_janela = telas.janela_de_revisao
+
+        def espiar(*args, **kwargs):
+            capturado["ao_confirmar"] = kwargs.get("ao_confirmar")
+            return real_janela(*args, **kwargs)
+
+        with mock.patch.object(telas, "janela_de_revisao", side_effect=espiar):
+            dialogo = tela.revisar([(cat_cache, [i1, i2])], None)
+        self.assertEqual(dialogo.child.bottom_bar.children[1].children[1].get_label(), "Apagar selecionados")
+        self.assertNotIn("0 MB", dialogo.child.content.children[0].get_label())
+
+        capturado["ao_confirmar"]({True: set(), -1: set(), 5: set(), "0": set()})
+        self.assertEqual(len(limpos), 1)
+        self.assertEqual(limpos[0][0], [(cat_cache, [i1, i2])])
+
+        limpos.clear()
+        dialogo.child.bottom_bar.children[1].children[1].emit("clicked")
+        self.assertEqual(len(limpos), 1)
+        self.assertEqual(limpos[0][0], [(cat_cache, [i1, i2])])
+
+    def test_limpeza_revisar_preserva_rotulo_configs_deb(self):
+        telas = _carregar_telas_com_stubs()
+        tela = object.__new__(telas.Limpeza)
+        tela.janela = mock.Mock(esperar=lambda _v: None, avisar=lambda *_a: None, mostrar_erro=lambda *_a: None)
+        tela.limpar = lambda *_a: None
+        cat_cfg = next(c for c in limpeza.CATEGORIAS if c.id == "configs_deb")
+        itens_cfg = [limpeza.Item("vlc", "Versão 3.0", 0), limpeza.Item("gimp", "Versão 2.10", 0)]
+        dialogo = tela.revisar([(cat_cfg, itens_cfg)], None)
+        grupo_row = dialogo.child.content.children[1].children[0]
+        etiqueta = grupo_row.suffixes[0]
+        caixa_g = grupo_row.suffixes[1]
+        self.assertEqual(etiqueta.get_label(), "2 pacotes")
+        caixa_g.set_active(False)
+        self.assertEqual(etiqueta.get_label(), "0 pacotes")
+        caixa_g.set_active(True)
+        self.assertEqual(etiqueta.get_label(), "2 pacotes")
+
+    def test_limpeza_limpar_limita_espaco_liberado_ao_selecionado(self):
+        telas = _carregar_telas_com_stubs()
+        avisos = []
+        registros = []
+        tela = object.__new__(telas.Limpeza)
+        tela.janela = mock.Mock(trabalhar=lambda _v: None, avisar=avisos.append,
+                                registrar=lambda *a: registros.append(a))
+        tela.varrer = lambda _g: None
+        tela.fazendo = mock.Mock()
+        tela.oque = mock.Mock()
+        tela.pilha = mock.Mock()
+        tela.vassoura = mock.Mock(desligar=lambda fim: fim())
+        tela.somar = lambda: None
+        tela.oferecer_lembrete = lambda: None
+
+        cat_cache = next(c for c in limpeza.CATEGORIAS if c.id == "cache")
+        item_100 = limpeza.Item("selecionado", "", 100_000_000)
+
+        # Irmão não marcado (900 MB) sumiu fora do Faxina durante a limpeza.
+        tela.carregar = lambda depois, falhou=None: depois({"cache": 0})
+        with mock.patch.object(telas, "em_segundo_plano", side_effect=lambda fn, cb: cb(fn(), None)), \
+                mock.patch.object(telas.limpeza, "limpar", return_value=0):
+            tela.limpar([(cat_cache, [item_100])], 100_000_000, {"cache": 1_000_000_000})
+
+        self.assertEqual(avisos, ["100 MB liberados."])
+        tela.fazendo.set_label.assert_called_with("100 MB liberados")
+        self.assertEqual(registros[0][1], "Liberou 100 MB")
+
+        # Limpeza parcial (apenas 50 MB dos 100 MB selecionados saíram).
+        avisos.clear()
+        registros.clear()
+        tela.carregar = lambda depois, falhou=None: depois({"cache": 950_000_000})
+        with mock.patch.object(telas, "em_segundo_plano", side_effect=lambda fn, cb: cb(fn(), None)), \
+                mock.patch.object(telas.limpeza, "limpar", return_value=0):
+            tela.limpar([(cat_cache, [item_100])], 100_000_000, {"cache": 1_000_000_000})
+
+        self.assertEqual(avisos, ["50 MB liberados."])
+        tela.fazendo.set_label.assert_called_with("50 MB liberados")
+        self.assertEqual(registros[0][1], "Liberou 50 MB")
+
+    def test_css_checkbutton_indeterminate(self):
+        from faxina import base
+        for escuro in (False, True):
+            with self.subTest(escuro=escuro):
+                folha = base.css(escuro)
+                self.assertIn(".faxina checkbutton > check:indeterminate", folha)
+                self.assertIn(
+                    ".faxina checkbutton > check:checked, .faxina checkbutton > check:indeterminate "
+                    "{ background: #1c71d8; border-color: #1c71d8; color: #ffffff; }",
+                    folha,
+                )
+
+    def test_autoteste_revisao_vazia_nao_quebra(self):
+        import importlib
+        import types
+
+        fechados = []
+
+        class DialogoFake:
+            def __init__(self, nome):
+                self.nome = nome
+
+            def force_close(self):
+                fechados.append(self.nome)
+
+        class JanelaBase:
+            pass
+
+        class AppBase:
+            pass
+
+        def vazio_mod(nome, **atributos):
+            m = types.ModuleType(nome)
+            for k, v in atributos.items():
+                setattr(m, k, v)
+            return m
+
+        base_stub = vazio_mod(
+            "faxina.base",
+            Adw=types.SimpleNamespace(Application=AppBase, ApplicationWindow=JanelaBase),
+            Gdk=types.SimpleNamespace(),
+            GLib=types.SimpleNamespace(SOURCE_CONTINUE=True, SOURCE_REMOVE=False),
+            Graphene=types.SimpleNamespace(),
+            Gtk=types.SimpleNamespace(),
+            Pango=types.SimpleNamespace(),
+            css=lambda _e: "",
+            esc=lambda s: s,
+            linhas=lambda _w: [],
+            texto=lambda *a, **kw: None,
+        )
+        stubs = {
+            "gi.repository": types.SimpleNamespace(Gio=types.SimpleNamespace()),
+            "faxina.base": base_stub,
+            "faxina.telas": vazio_mod(
+                "faxina.telas",
+                Aplicativos=type("Aplicativos", (), {}),
+                Inicializacao=type("Inicializacao", (), {}),
+                Limpeza=type("Limpeza", (), {}),
+                Preferencias=lambda _j: types.SimpleNamespace(dialogo=DialogoFake("preferencias")),
+                aplicar_tema=lambda *_a: None,
+            ),
+            "faxina.tela_espaco": vazio_mod("faxina.tela_espaco", Espaco=object),
+            "faxina.tela_historico": vazio_mod("faxina.tela_historico", Historico=object),
+            "faxina.tela_lentidao": vazio_mod(
+                "faxina.tela_lentidao",
+                Lentidao=lambda _j: types.SimpleNamespace(dialogo=DialogoFake("lentidao"), mostrar=lambda *_a: None),
+            ),
+            "faxina.telas_inicio": vazio_mod("faxina.telas_inicio", Atualizacoes=object, Computador=object, VisaoGeral=object),
+            "faxina.tela_privacidade": vazio_mod("faxina.tela_privacidade", Privacidade=object),
+            "faxina.tela_triturador": vazio_mod("faxina.tela_triturador", Triturador=object),
+            "faxina.telas_sistema": vazio_mod("faxina.telas_sistema", Processos=object, Repositorios=object, Servicos=object),
+        }
+        antigo = sys.modules.pop("faxina.janela", None)
+        try:
+            with mock.patch.dict(sys.modules, stubs):
+                janela_mod = importlib.import_module("faxina.janela")
+        finally:
+            sys.modules.pop("faxina.janela", None)
+            if antigo is not None:
+                sys.modules["faxina.janela"] = antigo
+
+        tela_limpeza = mock.Mock(tamanhos={"cache": 1}, lendo=False)
+        tela_limpeza.revisar.return_value = None
+        tela_apps = mock.Mock(carregando=False, abrir_instalar=lambda: None)
+        janela_fake = mock.Mock(telas={"apps": tela_apps, "limpeza": tela_limpeza}, abrir=lambda _k: None)
+
+        app = object.__new__(janela_mod.Aplicativo)
+        app.passos = iter([])
+        app.atual = "computador"
+        app.voltas = 1000
+        app.tentativas = 0
+        app.abertos = []
+        app.fotografar = lambda *_a: True
+
+        with mock.patch.object(janela_mod.limpeza, "itens", return_value=[]):
+            app.conferir(janela_fake)
+            self.assertEqual(app.atual, "revisao")
+            self.assertEqual(app.abertos, [])
+
+            app.conferir(janela_fake)
+            self.assertEqual(app.atual, "preferencias")
+            app.conferir(janela_fake)
+            self.assertEqual(app.atual, "lentidao")
+            # Mesmo se algum diálogo for None, o fechamento não pode quebrar.
+            app.abertos.append(None)
+            app.conferir(janela_fake)
+            self.assertEqual(app.atual, "instalar")
+            self.assertEqual(fechados, ["lentidao", "preferencias"])
+
+
+class DevCache(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.t = os.path.realpath(t.name)
+        env = mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=self.t + "/.cache", XDG_CONFIG_HOME=self.t + "/.config")
+        env.start()
+        self.addCleanup(env.stop)
+        for var in ("PIP_CACHE_DIR", "UV_CACHE_DIR", "NPM_CONFIG_CACHE", "CARGO_HOME", "GOCACHE", "GRADLE_USER_HOME"):
+            os.environ.pop(var, None)
+
+    def test_detecta_dev_cache_sem_duplicar_nem_tocar_bin_ou_modelos(self):
+        gravar(os.path.join(self.t, ".cache", "pip", "whl.bin"), b"p" * 4000)
+        gravar(os.path.join(self.t, ".npm", "_cacache", "obj"), b"n" * 4000)
+        gravar(os.path.join(self.t, ".cargo", "registry", "cache", "c.crate"), b"r" * 4000)
+        gravar(os.path.join(self.t, ".cargo", "bin", "rustc"), b"b" * 4000)
+        gravar(os.path.join(self.t, ".cache", "huggingface", "m.bin"), b"m" * 4000)
+        gravar(os.path.join(self.t, ".cache", "comum", "x.bin"), b"x" * 4000)
+
+        dev = limpeza.itens("dev_cache")
+        nomes_dev = {i.nome for i in dev}
+        self.assertEqual(nomes_dev, {"Python (pip)", "Node (npm)", "Rust (cargo)"})
+        self.assertFalse(any(".cargo/bin" in c for i in dev for c in i.caminhos))
+        self.assertEqual({i.nome for i in limpeza.itens("cache")}, {"comum"})
+        self.assertTrue(limpeza.disponivel("dev_cache"))
+        cat = next(c for c in limpeza.CATEGORIAS if c.id == "dev_cache")
+        self.assertIn("poetry", cat.descricao.lower())
+
+    def test_sem_symlink_ate_bloqueia_todos_os_pais(self):
+        fora = os.path.join(self.t, "fora")
+        casos = [
+            ("cache", ".cache", "pip/a.bin", ".cache/pip"),
+            ("pypoetry", ".cache/pypoetry", "cache/a.bin", ".cache/pypoetry/cache"),
+            ("npm", ".npm", "_cacache/a.bin", ".npm/_cacache"),
+            ("cargo", ".cargo", "registry/cache/a.crate", ".cargo/registry/cache"),
+            ("cargo_registry", ".cargo/registry", "cache/a.crate", ".cargo/registry/cache"),
+            ("gradle", ".gradle", "caches/a.jar", ".gradle/caches"),
+        ]
+        for rotulo, link_rel, arquivo_rel, alvo_rel in casos:
+            with self.subTest(rotulo):
+                home = os.path.join(self.t, f"h_{rotulo}")
+                os.makedirs(home, exist_ok=True)
+                destino = os.path.join(fora, rotulo)
+                sentinela = os.path.join(destino, arquivo_rel)
+                gravar(sentinela, b"s" * 4096)
+                link = os.path.join(home, link_rel)
+                os.makedirs(os.path.dirname(link), exist_ok=True)
+                os.symlink(destino, link)
+                alvo = os.path.join(home, alvo_rel)
+                with mock.patch.dict(os.environ, HOME=home, XDG_CACHE_HOME=os.path.join(home, ".cache"),
+                                     XDG_CONFIG_HOME=os.path.join(home, ".config")):
+                    self.assertFalse(limpeza._sem_symlink_ate(alvo, home))
+                    self.assertEqual(limpeza.itens("dev_cache"), [])
+                    self.assertFalse(limpeza.disponivel("dev_cache"))
+                    item = limpeza.Item(rotulo, "", 4096, [alvo], alvo)
+                    self.assertEqual(limpeza.limpar({"dev_cache": [item]}), 1)
+                self.assertTrue(os.path.exists(sentinela))
+
+    def test_flatpak_e_arquivo_regular_homonimo_nao_sao_ocultados(self):
+        for nome in ("pip", "uv", "pypoetry", "yarn", "pnpm", "go-build"):
+            gravar(os.path.join(self.t, ".var", "app", "org.exemplo.App", "cache", nome, "x"), b"f" * 100)
+        arq_pip = os.path.join(self.t, ".cache", "pip")
+        gravar(arq_pip, b"r" * 100)
+
+        cache_itens = limpeza.itens("cache")
+        flatpak = next(i for i in cache_itens if i.nome == "org.exemplo.App")
+        self.assertEqual(
+            {os.path.basename(c) for c in flatpak.caminhos},
+            {"pip", "uv", "pypoetry", "yarn", "pnpm", "go-build"},
+        )
+        self.assertIn(arq_pip, [c for i in cache_itens for c in i.caminhos])
+        self.assertEqual(limpeza.itens("dev_cache"), [])
+        self.assertFalse(limpeza.disponivel("dev_cache"))
+
+    def test_pypoetry_desce_sem_ocultar_virtualenvs_nem_artifacts(self):
+        gravar(os.path.join(self.t, ".cache", "pypoetry", "cache", "pkg.whl"), b"c" * 4096)
+        gravar(os.path.join(self.t, ".cache", "pypoetry", "virtualenvs", "env1", "py"), b"v" * 100)
+        gravar(os.path.join(self.t, ".cache", "pypoetry", "artifacts", "a.whl"), b"a" * 100)
+
+        dev = limpeza.itens("dev_cache")
+        self.assertEqual([i.nome for i in dev], ["Python (poetry)"])
+        self.assertEqual(dev[0].caminhos, [os.path.join(self.t, ".cache", "pypoetry", "cache")])
+
+        cache_caminhos = {c for i in limpeza.itens("cache") for c in i.caminhos}
+        self.assertNotIn(os.path.join(self.t, ".cache", "pypoetry", "cache"), cache_caminhos)
+        self.assertIn(os.path.join(self.t, ".cache", "pypoetry", "virtualenvs"), cache_caminhos)
+        self.assertIn(os.path.join(self.t, ".cache", "pypoetry", "artifacts"), cache_caminhos)
+
+    def test_disponivel_respeita_vazio_symlink_e_protegidas(self):
+        # Pasta vazia (sem arquivos, mesmo em ext4/overlayfs).
+        pip_dir = os.path.join(self.t, ".cache", "pip")
+        os.makedirs(pip_dir)
+        self.assertFalse(limpeza.disponivel("dev_cache"))
+
+        # Symlink na folha.
+        destino = os.path.join(self.t, "real_uv")
+        gravar(os.path.join(destino, "x"), b"u" * 4096)
+        os.makedirs(os.path.join(self.t, ".cache"), exist_ok=True)
+        os.symlink(destino, os.path.join(self.t, ".cache", "uv"))
+        self.assertFalse(limpeza.disponivel("dev_cache"))
+
+        # Pasta válida mas protegida.
+        gravar(os.path.join(pip_dir, "pkg.whl"), b"p" * 4096)
+        self.assertTrue(limpeza.disponivel("dev_cache"))
+        config.proteger(pip_dir)
+        self.assertFalse(limpeza.disponivel("dev_cache"))
+        self.assertEqual(limpeza.itens("dev_cache"), [])
+
+    def test_demonstracao_disponivel_isolado(self):
+        codigo = """
+from faxina import demonstracao as d, limpeza
+d.ativar()
+assert limpeza.disponivel("dev_cache") is True
+assert limpeza.disponivel("configs_deb") is True
+assert limpeza.disponivel("flatpaks") is True
+assert limpeza.disponivel("inexistente") is False
+assert all(limpeza.disponivel(c.id) for c in limpeza.CATEGORIAS)
+"""
+        r = subprocess.run([sys.executable, "-B", "-c", codigo],
+                           cwd=os.path.dirname(os.path.dirname(os.path.realpath(__file__))),
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_variaveis_de_ambiente_customizadas(self):
+        custom = os.path.join(self.t, "custom")
+        env = {
+            "PIP_CACHE_DIR": os.path.join(custom, "pip"),
+            "UV_CACHE_DIR": os.path.join(custom, "uv"),
+            "NPM_CONFIG_CACHE": os.path.join(custom, "npm"),
+            "CARGO_HOME": os.path.join(custom, "cargo"),
+            "GOCACHE": os.path.join(custom, "go"),
+            "GRADLE_USER_HOME": os.path.join(custom, "gradle"),
+        }
+        gravar(os.path.join(env["PIP_CACHE_DIR"], "p.bin"), b"1" * 1024)
+        gravar(os.path.join(env["UV_CACHE_DIR"], "u.bin"), b"2" * 1024)
+        gravar(os.path.join(env["NPM_CONFIG_CACHE"], "_cacache", "n.bin"), b"3" * 1024)
+        gravar(os.path.join(env["NPM_CONFIG_CACHE"], "_logs", "debug.log"), b"l" * 1024)
+        gravar(os.path.join(env["NPM_CONFIG_CACHE"], "_npx", "pkg.js"), b"x" * 1024)
+        gravar(os.path.join(env["CARGO_HOME"], "registry", "cache", "c.crate"), b"4" * 1024)
+        gravar(os.path.join(env["GOCACHE"], "g.bin"), b"5" * 1024)
+        gravar(os.path.join(env["GRADLE_USER_HOME"], "caches", "j.jar"), b"6" * 1024)
+        with mock.patch.dict(os.environ, env):
+            achados = {i.nome: i.caminhos[0] for i in limpeza.itens("dev_cache")}
+        self.assertEqual(achados, {
+            "Python (pip)": env["PIP_CACHE_DIR"],
+            "Python (uv)": env["UV_CACHE_DIR"],
+            "Node (npm)": os.path.join(env["NPM_CONFIG_CACHE"], "_cacache"),
+            "Rust (cargo)": os.path.join(env["CARGO_HOME"], "registry", "cache"),
+            "Go (build)": env["GOCACHE"],
+            "Java (gradle)": os.path.join(env["GRADLE_USER_HOME"], "caches"),
+        })
+        # Caminhos relativos são ignorados.
+        with mock.patch.dict(os.environ, PIP_CACHE_DIR="relativo/pip"):
+            alvos = dict(limpeza.dev_cache_alvos())
+        self.assertEqual(alvos["Python (pip)"], os.path.join(self.t, ".cache", "pip"))
+
+    def test_aplicar_selecao_soma_apenas_uma_vez(self):
+        import types
+        from faxina import telas
+
+        class CaixaFalsa:
+            def __init__(self, obj):
+                self.obj = obj
+                self.ativo = False
+
+            def set_active(self, valor):
+                if self.ativo != valor:
+                    self.ativo = valor
+                    if not self.obj._ajustando_selecao:
+                        self.obj.somar()
+
+            def get_active(self):
+                return self.ativo
+
+        class LinhaFalsa:
+            def __init__(self):
+                self.visivel = True
+
+            def set_visible(self, valor):
+                self.visivel = valor
+
+        falsa = types.SimpleNamespace(_ajustando_selecao=False, chamadas=0)
+        falsa.somar = lambda: setattr(falsa, "chamadas", falsa.chamadas + 1)
+        falsa.caixas = {c.id: CaixaFalsa(falsa) for c in limpeza.CATEGORIAS}
+        falsa.linhas = {c.id: LinhaFalsa() for c in limpeza.CATEGORIAS}
+        falsa.secoes = {g: LinhaFalsa() for g in limpeza.GRUPOS}
+
+        with mock.patch.object(limpeza, "disponivel", side_effect=lambda cid: cid != "dev_cache"):
+            telas.Limpeza.aplicar_selecao(falsa, padrao=True)
+            self.assertEqual(falsa.chamadas, 1)
+            self.assertFalse(falsa._ajustando_selecao)
+            telas.Limpeza.aplicar_selecao(falsa, padrao=False)
+            self.assertEqual(falsa.chamadas, 2)
+            self.assertFalse(falsa._ajustando_selecao)
+            # Reavaliação de disponibilidade desmarca categoria indisponível e oculta seção vazia.
+            falsa.caixas["dev_cache"].ativo = True
+            telas.Limpeza._atualizar_disponibilidade(falsa)
+            self.assertFalse(falsa.linhas["dev_cache"].visivel)
+            self.assertFalse(falsa.secoes["Desenvolvimento"].visivel)
+            self.assertFalse(falsa.caixas["dev_cache"].ativo)
+            # Exceção durante set_active restaura _ajustando_selecao via finally.
+            with mock.patch.object(falsa.caixas["lixeira"], "set_active", side_effect=RuntimeError("boom")):
+                with self.assertRaises(RuntimeError):
+                    telas.Limpeza.aplicar_selecao(falsa, padrao=True)
+            self.assertFalse(falsa._ajustando_selecao)
+
+    def test_pastas_vazias_ignoradas_com_blocos_de_diretorio_ext4(self):
+        import stat as stat_mod
+        os.makedirs(os.path.join(self.t, ".cache", "pip"))
+        os.makedirs(os.path.join(self.t, ".cache", "pypoetry", "cache", "subvazio"))
+        os.makedirs(os.path.join(self.t, ".npm", "_cacache"))
+        os.makedirs(os.path.join(self.t, ".cargo", "registry", "cache"))
+
+        lstat_real = os.lstat
+
+        def lstat_ext4(caminho, *args, **kwargs):
+            st = lstat_real(caminho, *args, **kwargs)
+            if stat_mod.S_ISDIR(st.st_mode):
+                return os.stat_result(tuple(st), {"st_blksize": st.st_blksize, "st_blocks": 8, "st_rdev": st.st_rdev})
+            return st
+
+        with mock.patch("os.lstat", side_effect=lstat_ext4):
+            self.assertEqual(limpeza.ocupado(os.path.join(self.t, ".cache", "pip")), 4096)
+            self.assertEqual(limpeza.itens("dev_cache"), [])
+            self.assertFalse(limpeza.disponivel("dev_cache"))
+            gravar(os.path.join(self.t, ".cache", "uv", "pkg.whl"), b"u" * 4096)
+            self.assertEqual([i.nome for i in limpeza.itens("dev_cache")], ["Python (uv)"])
+            self.assertTrue(limpeza.disponivel("dev_cache"))
+
+    def test_env_abs_e_xdg_cache_fazem_strip_e_exigem_absoluto(self):
+        abs_pip = os.path.join(self.t, "pip-custom")
+        abs_cache = os.path.join(self.t, "cache-custom")
+        abs_dados = os.path.join(self.t, "dados-custom")
+        with mock.patch.dict(os.environ, PIP_CACHE_DIR="   ", XDG_CACHE_HOME="relativo/cache", XDG_DATA_HOME="relativo/dados"):
+            self.assertEqual(limpeza._env_abs("PIP_CACHE_DIR"), "")
+            self.assertEqual(limpeza.pasta_cache(), os.path.join(self.t, ".cache"))
+            self.assertEqual(limpeza.pasta_dados(), os.path.join(self.t, ".local", "share"))
+        with mock.patch.dict(os.environ, XDG_CACHE_HOME="   ", XDG_DATA_HOME="   "):
+            self.assertEqual(limpeza.pasta_cache(), os.path.join(self.t, ".cache"))
+            self.assertEqual(limpeza.pasta_dados(), os.path.join(self.t, ".local", "share"))
+        with mock.patch.dict(os.environ, PIP_CACHE_DIR=f"  {abs_pip}  ", XDG_CACHE_HOME=f"  {abs_cache}  ", XDG_DATA_HOME=f"  {abs_dados}  "):
+            self.assertEqual(limpeza._env_abs("PIP_CACHE_DIR"), abs_pip)
+            self.assertEqual(limpeza.pasta_cache(), abs_cache)
+            self.assertEqual(limpeza.pasta_dados(), abs_dados)
+
+    def test_home_symlink_permitido_mas_subpastas_bloqueadas(self):
+        real_home = os.path.join(self.t, "real-home")
+        link_home = os.path.join(self.t, "link-home")
+        gravar(os.path.join(real_home, ".cache", "pip", "a.whl"), b"p" * 4096)
+        os.symlink(real_home, link_home)
+        alvo = os.path.join(link_home, ".cache", "pip")
+        with mock.patch.dict(
+            os.environ,
+            HOME=link_home,
+            XDG_CACHE_HOME=os.path.join(link_home, ".cache"),
+            XDG_CONFIG_HOME=os.path.join(link_home, ".config"),
+        ):
+            self.assertTrue(limpeza._sem_symlink_ate(alvo, link_home))
+            self.assertEqual([i.nome for i in limpeza.itens("dev_cache")], ["Python (pip)"])
+            self.assertTrue(limpeza.disponivel("dev_cache"))
+
+        # .cache symlink dentro de HOME symlink continua bloqueado.
+        fora = os.path.join(self.t, "fora-cache")
+        gravar(os.path.join(fora, "pip", "b.whl"), b"p" * 4096)
+        home2 = os.path.join(self.t, "real-home2")
+        link_home2 = os.path.join(self.t, "link-home2")
+        os.makedirs(home2)
+        os.symlink(fora, os.path.join(home2, ".cache"))
+        os.symlink(home2, link_home2)
+        with mock.patch.dict(
+            os.environ,
+            HOME=link_home2,
+            XDG_CACHE_HOME=os.path.join(link_home2, ".cache"),
+            XDG_CONFIG_HOME=os.path.join(link_home2, ".config"),
+        ):
+            self.assertFalse(limpeza._sem_symlink_ate(os.path.join(link_home2, ".cache", "pip"), link_home2))
+            self.assertEqual(limpeza.itens("dev_cache"), [])
+            self.assertFalse(limpeza.disponivel("dev_cache"))
+
+    def test_icone_ph_code_symbolic_no_gresource(self):
+        from gi.repository import Gio, GLib
+        dados = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "dados")
+        with open(os.path.join(dados, "icones.gresource"), "rb") as arq:
+            juntos = Gio.Resource.new_from_data(GLib.Bytes.new(arq.read()))
+        onde = "/local/faxina/icones/scalable/actions/"
+        self.assertIn("ph-code-symbolic.svg", juntos.enumerate_children(onde, 0))
+
+
+class PacotesOrfaos(unittest.TestCase):
+    def test_configs_deb_rc_e_validacao(self):
+        saida = "rc \tvlc:amd64\t3.0.21\nii \tcoreutils\t9.4\nrc \t../ruim\t1.0\nrc \tlibfoo\t1.2-3\n"
+        with mock.patch.object(f, "base_debian", return_value=True), \
+                mock.patch.object(f, "base_arch", return_value=False), \
+                mock.patch.object(limpeza.shutil, "which", return_value="/usr/bin/dpkg-query"), \
+                mock.patch.object(limpeza, "rodar", return_value=resposta(0, saida)):
+            self.assertEqual(limpeza.configs_deb(), {"vlc:amd64": "3.0.21", "libfoo": "1.2-3"})
+            self.assertTrue(limpeza.disponivel("configs_deb"))
+        with mock.patch.object(f, "base_debian", return_value=True), \
+                mock.patch.object(f, "base_arch", return_value=False), \
+                mock.patch.object(limpeza.shutil, "which", return_value="/usr/bin/dpkg-query"), \
+                mock.patch.object(limpeza, "rodar", return_value=resposta(0, "ii \tcoreutils\t9.4\n")):
+            self.assertEqual(limpeza.configs_deb(), {})
+            self.assertFalse(limpeza.disponivel("configs_deb"))
+        with mock.patch.object(f, "base_debian", return_value=False), mock.patch.object(f, "base_arch", return_value=False):
+            self.assertEqual(limpeza.configs_deb(), {})
+            self.assertFalse(limpeza.disponivel("configs_deb"))
+
+    def test_disponivel_snaps_e_flatpaks(self):
+        with mock.patch.object(f, "snap_responde", return_value=False):
+            self.assertFalse(limpeza.disponivel("snaps"))
+        with mock.patch.object(f, "snap_responde", return_value=True), \
+                mock.patch.object(limpeza, "snaps_antigos", return_value=[]):
+            self.assertFalse(limpeza.disponivel("snaps"))
+        with mock.patch.object(f, "snap_responde", return_value=True), \
+                mock.patch.object(limpeza, "snaps_antigos", return_value=[("core22", "1", "9")]):
+            self.assertTrue(limpeza.disponivel("snaps"))
+        with mock.patch.object(limpeza.shutil, "which", return_value=None):
+            self.assertFalse(limpeza.disponivel("flatpaks"))
+        with mock.patch.object(limpeza.shutil, "which", return_value="/usr/bin/flatpak"), \
+                mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=[]):
+            self.assertFalse(limpeza.disponivel("flatpaks"))
+        with mock.patch.object(limpeza.shutil, "which", return_value="/usr/bin/flatpak"), \
+                mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=[("system", "org.gnome.Platform/x86_64/46", "GNOME", "46", 10)]):
+            self.assertTrue(limpeza.disponivel("flatpaks"))
+
+    def test_comandos_raiz_separam_snaps_e_configs_deb(self):
+        with mock.patch.object(f, "base_fedora", return_value=False), \
+                mock.patch.object(f, "base_debian", return_value=True), \
+                mock.patch.object(f, "base_arch", return_value=False):
+            c_deb = limpeza.comando_raiz({"configs_deb"}, configs=["vlc:amd64", "; rm -rf /"])
+            self.assertEqual(c_deb[-1], "vlc:amd64")
+            self.assertNotIn("; rm -rf /", c_deb)
+            self.assertEqual(subprocess.run(["sh", "-n", "-c", c_deb[3]], check=False).returncode, 0)
+            c_ambos = limpeza.comando_raiz({"snaps", "configs_deb"}, snaps=[("core22", "9")], configs=["libfoo"])
+            self.assertEqual(c_ambos[-4:], ["core22", "9", "--", "libfoo"])
+            self.assertEqual(subprocess.run(["sh", "-n", "-c", c_ambos[3]], check=False).returncode, 0)
+            with mock.patch.object(limpeza, "configs_deb", return_value={"libfoo": "1", "novo": "2"}), \
+                    mock.patch.object(limpeza, "rodar") as rodar:
+                self.assertRaisesRegex(f.Falha, "mudou", limpeza.limpar, {"configs_deb": [limpeza.Item("libfoo", "", 0)]})
+                rodar.assert_not_called()
+
+    def test_m9_configs_deb_status_e_regex(self):
+        saida = (
+            "rc \tvlc:amd64\t3.0.21\n"
+            "rc\tlibbar\t2.0\n"
+            "rcR\tquebrado\t1.0\n"
+            "rc \tbad:-arch\t1.0\n"
+            "rc \tbad:amd64-\t1.0\n"
+            "rc \tbad:--\t1.0\n"
+            "rc \tgood:arm-linux\t1.0\n"
+        )
+        with mock.patch.object(f, "base_debian", return_value=True), \
+                mock.patch.object(f, "base_arch", return_value=False), \
+                mock.patch.object(limpeza.shutil, "which", return_value="/usr/bin/dpkg-query"), \
+                mock.patch.object(limpeza, "rodar", return_value=resposta(0, saida)):
+            self.assertEqual(limpeza.configs_deb(), {"vlc:amd64": "3.0.21", "libbar": "2.0", "good:arm-linux": "1.0"})
+
+    def test_m9_comando_raiz_snaps_e_configs_vazios(self):
+        with mock.patch.object(f, "base_fedora", return_value=False), \
+                mock.patch.object(f, "base_debian", return_value=True), \
+                mock.patch.object(f, "base_arch", return_value=False):
+            c_ruins = limpeza.comando_raiz({"snaps"}, snaps=[("--", "9"), ("-x", "1"), ("core22",), ("core22", "9", "extra"), "impar"])
+            self.assertEqual(c_ruins, [])
+            c_misto = limpeza.comando_raiz({"snaps"}, snaps=[("--", "9"), ("-x", "1"), ("core22", "x12")])
+            self.assertEqual(c_misto[-3:], ["faxina", "core22", "x12"])
+            self.assertEqual(subprocess.run(["sh", "-n", "-c", c_misto[3]], check=False).returncode, 0)
+            self.assertEqual(limpeza.comando_raiz({"configs_deb"}, configs=[]), [])
+            self.assertEqual(limpeza.comando_raiz({"configs_deb"}, configs=["; rm -rf /"]), [])
+            c_so_snap = limpeza.comando_raiz({"snaps", "configs_deb"}, snaps=[("core22", "9")], configs=[])
+            self.assertNotIn("--", c_so_snap[4:])
+            self.assertNotIn("dpkg --purge", c_so_snap[3])
+            c_so_deb = limpeza.comando_raiz({"snaps", "configs_deb"}, snaps=[("--", "1")], configs=["libfoo"])
+            self.assertNotIn("--", c_so_deb[4:])
+            self.assertNotIn("snap remove", c_so_deb[3])
+            self.assertEqual(c_so_deb[-2:], ["faxina", "libfoo"])
+            with mock.patch.object(limpeza, "configs_deb", return_value={}), \
+                    mock.patch.object(limpeza, "rodar") as rodar:
+                self.assertEqual(limpeza.limpar({"configs_deb": [limpeza.Item("libfoo", "", 0)]}), 0)
+                rodar.assert_not_called()
+
+    def test_m9_medir_pula_indisponivel_e_conta_configs_deb(self):
+        chamadas = []
+
+        def falso_itens(cat_id):
+            chamadas.append(cat_id)
+            if cat_id == "configs_deb":
+                return [limpeza.Item("vlc", "Versão 3.0", 0)]
+            return []
+
+        def falso_disponivel(cat_id):
+            return cat_id != "snaps"
+
+        with mock.patch.object(limpeza, "disponivel", side_effect=falso_disponivel), \
+                mock.patch.object(limpeza, "itens", side_effect=falso_itens):
+            tamanhos, contagens = limpeza.medir_com_contagens()
+        self.assertEqual(set(tamanhos), {c.id for c in limpeza.CATEGORIAS})
+        self.assertNotIn("snaps", chamadas)
+        self.assertEqual(tamanhos["snaps"], 0)
+        self.assertEqual(contagens["snaps"], 0)
+        self.assertEqual((tamanhos["configs_deb"], contagens["configs_deb"]), (0, 1))
+        from faxina import demonstracao
+        self.assertIn("configs_deb", demonstracao.ITENS)
+        self.assertIn("flatpaks", demonstracao.ITENS)
+        self.assertIn("dev_cache", demonstracao.ITENS)
+
+    def test_flatpak_polkit_rc1_e_ordem_com_configs_deb(self):
+        fp_item = limpeza.Item("GNOME 46", "", 10, onde="org.gnome.Platform", dados=("system", "org.gnome.Platform/x86_64/46"))
+        cfg_item = limpeza.Item("vlc", "Versão 3.0", 0, onde="/var/lib/dpkg/info")
+        sem_uso = [("system", "org.gnome.Platform/x86_64/46", "GNOME 46", "46", 10)]
+        for msg in (
+            "error: Flatpak system operation Uninstall not allowed for user",
+            "Authentication dialog was dismissed",
+            "polkit authorization failed",
+            "Operation cancelled",
+        ):
+            with mock.patch.object(f, "base_debian", return_value=True), \
+                    mock.patch.object(f, "base_arch", return_value=False), \
+                    mock.patch.object(limpeza, "configs_deb", return_value={"vlc": "3.0"}), \
+                    mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=sem_uso), \
+                    mock.patch.object(limpeza, "rodar", return_value=resposta(1, "", msg)) as rodar, \
+                    mock.patch.object(limpeza, "apagar") as apagar:
+                self.assertRaises(f.Cancelado, limpeza.limpar, {
+                    "configs_deb": [cfg_item],
+                    "flatpaks": [fp_item],
+                    "lixeira": [limpeza.Item("a", "", 1, ["/nada"])],
+                })
+                rodar.assert_called_once_with(
+                    ["flatpak", "uninstall", "-y", "--noninteractive", "--system", "runtime/org.gnome.Platform/x86_64/46"],
+                    tempo=None,
+                )
+                apagar.assert_not_called()
+        with mock.patch.object(f, "base_debian", return_value=True), \
+                mock.patch.object(f, "base_arch", return_value=False), \
+                mock.patch.object(limpeza, "configs_deb", return_value={"vlc": "3.0"}), \
+                mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=sem_uso), \
+                mock.patch.object(limpeza, "rodar", return_value=resposta(126)) as rodar, \
+                mock.patch.object(limpeza, "apagar") as apagar:
+            self.assertRaises(f.Cancelado, limpeza.limpar, {"configs_deb": [cfg_item], "flatpaks": [fp_item]})
+            rodar.assert_called_once_with(
+                ["flatpak", "uninstall", "-y", "--noninteractive", "--system", "runtime/org.gnome.Platform/x86_64/46"],
+                tempo=None,
+            )
+            apagar.assert_not_called()
+        with mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=sem_uso), \
+                mock.patch.object(limpeza, "rodar", return_value=resposta(1, "", "Failed to lock repo")):
+            self.assertRaisesRegex(f.Falha, "Failed to lock repo", limpeza.limpar, {"flatpaks": [fp_item]})
+
+    def test_mensagem_configs_deb_zero_bytes(self):
+        import types
+        from faxina import telas
+        cat = next(c for c in limpeza.CATEGORIAS if c.id == "configs_deb")
+        rotulos = {}
+        avisos = []
+        registros = []
+        tela = types.SimpleNamespace(
+            janela=mock.Mock(),
+            fazendo=mock.Mock(),
+            oque=mock.Mock(),
+            vassoura=mock.Mock(),
+            pilha=mock.Mock(),
+            somar=mock.Mock(),
+            oferecer_lembrete=mock.Mock(),
+            varrer=mock.Mock(),
+            carregar=lambda cb, falhou=None: cb({"configs_deb": 0}),
+        )
+        tela.janela.avisar.side_effect = avisos.append
+        tela.janela.registrar.side_effect = lambda *a: registros.append(a)
+        tela.fazendo.set_label.side_effect = lambda s: rotulos.__setitem__("fazendo", s)
+        tela.oque.set_label.side_effect = lambda s: rotulos.__setitem__("oque", s)
+        tela.vassoura.desligar.side_effect = lambda fn: fn()
+        with mock.patch.object(telas, "em_segundo_plano", side_effect=lambda fn, cb: cb(0, None)):
+            telas.Limpeza.limpar(tela, [(cat, [limpeza.Item("vlc", "Versão 3.0", 0)])], 0)
+        self.assertEqual(rotulos["fazendo"], "Configurações removidas")
+        self.assertEqual(avisos, ["Configurações removidas."])
+        self.assertEqual(len(registros), 1)
+        self.assertEqual(registros[0][1], "Removeu configurações residuais")
 
 
 if __name__ == "__main__":

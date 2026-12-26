@@ -34,12 +34,15 @@ ITENS = {
     "pacotes": [_item("firefox", "Versão 146.0", 96 * MB, "/var/cache/apt/archives/firefox_146.0_amd64.deb"),
                 _item("libreoffice-core", "Versão 25.8.3", 74 * MB, "/var/cache/apt/archives/libreoffice-core_25.8.3_amd64.deb")],
     "sobras": [_item("linux-image-6.8.0-79-generic", "Versão 6.8.0-79", 148 * MB, "")],
+    "configs_deb": [_item("vlc", "Versão 3.0.21-1", 0, "/var/lib/dpkg/info")],
     "flatpaks": [_item("GNOME Application Platform", "Versão 48", 1100 * MB, "org.gnome.Platform"), _item("Mesa", "Versão 24.08", 470 * MB, "org.freedesktop.Platform.GL.default")],
     "snaps": [_item("blender", "Versão 4.2, revisão 5011", 350 * MB, "/var/lib/snapd/snaps/blender_5011.snap")],
     "externa": [_item("Aula gravada.mp4", "Estava em /media/ana/PENDRIVE", 890 * MB, "/media/ana/PENDRIVE/.Trash-1000/files/Aula gravada.mp4")],
     "programas": [_item("VLC", "Só a lista de recentes", 2048, "~/.config/vlc")], "terminal": [_item("Terminal (bash)", "", 24576, "~/.bash_history")],
     "falhas": [], "registros": [_item("system@0006.journal", "De 02/12/2026", 128 * MB, "/var/log/journal")],
     "recentes": [_item("Lista de documentos recentes", "Só a lista é apagada", 4096, "~/.local/share/recently-used.xbel")], "atalhos": [],
+    "dev_cache": [_item("Python (pip)", "Cache de desenvolvimento (recriável)", 310 * MB, "~/.cache/pip"),
+                  _item("Node (npm)", "Cache de desenvolvimento (recriável)", 540 * MB, "~/.npm/_cacache")],
 }
 
 
@@ -222,6 +225,7 @@ def ativar(telas_sistema=None):
     vistos.marcar = lambda apps, erros: (apps, erros)
     orfas.procurar = _orfas
     limpeza.itens = lambda cat: list(ITENS[cat])
+    limpeza.disponivel = lambda cat: cat in ITENS
     atualizacoes.procurar = _atualizacoes
     novaversao.lembrada, novaversao.esta_na_hora, novaversao.sozinho = lambda: (VERSAO, time.time() - 3600), lambda: False, lambda: True
     espaco.retratar = _retrato
