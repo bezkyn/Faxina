@@ -652,8 +652,9 @@ class Aplicativos(Adw.Bin):
             for b in guardados:
                 corpo.append(self.linha_backup(b, dialogo))
             tudo.append(corpo)
-            tudo.append(texto("Flatpak e Snap são baixados de novo ao restaurar, na versão mais recente. "
-                              "O backup guarda os dados deles que seriam apagados.",
+            tudo.append(texto("Flatpak e Snap da loja são baixados de novo ao restaurar, na versão mais recente. "
+                              "O backup guarda os dados deles que seriam apagados. "
+                              "O Flatpak que veio de um arquivo é guardado inteiro.",
                               "apoio", "menor", wrap=True, justify=Gtk.Justification.CENTER))
         else:
             tudo.append(texto("Nenhum backup ainda. Ao remover um aplicativo, deixe marcada a opção de fazer backup.",
