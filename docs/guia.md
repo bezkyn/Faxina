@@ -149,7 +149,7 @@ O que o Faxina fez, dia por dia. Só existe no seu computador, e você pode apag
 
 Fica recolhido de propósito. Tem **Processos**, **Serviços**, **Repositórios** e **Este computador**. O que é essencial aparece com um cadeado e não pode ser desligado. Se não souber o que uma linha faz, deixe como está.
 
-No NixOS, algumas telas mudam: veja [o que é diferente](nixos.md).
+Quem tem o Nix ganha também a tela **Nix**. Ela mostra quanto dá para liberar do que ele guarda, o que segura o resto do espaço e as versões anteriores. No NixOS, algumas telas mudam: veja [o que é diferente](nixos.md).
 
 ## Preferências
 

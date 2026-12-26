@@ -59,6 +59,16 @@ Se o mesmo programa veio do Nix ou do Home Manager, em qualquer sistema, a pasta
 
 Se a pasta pode ter senhas, e-mails, conversas ou jogos salvos, o Faxina avisa e pede uma confirmação a mais. Se você usa a mesma pasta pessoal em dois sistemas instalados no computador, confira antes: o programa pode estar no outro.
 
+## Nix
+
+Só para quem tem o Nix. Sai de `/nix/store` o que nenhum programa, projeto ou versão guardada usa, depois de você ver a lista.
+
+- **Só o que estava na lista.** Se algo ficar sem uso depois da revisão, espera a próxima.
+- **Quem apaga é o próprio Nix**, que confere cada pacote de novo e se recusa a tirar o que tem uso.
+- **Nunca apaga** versões do sistema ou do Home Manager, nem os atalhos `result` dos seus projetos.
+
+Não tem lixeira nem desfazer, mas o Nix baixa ou monta de novo o que fizer falta. Os detalhes estão em [Faxina no NixOS](nixos.md).
+
 ## Espaço
 
 Em **Outros discos**, você escolhe qual disco analisar. Dá para ver as pastas e os arquivos grandes, inclusive em discos que só permitem leitura. Essa tela não apaga nada. A análise ignora itens ocultos na raiz, pastas sem acesso e outros discos montados dentro do escolhido.
