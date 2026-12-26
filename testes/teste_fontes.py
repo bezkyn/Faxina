@@ -1666,7 +1666,7 @@ class Mapa(unittest.TestCase):
     def test_nao_mexa_esta_travado_na_logica(self):
         appimage = self.t + "/Downloads/app.AppImage"
         gravar(appimage, b"\x7fELF" + b"\0" * 4 + b"AI\x02" + b"\0" * 50)
-        for c in ("/etc/hosts", "/usr/bin/env", self.t + "/.config/app/conta.db", self.t + "/snap/app/x.txt", self.t + "/Documentos/.oculto", appimage):
+        for c in ("/etc/passwd", "/bin/sh", self.t + "/.config/app/conta.db", self.t + "/snap/app/x.txt", self.t + "/Documentos/.oculto", appimage):
             if c.startswith(self.t) and c != appimage:
                 gravar(c, "x")
             self.assertEqual(mapa.avaliar(c, False)[0], mapa.NAO, c)
@@ -1680,9 +1680,9 @@ class Mapa(unittest.TestCase):
 
     def test_atalho_nao_leva_para_fora(self):
         os.symlink("/etc", self.t + "/atalho")
-        self.assertRaisesRegex(f.Falha, "pasta pessoal", mapa.tirar, self.t + "/atalho/hosts")
+        self.assertRaisesRegex(f.Falha, "pasta pessoal", mapa.tirar, self.t + "/atalho/passwd")
         self.assertRaisesRegex(f.Falha, "arquivo por arquivo", mapa.tirar, self.t + "/atalho")
-        self.assertTrue(os.path.exists("/etc/hosts"))
+        self.assertTrue(os.path.exists("/etc/passwd"))
 
     def test_na_duvida_nunca_e_verde(self):
         for nome in ("linux.iso", "fotos.zip", "programa.deb", "senhas.kdbx", "video.mp4", "sem_final"):
@@ -2379,7 +2379,7 @@ class Triturador(ComPastaPropria):
         os.symlink(self.t + "/x", self.t + "/atalho")
         config.proteger(self.t + "/x")
         for c, motivo in ((self.t, "pasta pessoal inteira"), ("/", "pasta pessoal inteira"), (os.path.dirname(self.t), "pasta pessoal inteira"),
-                          ("/etc/hostname", "Só dá"), (self.t + "/atalho", "atalho"), (self.t + "/x/a.txt", "protegida")):
+                          ("/etc/passwd", "Só dá"), (self.t + "/atalho", "atalho"), (self.t + "/x/a.txt", "protegida")):
             with self.assertRaisesRegex(f.Falha, motivo):
                 triturador.planejar([c])
 
@@ -2687,7 +2687,7 @@ class NovaVersao(ComPastaPropria):
         for conteudo, quem, codigo in (("trocado", "faxina", 3), ("bom", "outro", 3), ("bom", "faxina", 0)):
             gravar(pacote, conteudo)
             r = subprocess.run(["/bin/sh", "-c", novaversao.INSTALAR, "faxina", pacote, soma],
-                               env={"PATH": programas + ":/usr/bin:/bin", "SAIU": saiu, "QUEM": quem, "TMPDIR": sobra}, check=False)
+                               env={"PATH": f"{programas}:{os.environ['PATH']}:/usr/bin:/bin", "SAIU": saiu, "QUEM": quem, "TMPDIR": sobra}, check=False)
             self.assertEqual((r.returncode, os.path.exists(saiu)), (codigo, codigo == 0))
         self.assertEqual(os.listdir(sobra), [])
 
