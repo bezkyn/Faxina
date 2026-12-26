@@ -577,7 +577,7 @@ class Inicio(unittest.TestCase):
                 self.assertEqual(inicio.listar(t + "/meu", t + "/sis")[0].ativo, ativo)
 
 
-SNAPS = orfas.snaps_instalados  # o de verdade, antes de ser imitado
+SNAPS, FLATPAKS = orfas.snaps_instalados, orfas.flatpaks_instalados  # os de verdade, antes de serem imitados
 
 
 class FlatpakDeArquivo(unittest.TestCase):
@@ -674,6 +674,13 @@ class Orfas(unittest.TestCase):
         self.addCleanup(p.stop)
         for v in ("XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"):
             os.environ.pop(v, None)
+
+    def test_flatpak_desligado(self):
+        """Sem o comando, os programas do Flatpak continuam no disco e voltam quando ele for instalado de novo."""
+        os.makedirs(self.t + "/.local/share/flatpak/app/org.gimp.GIMP")
+        for c in ("org.gimp.GIMP", "org.exemplo.Saiu"):
+            gravar(f"{self.t}/.var/app/{c}/config/a", "x")
+        self.assertEqual([o.id for o in orfas.de_flatpak([], FLATPAKS())], ["org.exemplo.Saiu"])
 
     def pasta(self, caminho, quando=ANTIGO):
         c = f"{self.t}/{caminho}/a"
