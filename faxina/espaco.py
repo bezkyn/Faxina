@@ -332,6 +332,8 @@ def desfazer(volta):
 
 def para_lixeira(caminho):
     """Devolve o que `desfazer` precisa, ou None se só der para restaurar pela lixeira."""
+    if limpeza.e_remoto(caminho) or limpeza.tem_montagem(caminho):
+        raise Falha("Este arquivo está em uma pasta remota ou na nuvem. O Faxina não apaga arquivos remotos.")
     if not (os.path.realpath(os.path.dirname(caminho)) + os.sep).startswith(os.path.realpath(casa()) + os.sep):
         raise Falha("Só dá para apagar arquivos da sua pasta pessoal.")
     if limpeza.e_protegido(caminho, config.protegidas()):
