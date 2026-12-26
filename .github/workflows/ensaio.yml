@@ -11,7 +11,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: |
           mkdir -p saida; set +e
-          { sudo apt-get update >/dev/null 2>&1; sudo apt-get install -y flatpak polkitd >/dev/null 2>&1; flatpak --version; echo "runner:segredo9" | sudo chpasswd
+          { sudo apt-get update >/dev/null 2>&1; sudo apt-get install -y flatpak polkitd >/dev/null 2>&1; flatpak --version; echo "runner:segredo9" | sudo chpasswd; sudo usermod -aG sudo runner; sudo systemctl restart polkit
           sed -n '/install-bundle"/,/<.action>/p' /usr/share/polkit-1/actions/org.freedesktop.Flatpak.policy | grep "allow_"
           id; sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           A=com.github.johnfactotum.Foliate
@@ -25,7 +25,9 @@ jobs:
               r=i.rodar; i.rodar=lambda c,**k: r([*c[:3],"--noninteractive",*c[3:]] if c[:2]==["flatpak","install"] else c,**k)
           r0=i.rodar
           def ver(c,**k):
-              x=r0(c,**k)
+              if c[:2]==["flatpak","install"]: c2=["sh","-c",'pkttyagent --process $$ & sleep 2; exec "$@"',"x",*c]
+              else: c2=c
+              x=r0(c2,**k)
               if c[:2]==["flatpak","install"]: print("RC",x.returncode,"STDERR",x.stderr[-300:],"FIM",x.stdout[-300:])
               return x
           i.rodar=ver
