@@ -60,13 +60,16 @@ NAO_VOLTAM = ("rclone", "ms-playwright")
 # Em uso pela sessão, com categoria própria, ou índice de busca de arquivos, que leva horas para ser refeito.
 CACHE_MANTIDO = ("thumbnails", "tracker", "localsearch", "keyring", "ibus", "gvfs", "dconf")
 
+# Pela última anotação, como na lista. O journalctl --vacuum-time conta pela primeira, e levaria registros de ontem.
+TIRAR_REGISTROS = "find /var/log/journal -xdev -mindepth 2 -maxdepth 2 -type f -name '*@*.journal*' -mtime +6 -delete || r=1"
+
 # Textos fixos. Só as versões de Snap entram como argumentos, já conferidas, e nunca dentro do texto.
 COMANDOS_RAIZ = {
     "sobras": "/usr/bin/apt-get -o DPkg::Lock::Timeout=30 autoremove -y || r=1",
     "snaps": 'while [ $# -ge 2 ]; do /usr/bin/snap remove "$1" --revision="$2" || r=1; shift 2; done',
     "pacotes": "/usr/bin/apt-get -o DPkg::Lock::Timeout=30 clean || r=1",
     "falhas": "/usr/bin/find /var/crash -xdev -mindepth 1 -maxdepth 1 -type f -delete || r=1",
-    "registros": "/usr/bin/journalctl --vacuum-time=7d || r=1",
+    "registros": "/usr/bin/" + TIRAR_REGISTROS,
 }
 COMANDOS_RAIZ_ARCH = {
     "sobras": arch.TIRAR_SOBRAS,

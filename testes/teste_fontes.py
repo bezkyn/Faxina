@@ -443,6 +443,13 @@ class Limpeza(unittest.TestCase):
         self.assertEqual(subprocess.run(["sh", "-n", "-c", c[3]]).returncode, 0)
         self.assertEqual(limpeza.comando_raiz({"lixeira"}), [])
 
+    def test_registros_saem_so_os_da_lista(self):
+        """O journalctl conta a idade pelo começo do arquivo, e levaria um que ainda tem anotações de ontem.
+
+        Aqui o comando só é lido, nunca rodado: ele apaga de verdade."""
+        self.assertNotIn("journalctl", limpeza.COMANDOS_RAIZ["registros"])
+        self.assertIn("/usr/bin/find /var/log/journal -xdev -mindepth 2 -maxdepth 2 -type f -name '*@*.journal*' -mtime +6 -delete",
+                      limpeza.COMANDOS_RAIZ["registros"])
 
     def test_protegidas_ficam(self):
         with tempfile.TemporaryDirectory() as t:
