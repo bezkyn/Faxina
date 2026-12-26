@@ -5,52 +5,47 @@ on:
 permissions:
   contents: write
 jobs:
-  flat:
+  testes:
+    uses: ./.github/workflows/testes.yml
+    with:
+      versao: "0.21.1"
+  fotos:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - run: |
-          mkdir -p saida; set +e
-          curl -sL -o f.flatpakref https://dl.flathub.org/repo/appstream/com.github.johnfactotum.Foliate.flatpakref
-          { sudo apt-get update >/dev/null 2>&1; sudo apt-get install -y flatpak polkitd >/dev/null 2>&1; flatpak --version; echo "runner:segredo9" | sudo chpasswd; sudo usermod -aG sudo runner; sudo systemctl restart polkit
-          sed -n '/install-bundle"/,/<.action>/p' /usr/share/polkit-1/actions/org.freedesktop.Flatpak.policy | grep "allow_"
-          id; sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          A=com.github.johnfactotum.Foliate
-          sudo flatpak install -y --noninteractive flathub $A | tail -1
-          sudo flatpak build-bundle /var/lib/flatpak/repo "/tmp/um dois.flatpak" $A stable --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo; ls -l /tmp/*.flatpak; sudo chmod 644 "/tmp/um dois.flatpak"
-          sudo flatpak uninstall -y --noninteractive $A; sudo flatpak uninstall -y --noninteractive --unused | tail -1; flatpak list --all
-          cat > regra <<'X'
-          polkit.addRule(function(action, subject) {
-            if (["app-install","runtime-install","app-uninstall","runtime-uninstall","modify-repo"].some(function(x){return action.id=="org.freedesktop.Flatpak."+x;}) && subject.isInGroup("sudo")) return polkit.Result.YES;
-          });
+          mkdir -p saida; exec > >(tee saida/fotos.txt) 2>&1; set +e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common xvfb dbus-x11 fonts-inter papirus-icon-theme qpdf pipewire pipewire-pulse wireplumber pipewire-bin pulseaudio-utils cheese >/dev/null
+          mkdir -p ~/.config/gtk-4.0; printf '[Settings]\ngtk-icon-theme-name=Papirus\ngtk-font-name=Inter 11\n' > ~/.config/gtk-4.0/settings.ini
+          FAXINA_FOTOS="$PWD/saida/fotos" GSK_RENDERER=cairo timeout 600 xvfb-run -a -s "-screen 0 1400x1000x24" dbus-run-session -- /usr/bin/python3 -B -m faxina.fotos | tail -3
+          cat > som.sh <<'X'
+          export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 $XDG_RUNTIME_DIR
+          pipewire & sleep 1; wireplumber & sleep 2; pipewire-pulse & sleep 2
+          olhar() { /usr/bin/python3 -B -c 'from faxina import emuso; r=emuso.Olheiro().olhar(); print("CAMERA",r.camera,"MIC",r.microfone); print("PULSE", emuso.pulse())'; }
+          pw-cli create-node adapter '{ factory.name=support.null-audio-sink node.name=mic media.class=Audio/Source/Virtual object.linger=true audio.position=[FL FR] }'
+          sleep 2; echo "== ninguem"; olhar
+          pw-record --target mic /tmp/a.wav & P=$!; sleep 3; echo "== pw-record"; olhar; kill $P
+          parecord --device=mic /tmp/b.wav & P=$!; sleep 3; echo "== parecord"; olhar; kill $P; sleep 1
+          pactl load-module module-null-sink sink_name=caixa; parecord --device=caixa.monitor /tmp/c.wav & P=$!; sleep 3; echo "== so o que toca"; olhar; kill $P
+          pw-dump | grep -E 'media.class|"state"' | sort | uniq -c
           X
-          sudo cp regra /etc/polkit-1/rules.d/00-zorin.rules; sudo systemctl restart polkit; sleep 2
-          printf '#!/bin/sh\necho "PKEXEC foi chamado" >&2\nexec sudo "$@"\n' > pkexec; chmod +x pkexec
-          cat > d.py <<'X'
-          import sys,os; sys.path.insert(0,os.getcwd()); os.environ["PATH"]=os.getcwd()+":"+os.environ["PATH"]
-          from faxina import instalador as i, fontes, limpeza
-          r0=i.rodar
-          def ver(c,**k):
-              x=r0(c,**k)
-              if c[0]=="pkexec" or c[:2]==["flatpak","install"]: print("  ",c[0],"rc",x.returncode,x.stderr[-250:])
-              return x
-          i.rodar=ver
-          def por(f):
-              a=i.olhar(f); p=i.simular(a); print("ARQ",a.nome,a.pacote,a.solto,"|",p)
-              try: app=i.instalar(a,p); print("APP",app); return app
-              except BaseException as e: print("ERRO",type(e).__name__,e)
-          print("## 1 pacote"); por("/tmp/um dois.flatpak")
-          print("## 2 por cima"); por("/tmp/um dois.flatpak")
-          from faxina import backups
-          app=next(x for x in fontes.listar_flatpak() if "Foliate" in x.id); os.environ["XDG_DATA_HOME"]="/tmp/dados"
-          print("## 3 backup e remover"); b=backups.criar(app); print(b.dados, os.listdir(b.pasta), b.tamanho)
-          print(fontes.remover(app), "instalado?", fontes.ainda_instalado(app)); print(os.popen("flatpak remotes -d --show-disabled").read())
-          r1=backups.rodar; backups.rodar=lambda c,**k:(lambda x:(print("  ",c[0],x.returncode,x.stderr[-200:]),x)[1])(r1(c,**k))
-          print("## 4 restaurar"); backups.reinstalar(b,["pkexec"]); print("voltou?", fontes.ainda_instalado(app)); fontes.remover(app)
-          print("## 5 ref com flathub"); app=por("f.flatpakref"); b=backups.criar(app); print(b.dados); fontes.remover(app)
-          print("## 6 ref sem flathub"); os.system("sudo flatpak uninstall -y --noninteractive --all >/dev/null; sudo flatpak remote-delete --force flathub"); por("f.flatpakref"); print(os.popen("flatpak remotes; flatpak list --app").read())
-          X
-          id=$(id); sg sudo -c 'id; python3 -B d.py' 2>&1
-          } > saida/1.txt 2>&1
+          timeout 60 dbus-run-session -- bash som.sh
+      - uses: actions/upload-artifact@v7
+        with: { name: fotos, path: saida }
+  anotar:
+    needs: [testes, fotos]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { path: saida }
+        continue-on-error: true
+      - env: { GH_TOKEN: "${{ github.token }}", R: "${{ needs.testes.result }}" }
+        run: |
+          mkdir -p saida; echo "$R" > saida/resultado.txt
+          gh run view "$GITHUB_RUN_ID" --json jobs --jq '.jobs[]|[.name,.conclusion]|@tsv' >> saida/resultado.txt || true
+          ls -la saida/pacotes >> saida/resultado.txt; mv saida/pacotes /tmp/ || true
           git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
           git checkout --orphan s; git reset -q; git add -f saida; git commit -qm ensaio; git push -f origin s:saida-imagens

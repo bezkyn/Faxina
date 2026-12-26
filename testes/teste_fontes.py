@@ -587,7 +587,7 @@ class FlatpakDeArquivo(unittest.TestCase):
             self.assertEqual(backups.criar_flatpak(app, "/p", False)["arquivo"], backups.SOLTO)
         self.assertEqual(chamadas[-1][-4:], ["/var/lib/flatpak/repo", "/p/" + backups.SOLTO, "ai.exemplo.Arte", "stable"])
         guardado = backups.Backup("/p", app, 0, "", 0, {"ref": "x", "origem": "arte-origin", "arquivo": backups.SOLTO, "somas": {backups.SOLTO: "s0"}})
-        with mock.patch.object(backups, "executar") as executar:
+        with mock.patch.object(backups, "executar") as executar, mock.patch.object(backups.fontes, "ainda_instalado", return_value=True):
             backups.reinstalar(guardado, ["pkexec"])
         comando, com_senha = executar.call_args[0]
         self.assertEqual((comando[0], comando[-2:], com_senha), ("pkexec", ["/p/" + backups.SOLTO, "s0"], True))
@@ -1176,7 +1176,8 @@ class Backups(unittest.TestCase):
         gravar(dados + "/config/a", "antigo")
         gravar(dados + "/cache/b", "x")
         app = f.App(f.FLATPAK, "org.x.Y", "Y", escopo="user")
-        with mock.patch.object(backups, "rodar", side_effect=[resposta(saida="app/org.x.Y/x86_64/stable\n"), resposta(saida="flathub\n")]):
+        with mock.patch.object(backups, "rodar", side_effect=[resposta(saida="app/org.x.Y/x86_64/stable\n"), resposta(saida="flathub\n"),
+                                                               resposta(saida="flathub\thttps://dl.flathub.org/repo/\n")]):
             b = backups.criar(app, apagar_dados=True)
         gravar(dados + "/config/a", "novo")
         with mock.patch.object(backups, "rodar", return_value=resposta()) as rodar, \
