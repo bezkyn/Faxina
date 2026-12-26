@@ -81,7 +81,7 @@ As imagens usam dados de exemplo.
 
 ## Instalar
 
-Funciona no **Ubuntu 24.04** ou mais novo, **Zorin OS 18**, **Linux Mint 22**, **Debian 13**, **Fedora** (com DNF5) e **Arch Linux** e derivados. Ainda não funciona em sistemas atômicos, como Bazzite e Silverblue.
+Funciona no **Ubuntu 24.04** ou mais novo, **Zorin OS 18**, **Linux Mint 22**, **Debian 13**, **Fedora** (com DNF5), **Arch Linux** e derivados e **NixOS**. Ainda não funciona em sistemas atômicos, como Bazzite e Silverblue.
 
 1. Baixe o [**faxina.deb**](https://github.com/bezkyn/Faxina/releases/latest/download/faxina.deb) (Ubuntu/Debian), o [**faxina.rpm**](https://github.com/bezkyn/Faxina/releases/latest/download/faxina.rpm) (Fedora) ou o [**faxina.pkg.tar.zst**](https://github.com/bezkyn/Faxina/releases/latest/download/faxina.pkg.tar.zst) (Arch).
 2. Dê dois cliques no arquivo e clique em Instalar. No Fedora e no Arch, use o comando logo abaixo.
@@ -93,7 +93,10 @@ Pelo terminal também dá:
 sudo apt install ./faxina.deb       # Ubuntu, Debian, Zorin e Mint
 sudo dnf5 install ./faxina.rpm      # Fedora
 sudo pacman -U faxina.pkg.tar.zst   # Arch
+nix run github:bezkyn/Faxina        # NixOS, sem instalar
 ```
+
+No NixOS, veja [como instalar pela configuração](docs/nixos.md).
 
 Quer só experimentar, sem instalar? Use o [**AppImage**](https://github.com/bezkyn/Faxina/releases/latest/download/Faxina.AppImage). O [guia de instalação](docs/instalar.md) mostra cada passo e o que fazer se algo não der certo.
 
@@ -121,6 +124,7 @@ Se quiser mexer no código, comece pelo [guia de desenvolvimento](docs/desenvolv
 
 - [@bezkyn](https://github.com/bezkyn) idealizou o Faxina e cuida do projeto
 - [@jesga06](https://github.com/jesga06) trouxe o suporte ao Fedora e a ordem dos aplicativos
+- [@v1cferr](https://github.com/v1cferr) trouxe o suporte ao NixOS
 
 Ajudou com alguma coisa? O seu @ entra aqui e nos créditos do aplicativo.
 
