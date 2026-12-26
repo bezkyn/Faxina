@@ -95,8 +95,9 @@ class Nix(Adw.Bin):
             return
         n = len(retrato.podem_sair)
         self.titulo.set_label(f"{tamanho(sum(retrato.podem_sair.values()))}" if n else "Nada sobrando")
-        geral = f"O Nix guarda {pacotes(retrato.quantos)}, que somam {tamanho(retrato.tamanho)}."
-        self.frase.set_label(f"É mais ou menos o que dá para liberar. {geral} {mil(n)} deles ninguém usa mais." if n else f"{geral} Todos têm uso.")
+        geral = f"o Nix guarda {pacotes(retrato.quantos)}, que somam {tamanho(retrato.tamanho)}."
+        self.frase.set_label(f"É mais ou menos o que dá para liberar: {pacotes(n)} fora de todas as versões guardadas, dos seus projetos e dos programas abertos. "
+                             f"No total, {geral}" if n else f"No total, {geral} Todos têm uso.")
         self.mostrar_maiores()
         self.somar_versoes()
 
@@ -161,15 +162,18 @@ class Nix(Adw.Bin):
             return None
         vistos = dict(self.retrato.podem_sair)
         grupos = []
-        for icone, nome, explica, receita in (("ph-package-symbolic", "Programas e peças", "ninguém usa mais", False),
+        for icone, nome, explica, receita in (("ph-package-symbolic", "Programas e peças", "nada mais usa", False),
                                               ("ph-file-text-symbolic", "Receitas", "o passo a passo de como montar cada um", True)):
             itens = sorted(((n, c) for c, n in vistos.items() if c.endswith(".drv") == receita), key=lambda x: (-x[0], x[1]))
             if itens:
                 grupos.append((icone, nome, f"{pacotes(len(itens)) if not receita else mil(len(itens))}, {explica}", tamanho(sum(n for n, _ in itens)),
                                [(nix.nome_de(c), c, fontes.tamanho_legivel(n)) for n, c in itens]))
         soma = tamanho(sum(vistos.values()))
-        aviso = "Não dá para desfazer, mas o Nix baixa ou monta de novo o que você voltar a usar. As versões guardadas ficam."
-        return janela_de_revisao(self.janela, f"Libera mais ou menos {soma}. Só sai o que está nesta lista, e o Nix confere de novo cada pacote antes de apagar.",
+        # O critério vem primeiro: sem ele, parece que as versões anteriores vão embora.
+        resumo = ("Esta lista tem só o que não faz parte de nenhuma versão guardada, projeto ou programa aberto. Costuma ser resto de atualizações, de testes e de "
+                  "programas que você não tem mais.\n\nO Nix confere de novo cada pacote antes de apagar.")
+        aviso = "Todas as versões guardadas ficam, até as antigas. Não dá para desfazer, mas o Nix baixa ou monta de novo o que você voltar a usar."
+        return janela_de_revisao(self.janela, resumo,
                                  grupos, aviso, f"Apagar cerca de {soma}", lambda: self.limpar(vistos))
 
     def mostrar_andamento(self, feitos, total):

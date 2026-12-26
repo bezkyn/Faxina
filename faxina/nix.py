@@ -197,8 +197,7 @@ class Raiz:
             if self.tipo in (SISTEMA, CONTA):
                 return f"{nome_do_perfil(m[1])}, versão {m[2]}"
         if self.tipo == PROJETO:
-            pasta = os.path.dirname(self.dono)
-            return "Projeto " + os.path.basename(os.path.dirname(pasta) if os.path.basename(pasta) == ".direnv" else pasta)
+            return "Projeto " + os.path.basename(self.dono.split("/.direnv/")[0] if "/.direnv/" in self.dono else os.path.dirname(self.dono))
         return {SISTEMA: "Sistema em uso", CONTA: "Programas da sua conta"}.get(self.tipo, os.path.basename(self.dono))
 
 

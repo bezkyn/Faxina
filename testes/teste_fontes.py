@@ -5658,7 +5658,8 @@ class RaizesDoNix(unittest.TestCase):
 
     def test_nomes_que_a_pessoa_reconhece(self):
         for dono, certo in (("/nix/var/nix/profiles/system-3-link", "Sistema, versão 3"), ("/home/ana/.local/state/nix/profiles/home-manager-4-link", "Home Manager, versão 4"),
-                            ("/home/ana/site/result", "Projeto site"), ("/home/ana/robo/.direnv/flake-profile-1-link", "Projeto robo"), ("/run/booted-system", "Sistema em uso"),
+                            ("/home/ana/site/result", "Projeto site"), ("/home/ana/robo/.direnv/flake-profile-1-link", "Projeto robo"),
+                            ("/home/ana/robo/.direnv/flake-inputs/abc-source", "Projeto robo"), ("/run/booted-system", "Sistema em uso"),
                             ("/nix/var/nix/gcroots/algo", "algo")):
             self.assertEqual(nix.Raiz(dono, nix.tipo_do(dono)).nome, certo, dono)
         self.assertEqual(nix.Raiz("", nix.ABERTO).nome, "Programas abertos agora")
