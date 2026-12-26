@@ -705,7 +705,7 @@ def comando(app, apagar_dados=False, manter=()):
         return ["pkexec", "/bin/sh", "-c", REMOVER_RPM, "faxina", app.id]
     if app.tipo == FLATPAK:
         escopo = f"--{app.escopo}" if app.escopo in ("user", "system") else f"--installation={app.escopo}"
-        return ["flatpak", "uninstall", "-y", escopo,
+        return ["flatpak", "uninstall", "-y", "--noninteractive", escopo,
                 *(["--delete-data"] if apagar_dados else []), app.id]
     if app.tipo == SNAP:
         return ["pkexec", shutil.which("snap") or "/usr/bin/snap", "remove",

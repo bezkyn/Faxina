@@ -40,14 +40,15 @@ jobs:
               try: app=i.instalar(a,p); print("APP",app); return app
               except BaseException as e: print("ERRO",type(e).__name__,e)
           print("## 1 pacote"); por("/tmp/um dois.flatpak")
-          print("## 2 por cima"); app=por("/tmp/um dois.flatpak")
-          print(os.popen("flatpak remotes -d --show-disabled; flatpak list --app").read())
-          print("## 3 remover"); 
-          try: print(fontes.remover(app), fontes.ainda_instalado(app))
-          except BaseException as e: print("ERRO",type(e).__name__,e)
-          print(os.popen("flatpak remotes -d --show-disabled").read())
-          print("## 4 ref com flathub"); app=por("f.flatpakref"); fontes.remover(app)
-          print("## 5 ref sem flathub"); os.system("sudo flatpak uninstall -y --noninteractive --all >/dev/null; sudo flatpak remote-delete --force flathub"); por("f.flatpakref"); print(os.popen("flatpak remotes; flatpak list --app").read())
+          print("## 2 por cima"); por("/tmp/um dois.flatpak")
+          from faxina import backups
+          app=next(x for x in fontes.listar_flatpak() if "Foliate" in x.id); os.environ["XDG_DATA_HOME"]="/tmp/dados"
+          print("## 3 backup e remover"); b=backups.criar(app); print(b.dados, os.listdir(b.pasta), b.tamanho)
+          print(fontes.remover(app), "instalado?", fontes.ainda_instalado(app)); print(os.popen("flatpak remotes -d --show-disabled").read())
+          r1=backups.rodar; backups.rodar=lambda c,**k:(lambda x:(print("  ",c[0],x.returncode,x.stderr[-200:]),x)[1])(r1(c,**k))
+          print("## 4 restaurar"); backups.reinstalar(b,["pkexec"]); print("voltou?", fontes.ainda_instalado(app)); fontes.remover(app)
+          print("## 5 ref com flathub"); app=por("f.flatpakref"); b=backups.criar(app); print(b.dados); fontes.remover(app)
+          print("## 6 ref sem flathub"); os.system("sudo flatpak uninstall -y --noninteractive --all >/dev/null; sudo flatpak remote-delete --force flathub"); por("f.flatpakref"); print(os.popen("flatpak remotes; flatpak list --app").read())
           X
           id=$(id); sg sudo -c 'id; python3 -B d.py' 2>&1
           } > saida/1.txt 2>&1

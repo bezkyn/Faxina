@@ -647,6 +647,8 @@ def instalar_flatpak(a):
         if r.returncode == 3:
             raise Falha("O arquivo mudou no meio do caminho, então não foi instalado.")
     if r.returncode != 0:
+        if "already installed" in r.stderr:
+            raise Falha("Você já tem este programa, e esta não é uma versão nova dele. Nada mudou.")
         raise Falha(resumo_erro(r))
     achados = [x for x in fontes.listar_flatpak() if x.id == a.pacote or x.id not in antes]
     if not achados:
