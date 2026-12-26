@@ -92,12 +92,25 @@ def casa(*partes):
     return os.path.join(os.path.expanduser("~"), *partes)
 
 
+def _pasta_xdg(nome, *padrao):
+    valor = os.environ.get(nome, "").strip()
+    if not valor or not os.path.isabs(valor):
+        return casa(*padrao)
+    norm = os.path.normpath(valor)
+    home_norm = os.path.normpath(os.path.abspath(casa()))
+    if norm in ("/", home_norm):
+        return casa(*padrao)
+    if ".." in valor.split(os.sep):
+        return os.path.realpath(valor)
+    return norm
+
+
 def pasta_cache():
-    return os.environ.get("XDG_CACHE_HOME") or casa(".cache")
+    return _pasta_xdg("XDG_CACHE_HOME", ".cache")
 
 
 def pasta_dados():
-    return os.environ.get("XDG_DATA_HOME") or casa(".local", "share")
+    return _pasta_xdg("XDG_DATA_HOME", ".local", "share")
 
 
 def pasta_lixeira():
@@ -134,6 +147,30 @@ def tem_conteudo(caminho):
         if any(os.path.islink(os.path.join(pasta, d)) for d in subpastas):
             return True
     return False
+
+
+def tamanho_se_conteudo(caminho):
+    """Soma blocos em uma única passada; devolve 0 se for pasta vazia (mesmo em ext4/overlayfs)."""
+    try:
+        st = os.lstat(caminho)
+    except OSError:
+        return 0
+    if not stat.S_ISDIR(st.st_mode):
+        return st.st_blocks * 512
+    total = st.st_blocks * 512
+    achou = False
+    for pasta, subpastas, arquivos in os.walk(caminho):
+        if arquivos:
+            achou = True
+        for nome in subpastas + arquivos:
+            p = os.path.join(pasta, nome)
+            if not achou and os.path.islink(p):
+                achou = True
+            try:
+                total += os.lstat(p).st_blocks * 512
+            except OSError:
+                pass
+    return total if achou else 0
 
 
 def dentro(pasta):
@@ -193,8 +230,10 @@ def mantivel(caminho):
 
 def disponivel(cat_id):
     from . import jogos
-    if cat_id in ("jogos_cache", "jogos_dados"):
-        return jogos.detectado()
+    if cat_id == "jogos_cache":
+        return bool(jogos.itens_cache())
+    if cat_id == "jogos_dados":
+        return bool(jogos.itens_prefixos_orfaos())
     return True
 
 
@@ -527,11 +566,18 @@ def itens_dos_programas():
 
 
 def rodando(nomes, raiz="/proc"):
+    alvos_comm = {n for n in nomes} | {n[:15] for n in nomes if len(n) > 15}
+    checar_lutris_py = "lutris" in nomes
     for pid in filter(str.isdigit, os.listdir(raiz)):
         try:
             with open(f"{raiz}/{pid}/comm", encoding="utf-8", errors="replace") as arq:
-                if arq.read().strip() in nomes:
-                    return True
+                comm = arq.read().strip()
+            if comm in alvos_comm:
+                return True
+            if checar_lutris_py and comm.startswith("python"):
+                with open(f"{raiz}/{pid}/cmdline", "rb") as arq:
+                    if b"lutris" in arq.read(4096):
+                        return True
         except OSError:
             continue
     return False
@@ -626,13 +672,18 @@ def itens(cat):
 
 def tem_montagem(pasta, montados="/proc/self/mounts"):
     """Um pendrive ou uma nuvem montada dentro da pasta seria esvaziada junto com ela."""
-    real = os.path.realpath(pasta)
+    real = os.path.normpath(os.path.realpath(pasta)).rstrip("/") or "/"
     try:
         with open(montados, encoding="utf-8", errors="replace") as arq:
-            pontos = [re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), x.split(" ")[1]) for x in arq if x.count(" ") > 2]
+            pontos = []
+            for linha in arq:
+                partes = linha.split()
+                if len(partes) >= 3 and partes[1].startswith("/"):
+                    p = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), partes[1])
+                    pontos.append(os.path.normpath(p).rstrip("/") or "/")
     except OSError:
-        return False
-    return any(p == real or p.startswith(real + os.sep) for p in pontos)
+        return True
+    return any(p == real or real == "/" or p.startswith(real + os.sep) for p in pontos)
 
 
 def _destravar(topo):
@@ -699,6 +750,10 @@ def limpar(escolhidos):
             tirar_flatpaks(escolhidos["flatpaks"])
         except Falha as e:
             falha = f"{falha} {e}".strip()
+    orfaos_atuais = None
+    if escolhidos.get("jogos_dados"):
+        from . import jogos
+        orfaos_atuais = {p for it in jogos.itens_prefixos_orfaos() for p in it.caminhos}
     for cat in CATEGORIAS:
         if not cat.raiz and cat.id != "flatpaks":
             # Só o que a pessoa viu: o que chegou depois à lixeira fica.
@@ -712,13 +767,20 @@ def limpar(escolhidos):
                 if cat.id == "jogos_dados":
                     falhou_item = False
                     for c in item.caminhos:
-                        if os.path.islink(c) or os.path.ismount(c) or tem_montagem(c) or e_protegido(c, pastas):
+                        if (not os.path.isabs(c) or c not in (orfaos_atuais or set())
+                                or os.path.islink(c) or os.path.ismount(c)
+                                or tem_montagem(c) or e_protegido(c, pastas)):
                             falhou_item = True
                             continue
                         r = rodar(["gio", "trash", "--", c], tempo=600)
                         if r.returncode != 0 or os.path.lexists(c):
                             falhou_item = True
                     restaram += int(falhou_item)
+                    continue
+                if cat.id == "jogos_cache":
+                    from . import jogos
+                    saiu = [not e_protegido(c, pastas) and jogos.cache_seguro_para_apagar(c) and apagar(c) for c in item.caminhos]
+                    restaram += not all(saiu)
                     continue
                 saiu = (not e_protegido(c, pastas) and apagar(c) for c in item.caminhos)
                 # Na lixeira, a anotação de onde o arquivo estava só sai se ele saiu.

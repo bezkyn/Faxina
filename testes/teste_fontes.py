@@ -2860,7 +2860,8 @@ class Jogos(unittest.TestCase):
             self.assertTrue(limpeza.mantivel(os.path.join(fp_base, nome)))
 
     def test_jogos_dados_vai_para_lixeira_e_nunca_apagar(self):
-        prefixo = os.path.join(self.t, "prefixo-200")
+        steam = os.path.join(self.t, ".local", "share", "Steam")
+        prefixo = os.path.join(steam, "steamapps", "compatdata", "200")
         gravar(os.path.join(prefixo, "pfx"), "save")
         item = limpeza.Item("Steam: prefixo 200", "", 10, [prefixo])
         with mock.patch.object(limpeza, "apagar") as apagar, \
@@ -2984,6 +2985,83 @@ class Jogos(unittest.TestCase):
             juntos = Gio.Resource.new_from_data(GLib.Bytes.new(arq.read()))
         onde = "/local/faxina/icones/scalable/actions/"
         self.assertIn("ph-game-controller-symbolic.svg", juntos.enumerate_children(onde, 0))
+
+    def test_redteam_r1_vdf_acf_glob_unicode_e_legado(self):
+        from faxina import jogos
+        steam = os.path.join(self.t, ".local", "share", "Steam")
+        lib_colchetes = os.path.join(self.t, "Games [SSD]")
+        lib_legado = os.path.join(self.t, "GamesLegado")
+        gravar(os.path.join(steam, "steamapps", "compatdata", "555", "pfx"), b"x" * 4096)
+        gravar(os.path.join(steam, "steamapps", "compatdata", "666", "pfx"), b"x" * 4096)
+        gravar(os.path.join(steam, "steamapps", "compatdata", "777", "pfx"), b"x" * 4096)
+        gravar(os.path.join(steam, "steamapps", "compatdata", str(2**31 + 5), "pfx"), b"x" * 4096)
+        gravar(os.path.join(steam, "steamapps", "compatdata", "²", "pfx"), b"x" * 4096)
+        gravar(os.path.join(steam, "steamapps", "compatdata", "١٢٣", "pfx"), b"x" * 4096)
+        gravar(os.path.join(lib_colchetes, "steamapps", "appmanifest_555.acf"),
+               '"AppState" {\n // "appid" "999"\n "name" "appid 999"\n "appid" "555"\n "nested" { "appid" "888" }\n}')
+        gravar(os.path.join(lib_legado, "steamapps", "appmanifest_777.acf"), '"AppState" { "appid" "777" }')
+        vdf = (
+            '"libraryfolders" {\n'
+            f'  "0" {{ "path" "{steam}" "apps" {{ "666" "1" }} }}\n'
+            f'  "1" {{ "path" "{lib_colchetes}" }}\n'
+            f'  "2" "{lib_legado}"\n'
+            '}\n'
+        )
+        gravar(os.path.join(steam, "steamapps", "libraryfolders.vdf"), vdf)
+        with mock.patch.object(limpeza, "rodando", return_value=False):
+            self.assertEqual(jogos.itens_prefixos_orfaos(), [])
+        gravar(os.path.join(lib_legado, "steamapps", "appmanifest_huge.acf"), f'"AppState" {{ "appid" "{"1" * 4500}" }}')
+        self.assertIsNone(jogos.appids_instalados([lib_legado]))
+        gravar(os.path.join(lib_legado, "steamapps", "appmanifest_huge.acf"),
+               '"AppState" { "appid" "1" "appid" "2" }')
+        self.assertIsNone(jogos.appids_instalados([lib_legado]))
+        with mock.patch("os.listdir", side_effect=PermissionError(13, "denied")):
+            self.assertIsNone(jogos.appids_instalados([lib_colchetes]))
+
+    def test_redteam_r1_toctou_symlinks_processos_e_disponivel(self):
+        from faxina import jogos
+        steam = os.path.join(self.t, ".local", "share", "Steam")
+        prefixo = os.path.join(steam, "steamapps", "compatdata", "300")
+        gravar(os.path.join(prefixo, "pfx"), b"x" * 4096)
+        with mock.patch.object(limpeza, "rodando", return_value=False):
+            itens_o = jogos.itens_prefixos_orfaos()
+        self.assertEqual(len(itens_o), 1)
+        with mock.patch.object(limpeza, "rodando", return_value=True), \
+                mock.patch.object(limpeza, "rodar") as rodar:
+            self.assertEqual(limpeza.limpar({"jogos_dados": itens_o}), 1)
+            rodar.assert_not_called()
+        gravar(os.path.join(steam, "steamapps", "appmanifest_300.acf"), '"AppState" { "appid" "300" }')
+        with mock.patch.object(limpeza, "rodando", return_value=False), \
+                mock.patch.object(limpeza, "rodar") as rodar:
+            self.assertEqual(limpeza.limpar({"jogos_dados": itens_o}), 1)
+            rodar.assert_not_called()
+        fora = os.path.join(self.t, "fora_gl")
+        sentinela = os.path.join(fora, "GLCache", "keep.bin")
+        gravar(sentinela, b"KEEP" * 1024)
+        nv = os.path.join(self.t, ".cache", "nvidia")
+        os.makedirs(nv, exist_ok=True)
+        shutil.rmtree(nv)
+        os.symlink(fora, nv)
+        item_nv = limpeza.Item("Shaders GPU: nvidia/GLCache", "", 4096, [os.path.join(nv, "GLCache")])
+        self.assertEqual(limpeza.limpar({"jogos_cache": [item_nv]}), 1)
+        self.assertTrue(os.path.exists(sentinela))
+        # Pasta de shader vazia não deixa disponivel=True.
+        mesa_vazia = os.path.join(self.t, ".cache", "mesa_shader_cache")
+        os.makedirs(mesa_vazia, exist_ok=True)
+        self.assertFalse(limpeza.disponivel("jogos_cache"))
+        self.assertFalse(limpeza.disponivel("jogos_dados"))
+        gravar(os.path.join(self.t, ".local", "share", "bottles", "temp", "dl.exe"), b"b" * 4096)
+        gravar(os.path.join(self.t, ".local", "share", "PrismLauncher", "cache", "assets", "a"), b"p" * 4096)
+        por_nome = {i.nome: i.dados for i in jogos.itens_cache()}
+        self.assertEqual(por_nome["Bottles: dl.exe"], ("processos", ("bottles",)))
+        self.assertEqual(por_nome["Prism Launcher: assets"], ("processos", ("prismlauncher",)))
+        proc = os.path.join(self.t, "fake_proc")
+        gravar(os.path.join(proc, "123", "comm"), "heroicgameslaun\n")
+        self.assertTrue(limpeza.rodando(("heroicgameslauncher",), proc))
+        self.assertTrue(limpeza.tem_montagem(self.t, os.path.join(self.t, "nao_existe")))
+        with mock.patch.dict(os.environ, XDG_CACHE_HOME="rel/cache"):
+            self.assertEqual(limpeza.pasta_cache(), jogos._pasta_cache())
+        os.unlink(nv)
 
 
 if __name__ == "__main__":

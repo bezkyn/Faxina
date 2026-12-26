@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Encontra caches recriáveis e prefixos órfãos de jogos no Linux. Não depende do GTK."""
 
-import glob
 import os
 import re
 
@@ -34,7 +33,15 @@ def _casa(*partes):
 
 def _xdg_dir(nome, *padrao):
     valor = os.environ.get(nome, "").strip()
-    return valor if valor and os.path.isabs(valor) else _casa(*padrao)
+    if not valor or not os.path.isabs(valor):
+        return _casa(*padrao)
+    norm = os.path.normpath(valor)
+    home_norm = os.path.normpath(os.path.abspath(_casa()))
+    if norm in ("/", home_norm):
+        return _casa(*padrao)
+    if ".." in valor.split(os.sep):
+        return os.path.realpath(valor)
+    return norm
 
 
 def _pasta_cache():
@@ -50,16 +57,23 @@ def _pasta_dados():
 
 
 def _sem_symlink_no_caminho(caminho, raiz=None):
-    """Verdadeiro se nenhum componente abaixo de `raiz` até `caminho` (inclusive) for symlink."""
+    """Verdadeiro se nenhum componente relevante até `caminho` (inclusive) for symlink."""
+    if ".." in caminho.split(os.sep):
+        return False
     alvo = os.path.abspath(caminho)
     if raiz is None:
         return not os.path.islink(alvo)
+    if ".." in raiz.split(os.sep):
+        return False
     base = os.path.abspath(raiz)
     try:
         rel = os.path.relpath(alvo, base)
     except ValueError:
         return False
     if rel == ".." or rel.startswith(".." + os.sep):
+        return False
+    home_abs = os.path.abspath(_casa())
+    if base != home_abs and os.path.realpath(alvo) != os.path.normpath(alvo):
         return False
     if rel == ".":
         return True
@@ -94,13 +108,20 @@ def e_cache_jogo(caminho):
 
 
 def _raizes_steam():
+    home_real = os.path.realpath(_casa())
     candidatas = [
-        os.path.join(_pasta_dados(), "Steam"),
-        _casa(".steam", "steam"),
-        _casa(".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"),
+        (os.path.join(_pasta_dados(), "Steam"), False),
+        (_casa(".steam", "steam"), True),
+        (_casa(".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"), False),
     ]
     vistas, achadas = set(), []
-    for c in candidatas:
+    for c, permitir_link_interno in candidatas:
+        if os.path.islink(c):
+            if not permitir_link_interno:
+                continue
+            real_link = os.path.realpath(c)
+            if real_link != home_real and not real_link.startswith(home_real + os.sep):
+                continue
         if os.path.isdir(c):
             real = os.path.realpath(c)
             if real not in vistas:
@@ -114,7 +135,10 @@ def _pastas_heronite_com_raiz():
     candidatas = [(os.path.join(cache_home, "heronite"), _raiz_usuario(cache_home))]
     extra = os.environ.get("HERONITE_DATA_DIR", "").strip()
     if extra and os.path.isabs(extra):
-        candidatas.append((os.path.join(extra, ".heronite", "cache"), extra))
+        extra_norm = os.path.normpath(extra)
+        home_norm = os.path.normpath(os.path.abspath(_casa()))
+        if extra_norm not in ("/", home_norm) and ".." not in extra.split(os.sep):
+            candidatas.append((os.path.join(extra_norm, ".heronite", "cache"), extra_norm))
     vistas, achadas = set(), []
     for c, raiz in candidatas:
         if _sem_symlink_no_caminho(c, raiz) and os.path.isdir(c):
@@ -156,18 +180,14 @@ def detectado():
     if _raizes_steam() or _pastas_heronite():
         return True
     for pastas in _pastas_launchers().values():
-        if any(os.path.isdir(p) for p in pastas):
+        if any(os.path.isdir(p) and not os.path.islink(p) for p in pastas):
             return True
     cache = _pasta_cache()
-    return any(os.path.exists(os.path.join(cache, p)) for p in CACHE_SHADERS)
-
-
-def _sem_comentarios_vdf(texto):
-    """Remove comentários // fora de strings entre aspas."""
-    return re.sub(
-        r'"(?:\\.|[^"\\])*"|//[^\n]*',
-        lambda m: m[0] if m[0].startswith('"') else "",
-        texto,
+    raiz = _raiz_usuario(cache)
+    return any(
+        _sem_symlink_no_caminho(os.path.join(cache, p), raiz)
+        and os.path.exists(os.path.join(cache, p))
+        for p in CACHE_SHADERS
     )
 
 
@@ -175,43 +195,191 @@ def _desescapar_vdf(valor):
     return re.sub(r'\\(["\\])', r"\1", valor)
 
 
-def ler_bibliotecas_steam(steam_root):
-    """Lê todas as bibliotecas em libraryfolders.vdf.
+MAX_VDF_BYTES = 16 * 1024 * 1024
 
-    Devolve None quando o arquivo existe mas não pode ser lido ou alguma biblioteca não está acessível
-    (fail closed para nunca tratar jogos de outro disco como removidos).
-    """
+
+def _tokenizar_vdf(texto):
+    """Tokeniza Valve KeyValues (VDF/ACF). Devolve None se houver string aberta ou token inválido."""
+    tokens = []
+    i, n = 0, len(texto)
+    if texto.startswith("\ufeff"):
+        i = 1
+    while i < n:
+        ch = texto[i]
+        if ch.isspace():
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and texto[i + 1] == "/":
+            i = texto.find("\n", i + 2)
+            if i == -1:
+                break
+            continue
+        if ch in ("{", "}"):
+            tokens.append((ch, ch))
+            i += 1
+            continue
+        if ch == '"':
+            i += 1
+            buf = []
+            fechou = False
+            while i < n:
+                c = texto[i]
+                if c == "\\":
+                    if i + 1 >= n:
+                        return None
+                    prox = texto[i + 1]
+                    if prox in ('"', "\\"):
+                        buf.append(prox)
+                    elif prox == "n":
+                        buf.append("\n")
+                    elif prox == "t":
+                        buf.append("\t")
+                    else:
+                        buf.append(prox)
+                    i += 2
+                    continue
+                if c == '"':
+                    fechou = True
+                    i += 1
+                    break
+                buf.append(c)
+                i += 1
+            if not fechou:
+                return None
+            tokens.append(("str", "".join(buf)))
+            continue
+        return None
+    return tokens
+
+
+def _parse_vdf(texto):
+    """Converte VDF/ACF em lista de pares (chave_cf, valor) preservando duplicatas; None se inválido."""
+    tokens = _tokenizar_vdf(texto)
+    if not tokens:
+        return None
+    pos = [0]
+
+    def ler_bloco(no_topo=False):
+        pares = []
+        while pos[0] < len(tokens):
+            tipo, val = tokens[pos[0]]
+            if tipo == "}":
+                if no_topo:
+                    return None
+                pos[0] += 1
+                return pares
+            if tipo != "str":
+                return None
+            chave = val.casefold()
+            pos[0] += 1
+            if pos[0] >= len(tokens):
+                return None
+            t_val, v_val = tokens[pos[0]]
+            if t_val == "str":
+                pares.append((chave, v_val))
+                pos[0] += 1
+            elif t_val == "{":
+                pos[0] += 1
+                sub = ler_bloco(False)
+                if sub is None:
+                    return None
+                pares.append((chave, sub))
+            else:
+                return None
+        if not no_topo:
+            return None
+        return pares
+
+    return ler_bloco(True)
+
+
+def _ler_vdf_arquivo(caminho):
+    try:
+        st = os.lstat(caminho)
+        if st.st_size > MAX_VDF_BYTES:
+            return None
+        with open(caminho, encoding="utf-8", errors="replace") as arq:
+            texto = arq.read(MAX_VDF_BYTES + 1)
+    except OSError:
+        return None
+    if len(texto) > MAX_VDF_BYTES:
+        return None
+    return _parse_vdf(texto)
+
+
+def _appid_valido(texto):
+    if not isinstance(texto, str):
+        return None
+    t = texto.strip()
+    if not t or len(t) > 10 or not (t.isascii() and t.isdigit()):
+        return None
+    return str(int(t))
+
+
+def _ler_libraryfolders_info(steam_root):
+    """Devolve (bibliotecas_validas, appids_no_vdf) ou (None, None) em modo fail closed."""
     vdf = os.path.join(steam_root, "steamapps", "libraryfolders.vdf")
     if not os.path.lexists(vdf):
         padrao = os.path.join(steam_root, "steamapps")
         if not _sem_symlink_no_caminho(padrao, steam_root) or not os.path.isdir(padrao):
-            return None
-        return [steam_root]
+            return None, None
+        try:
+            os.listdir(padrao)
+        except OSError:
+            return None, None
+        return [steam_root], set()
     if not _sem_symlink_no_caminho(vdf, steam_root):
-        return None
-    try:
-        with open(vdf, encoding="utf-8", errors="replace") as arq:
-            texto = arq.read()
-    except OSError:
-        return None
-    texto_limpo = _sem_comentarios_vdf(texto)
-    caminhos = [
-        _desescapar_vdf(m)
-        for m in re.findall(r'"path"\s*"((?:\\.|[^"\\])*)"', texto_limpo, re.IGNORECASE)
-    ]
+        return None, None
+    raiz_pares = _ler_vdf_arquivo(vdf)
+    if not raiz_pares or len(raiz_pares) != 1 or raiz_pares[0][0] != "libraryfolders":
+        return None, None
+    corpo = raiz_pares[0][1]
+    if not isinstance(corpo, list):
+        return None, None
+    caminhos = []
+    apps_vdf = set()
+    for chave, valor in corpo:
+        if isinstance(valor, list):
+            if chave.isascii() and chave.isdigit():
+                achou_path = False
+                for sk, sv in valor:
+                    if sk == "path" and isinstance(sv, str):
+                        if achou_path:
+                            return None, None
+                        caminhos.append(sv)
+                        achou_path = True
+                    elif sk == "apps" and isinstance(sv, list):
+                        for app_k, _ in sv:
+                            norm = _appid_valido(app_k)
+                            if norm:
+                                apps_vdf.add(norm)
+                if not achou_path:
+                    return None, None
+        elif isinstance(valor, str) and chave.isascii() and chave.isdigit():
+            caminhos.append(valor)
     if not caminhos:
-        return None
+        return None, None
     vistas, validas = set(), []
     for base in [steam_root, *caminhos]:
         if not base or not os.path.isabs(base):
-            return None
+            return None, None
         steamapps = os.path.join(base, "steamapps")
         if not _sem_symlink_no_caminho(steamapps, base) or not os.path.isdir(steamapps):
-            return None  # uma biblioteca ausente ou desmontada impede afirmar que um prefixo é órfão
+            return None, None
+        try:
+            os.listdir(steamapps)
+        except OSError:
+            return None, None
         real = os.path.realpath(base)
         if real not in vistas:
             vistas.add(real)
             validas.append(real)
+    return validas, apps_vdf
+
+
+def ler_bibliotecas_steam(steam_root):
+    """Lê todas as bibliotecas em libraryfolders.vdf (fail closed)."""
+    validas, _ = _ler_libraryfolders_info(steam_root)
     return validas
 
 
@@ -222,18 +390,29 @@ def appids_instalados(bibliotecas):
         steamapps = os.path.join(lib, "steamapps")
         if not _sem_symlink_no_caminho(steamapps, lib):
             return None
-        for arq_nome in glob.glob(os.path.join(steamapps, "appmanifest_*.acf")):
+        try:
+            nomes = os.listdir(steamapps)
+        except OSError:
+            return None
+        for n in nomes:
+            if not (n.startswith("appmanifest_") and n.endswith(".acf")):
+                continue
+            arq_nome = os.path.join(steamapps, n)
             if not _sem_symlink_no_caminho(arq_nome, lib):
                 return None
-            try:
-                with open(arq_nome, encoding="utf-8", errors="replace") as arq:
-                    conteudo = arq.read()
-            except OSError:
+            raiz_pares = _ler_vdf_arquivo(arq_nome)
+            if not raiz_pares or len(raiz_pares) != 1 or raiz_pares[0][0] != "appstate":
                 return None
-            m = re.search(r'"appid"\s*"(\d+)"', conteudo, re.IGNORECASE)
-            if not m:
-                return None  # manifesto vazio/corrompido: fail closed
-            instalados.add(str(int(m[1])))
+            campos = raiz_pares[0][1]
+            if not isinstance(campos, list):
+                return None
+            achados_id = [sv for sk, sv in campos if sk == "appid" and isinstance(sv, str)]
+            if len(achados_id) != 1:
+                return None
+            norm = _appid_valido(achados_id[0])
+            if norm is None:
+                return None
+            instalados.add(norm)
     return instalados
 
 
@@ -253,9 +432,9 @@ def _juntar_subpastas(achados, launcher, base, subpastas, descricao, protegidas,
     dados = ("processos", processos) if processos else ()
     for rel in subpastas:
         alvo = os.path.join(base, rel)
-        if not _seguro(alvo, protegidas, raiz_check) or not limpeza.tem_conteudo(alvo):
+        if not _seguro(alvo, protegidas, raiz_check):
             continue
-        tam = limpeza.ocupado(alvo)
+        tam = limpeza.tamanho_se_conteudo(alvo)
         if tam <= 0:
             continue
         detalhe = f"{descricao}. {aviso_uso}".strip() if aviso_uso else descricao
@@ -267,7 +446,8 @@ def itens_cache():
     achados = []
     protegidas = [*limpeza.sempre_protegidas(), *config.protegidas()]
 
-    steam_ativo = "Feche a Steam antes." if limpeza.rodando(("steam",)) else ""
+    steam_procs = ("steam", "steamwebhelper")
+    steam_ativo = "Feche a Steam antes." if limpeza.rodando(steam_procs) else ""
     for steam in _raizes_steam():
         _juntar_subpastas(
             achados,
@@ -277,14 +457,14 @@ def itens_cache():
             "Cache ou registros da Steam (recriável)",
             protegidas,
             steam_ativo,
-            ("steam",),
+            steam_procs,
             steam,
         )
         shaders = os.path.join(steam, "steamapps", "shadercache")
         if _sem_symlink_no_caminho(shaders, steam) and os.path.isdir(shaders):
             for entry in limpeza.dentro(shaders):
-                if _seguro(entry, protegidas, steam) and limpeza.tem_conteudo(entry):
-                    tam = limpeza.ocupado(entry)
+                if _seguro(entry, protegidas, steam):
+                    tam = limpeza.tamanho_se_conteudo(entry)
                     if tam > 0:
                         nome = os.path.basename(entry)
                         detalhe = f"Cache de shaders da Steam (recriável). {steam_ativo}".strip()
@@ -295,11 +475,12 @@ def itens_cache():
                                 tam,
                                 [entry],
                                 limpeza.curto(entry),
-                                dados=("processos", ("steam",)),
+                                dados=("processos", steam_procs),
                             )
                         )
 
-    heroic_ativo = "Feche o Heroic antes." if limpeza.rodando(("heroic",)) else ""
+    heroic_procs = ("heroic", "heroicgameslauncher", "heroic-bin")
+    heroic_ativo = "Feche o Heroic antes." if limpeza.rodando(heroic_procs) else ""
     for base in _pastas_launchers()["Heroic"]:
         raiz = _raiz_usuario(base)
         if _sem_symlink_no_caminho(base, raiz) and os.path.isdir(base):
@@ -311,7 +492,7 @@ def itens_cache():
                 "Cache ou registros do Heroic (recriável)",
                 protegidas,
                 heroic_ativo,
-                ("heroic",),
+                heroic_procs,
                 raiz,
             )
 
@@ -323,8 +504,8 @@ def itens_cache():
             continue
         if os.path.basename(base) == "logs":
             for entry in limpeza.dentro(base):
-                if _seguro(entry, protegidas, raiz) and limpeza.tem_conteudo(entry):
-                    tam = limpeza.ocupado(entry)
+                if _seguro(entry, protegidas, raiz):
+                    tam = limpeza.tamanho_se_conteudo(entry)
                     if tam > 0:
                         nome = os.path.basename(entry)
                         detalhe = f"Cache ou registros do Lutris (recriável). {lutris_ativo}".strip()
@@ -354,8 +535,8 @@ def itens_cache():
     heronite_ativo = "Feche o Heronite antes." if limpeza.rodando(("heronite",)) else ""
     for base, raiz in _pastas_heronite_com_raiz():
         for entry in limpeza.dentro(base):
-            if _seguro(entry, protegidas, raiz) and limpeza.tem_conteudo(entry):
-                tam = limpeza.ocupado(entry)
+            if _seguro(entry, protegidas, raiz):
+                tam = limpeza.tamanho_se_conteudo(entry)
                 if tam > 0:
                     nome = os.path.basename(entry)
                     detalhe = f"Cache do Heronite (recriável). {heronite_ativo}".strip()
@@ -370,13 +551,15 @@ def itens_cache():
                         )
                     )
 
+    extras_procs = {"Bottles": ("bottles",), "Prism Launcher": ("prismlauncher",)}
     for nome_extra in ("Bottles", "Prism Launcher"):
+        procs_extra = extras_procs[nome_extra]
         for base in _pastas_launchers()[nome_extra]:
             raiz = _raiz_usuario(base)
             if os.path.isdir(base) and _seguro(base, protegidas, raiz):
                 for entry in limpeza.dentro(base):
-                    if _seguro(entry, protegidas, raiz) and limpeza.tem_conteudo(entry):
-                        tam = limpeza.ocupado(entry)
+                    if _seguro(entry, protegidas, raiz):
+                        tam = limpeza.tamanho_se_conteudo(entry)
                         if tam > 0:
                             achados.append(
                                 limpeza.Item(
@@ -385,6 +568,7 @@ def itens_cache():
                                     tam,
                                     [entry],
                                     limpeza.curto(entry),
+                                    dados=("processos", procs_extra),
                                 )
                             )
 
@@ -392,8 +576,8 @@ def itens_cache():
     cache_raiz = _raiz_usuario(cache_home)
     for rel in CACHE_SHADERS:
         alvo = os.path.join(cache_home, rel)
-        if _seguro(alvo, protegidas, cache_raiz) and limpeza.tem_conteudo(alvo):
-            tam = limpeza.ocupado(alvo)
+        if _seguro(alvo, protegidas, cache_raiz):
+            tam = limpeza.tamanho_se_conteudo(alvo)
             if tam > 0:
                 achados.append(
                     limpeza.Item(
@@ -408,27 +592,46 @@ def itens_cache():
     return achados
 
 
+def cache_seguro_para_apagar(caminho):
+    """Revalida symlink pai, montagem e proteção antes de apagar item de jogos_cache."""
+    protegidas = [*limpeza.sempre_protegidas(), *config.protegidas()]
+    raiz = _raiz_usuario(caminho)
+    for steam in _raizes_steam():
+        if caminho == steam or caminho.startswith(steam + os.sep):
+            raiz = steam
+            break
+    else:
+        for _, r_h in _pastas_heronite_com_raiz():
+            if caminho == r_h or caminho.startswith(r_h + os.sep):
+                raiz = r_h
+                break
+    return _seguro(caminho, protegidas, raiz)
+
+
 def itens_prefixos_orfaos():
     """Prefixos Wine/Proton da Steam sem appmanifest correspondente. Sempre enviados à Lixeira."""
     achados = []
     vistas = set()
     protegidas = [*limpeza.sempre_protegidas(), *config.protegidas()]
-    steam_ativo = "Feche a Steam antes." if limpeza.rodando(("steam",)) else ""
+    steam_procs = ("steam", "steamwebhelper")
+    steam_ativo = "Feche a Steam antes." if limpeza.rodando(steam_procs) else ""
 
     for steam in _raizes_steam():
-        bibliotecas = ler_bibliotecas_steam(steam)
+        bibliotecas, apps_vdf = _ler_libraryfolders_info(steam)
         if not bibliotecas:
             continue
         instalados = appids_instalados(bibliotecas)
         if instalados is None:
             continue
+        if apps_vdf:
+            instalados |= apps_vdf
         for lib in bibliotecas:
             compat = os.path.join(lib, "steamapps", "compatdata")
             if not _sem_symlink_no_caminho(compat, lib) or not os.path.isdir(compat):
                 continue
             for entry in limpeza.dentro(compat):
                 nome = os.path.basename(entry)
-                if not nome.isdigit():
+                if not nome or len(nome) > 10 or not (nome.isascii() and nome.isdigit()):
                     continue
                 numero = int(nome)
                 if numero == 0 or numero >= APPID_NAO_STEAM:
@@ -441,9 +644,7 @@ def itens_prefixos_orfaos():
                 real = os.path.realpath(entry)
                 if real in vistas:
                     continue
-                if not limpeza.tem_conteudo(entry):
-                    continue
-                tam = limpeza.ocupado(entry)
+                tam = limpeza.tamanho_se_conteudo(entry)
                 if tam <= 0:
                     continue
                 vistas.add(real)
@@ -457,7 +658,7 @@ def itens_prefixos_orfaos():
                         tam,
                         [entry],
                         limpeza.curto(entry),
-                        dados=("processos", ("steam",)),
+                        dados=("processos", steam_procs),
                     )
                 )
     return achados

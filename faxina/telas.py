@@ -240,7 +240,8 @@ class Limpeza(Adw.Bin):
         n = len(escolhidas)
         self.resumo.set_label("Nada selecionado" if not n else "1 categoria selecionada" if n == 1
                               else f"{n} categorias selecionadas")
-        so_lixeira = bool(escolhidas) and all(c.id == "jogos_dados" for c in escolhidas)
+        ativas = [c for c in escolhidas if self.tamanhos.get(c.id)]
+        so_lixeira = bool(ativas) and all(c.id == "jogos_dados" for c in ativas)
         self.botao.set_label("Mover para a lixeira" if so_lixeira else "Limpar selecionados")
         self.botao.set_sensitive(soma > 0 and not self.janela.ocupado)
 
@@ -270,7 +271,7 @@ class Limpeza(Adw.Bin):
             aviso = "Não dá para desfazer."
             if tem_lixeira:
                 aviso += " Prefixos de jogos removidos vão para a lixeira."
-            if any(c.id == "cache" for c, _ in grupos):
+            if any(c.id in ("cache", "jogos_cache") for c, _ in grupos):
                 aviso += " Feche os outros aplicativos antes de limpar o cache."
             rotulo = f"Apagar {tamanho(soma)}"
             texto_topo = f"Libera {tamanho(soma)}. Abra cada categoria para ver os itens."
@@ -317,19 +318,29 @@ class Limpeza(Adw.Bin):
                 if erro:
                     return
                 so_lixeira = bool(grupos) and all(c.id == "jogos_dados" for c, _ in grupos)
-                livre = max(0, antes - sum(tamanhos[c.id] for c, _ in grupos))
+                antes_lixeira = sum(i.tamanho for c, its in grupos if c.id == "jogos_dados" for i in its)
+                antes_liberados = max(0, antes - antes_lixeira)
+                depois_lixeira = sum(tamanhos[c.id] for c, _ in grupos if c.id == "jogos_dados")
+                depois_liberados = sum(tamanhos[c.id] for c, _ in grupos if c.id != "jogos_dados")
+                movido = max(0, antes_lixeira - depois_lixeira)
+                livre = max(0, antes_liberados - depois_liberados)
                 sobra = " Alguns itens em uso ficaram." if restaram else ""
                 if so_lixeira:
-                    self.fazendo.set_label(f"{tamanho(livre)} movidos para a lixeira")
-                    msg_aviso = f"{tamanho(livre)} movidos para a lixeira.{sobra}"
+                    self.fazendo.set_label(f"{tamanho(movido)} movidos para a lixeira")
+                    msg_aviso = f"{tamanho(movido)} movidos para a lixeira.{sobra}"
+                elif movido:
+                    self.fazendo.set_label(f"{tamanho(livre)} liberados, {tamanho(movido)} na lixeira")
+                    msg_aviso = f"{tamanho(livre)} liberados e {tamanho(movido)} movidos para a lixeira.{sobra}"
                 else:
                     self.fazendo.set_label(f"{tamanho(livre)} liberados")
                     msg_aviso = f"{tamanho(livre)} liberados.{sobra}"
                 self.oque.set_label("Tudo limpinho!" if not restaram else "Quase tudo limpo. Alguns itens em uso ficaram.")
-                if livre:
-                    acao = f"Moveu {tamanho(livre)} para a lixeira" if so_lixeira else f"Liberou {tamanho(livre)}"
-                    tipo_hist = historico.LIXEIRA if so_lixeira else historico.LIMPEZA
-                    self.janela.registrar(tipo_hist, acao, ", ".join(c.nome for c, _ in grupos))
+                if so_lixeira and movido:
+                    self.janela.registrar(historico.LIXEIRA, f"Moveu {tamanho(movido)} para a lixeira", ", ".join(c.nome for c, _ in grupos))
+                elif livre or movido:
+                    acao = (f"Liberou {tamanho(livre)} e moveu {tamanho(movido)} para a lixeira"
+                            if movido else f"Liberou {tamanho(livre)}")
+                    self.janela.registrar(historico.LIMPEZA, acao, ", ".join(c.nome for c, _ in grupos))
 
                 def depois():
                     self.janela.avisar(msg_aviso)
