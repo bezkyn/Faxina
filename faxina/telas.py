@@ -195,7 +195,12 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
     cancelar = Gtk.Button(label="Cancelar", css_classes=["adicionar"])
     cancelar.connect("clicked", lambda *_: dialogo.close())
 
+    confirmado = [False]
+
     def confirmar(*_):
+        if confirmado[0]:
+            return
+        confirmado[0] = True
         dialogo.close()
         if selecionavel:
             if ao_confirmar is not None:
@@ -377,7 +382,7 @@ class Limpeza(Adw.Bin):
         try:
             for c in limpeza.CATEGORIAS:
                 if padrao:
-                    ativa = disponiveis[c.id] if disponiveis else limpeza.disponivel(c.id)
+                    ativa = bool(disponiveis.get(c.id, False)) if disponiveis else (c.id not in limpeza.DINAMICAS)
                     ativo = c.marcada if ativa else False
                 else:
                     ativo = False
@@ -498,13 +503,14 @@ class Limpeza(Adw.Bin):
                 else:
                     livre = max(0, antes - sum(tamanhos[c.id] for c, _ in grupos))
                 sobra = " Alguns itens em uso ficaram." if restaram else ""
-                so_configs_zero = not livre and any(c.id == "configs_deb" for c, _ in grupos)
+                so_configs_zero = (not livre and not restaram
+                                   and len(grupos) == 1 and grupos[0][0].id == "configs_deb")
                 resumo_fim = "Configurações removidas" if so_configs_zero else f"{tamanho(livre)} liberados"
                 self.fazendo.set_label(resumo_fim)
                 self.oque.set_label("Tudo limpinho!" if not restaram else "Quase tudo limpo. Alguns itens em uso ficaram.")
                 if livre:
                     self.janela.registrar(historico.LIMPEZA, f"Liberou {tamanho(livre)}", ", ".join(c.nome for c, _ in grupos))
-                elif so_configs_zero and not restaram:
+                elif so_configs_zero:
                     self.janela.registrar(historico.LIMPEZA, "Removeu configurações residuais", ", ".join(c.nome for c, _ in grupos))
 
                 def depois():

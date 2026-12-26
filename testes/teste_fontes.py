@@ -3655,6 +3655,101 @@ class PacotesOrfaos(unittest.TestCase):
         self.assertEqual(len(registros), 1)
         self.assertEqual(registros[0][1], "Removeu configurações residuais")
 
+    def test_redteam_r1_dev_cache_home_cache_mantido_e_symlinks_externos(self):
+        with tempfile.TemporaryDirectory() as t_base:
+            t_base = os.path.realpath(t_base)
+            home = os.path.join(t_base, "home")
+            ext_cache = os.path.join(t_base, "xdg_cache")
+            os.makedirs(home)
+            os.makedirs(ext_cache)
+            gravar(os.path.join(home, ".ssh", "id_ed25519"), b"SECRET")
+            gravar(os.path.join(home, "Documentos", "tese.pdf"), b"PDF")
+            gravar(os.path.join(home, ".local", "share", "data.db"), b"DB")
+            gravar(os.path.join(ext_cache, "keyring", "k"), b"KEY")
+            gravar(os.path.join(ext_cache, "dconf", "user"), b"DC")
+            with mock.patch.dict(os.environ, HOME=home, XDG_CACHE_HOME=ext_cache, XDG_CONFIG_HOME=home + "/.config"):
+                for var, alvo in (
+                    ("PIP_CACHE_DIR", home),
+                    ("UV_CACHE_DIR", os.path.join(home, ".ssh")),
+                    ("GOCACHE", os.path.join(home, "Documentos")),
+                    ("PIP_CACHE_DIR", os.path.join(home, ".local", "share")),
+                    ("PIP_CACHE_DIR", os.path.join(ext_cache, "keyring")),
+                    ("UV_CACHE_DIR", os.path.join(ext_cache, "dconf")),
+                    ("PIP_CACHE_DIR", ext_cache),
+                ):
+                    with mock.patch.dict(os.environ, {var: alvo}):
+                        self.assertEqual(limpeza.itens("dev_cache"), [], (var, alvo))
+                        item = limpeza.Item("x", "", 10, [alvo])
+                        self.assertEqual(limpeza.limpar({"dev_cache": [item]}), 1, (var, alvo))
+                self.assertTrue(os.path.exists(os.path.join(home, ".ssh", "id_ed25519")))
+                self.assertTrue(os.path.exists(os.path.join(home, "Documentos", "tese.pdf")))
+
+            # Symlinks fora de HOME (todos os 6 env vars).
+            real_v = os.path.join(t_base, "real_victim")
+            for var, sub in (
+                ("PIP_CACHE_DIR", "sub"),
+                ("UV_CACHE_DIR", "sub"),
+                ("GOCACHE", "sub"),
+                ("NPM_CONFIG_CACHE", "_cacache"),
+                ("CARGO_HOME", "registry/cache"),
+                ("GRADLE_USER_HOME", "caches"),
+            ):
+                alvo_real = os.path.join(real_v, var)
+                sentinela = os.path.join(alvo_real, sub, "keep.bin")
+                gravar(sentinela, b"k" * 4096)
+                link = os.path.join(t_base, f"link_{var}")
+                os.symlink(alvo_real, link)
+                env_val = os.path.join(link, sub) if var in ("PIP_CACHE_DIR", "UV_CACHE_DIR", "GOCACHE") else link
+                with mock.patch.dict(os.environ, HOME=home, XDG_CACHE_HOME=ext_cache,
+                                     XDG_CONFIG_HOME=home + "/.config", **{var: env_val}):
+                    self.assertEqual(limpeza.itens("dev_cache"), [], var)
+                self.assertTrue(os.path.exists(sentinela))
+
+            # Overlap/disjuncao entre entradas dev_cache: pai amplo e descartado.
+            ov_pip = os.path.join(ext_cache, "ov_root", "pip")
+            gravar(os.path.join(ov_pip, "w.whl"), b"w" * 4096)
+            gravar(os.path.join(ext_cache, "ov_root", "other.bin"), b"o" * 4096)
+            with mock.patch.dict(os.environ, HOME=home, XDG_CACHE_HOME=ext_cache,
+                                 GOCACHE=os.path.join(ext_cache, "ov_root"), PIP_CACHE_DIR=ov_pip, UV_CACHE_DIR=ov_pip):
+                nomes = [i.nome for i in limpeza.itens("dev_cache")]
+                self.assertEqual(nomes, ["Python (pip)"])
+
+            # ~/.cache symlink: alvos("cache") nao deve expor pip pelo symlink.
+            h2 = os.path.join(t_base, "h2")
+            os.makedirs(h2)
+            out_c = os.path.join(t_base, "out_c")
+            gravar(os.path.join(out_c, "pip", "a.whl"), b"a" * 4096)
+            os.symlink(out_c, os.path.join(h2, ".cache"))
+            with mock.patch.dict(os.environ, HOME=h2, XDG_CACHE_HOME=os.path.join(h2, ".cache")):
+                self.assertEqual(limpeza.itens("dev_cache"), [])
+                self.assertEqual(limpeza.alvos("cache"), [])
+
+    def test_redteam_r1_flatpak_ptbr_http401_parcial_e_filtrar(self):
+        fp_item = limpeza.Item("GNOME 46", "", 10, onde="org.gnome.Platform", dados=("system", "org.gnome.Platform/x86_64/46"))
+        cfg_item = limpeza.Item("vlc", "Versão 3.0", 0, onde="/var/lib/dpkg/info")
+        sem_uso = [("system", "org.gnome.Platform/x86_64/46", "GNOME 46", "46", 10)]
+        for msg in ("erro: Autorização falhou", "Operação cancelada pelo usuário", "Permissão negada",
+                    "GDBus.Error:org.freedesktop.PolicyKit1.Error.NotAuthorized"):
+            self.assertTrue(limpeza._flatpak_cancelado(resposta(1, "", msg)), msg)
+        self.assertFalse(limpeza._flatpak_cancelado(resposta(1, "", "HTTP 401 authentication required")))
+
+        # flatpak --system conclui e pkexec retorna 126: nao pode mascarar com Cancelado silencioso.
+        seq = [resposta(0, "", ""), resposta(126, "", "dismissed")]
+        with mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=sem_uso), \
+                mock.patch.object(limpeza, "configs_deb", return_value={"vlc": "3.0"}), \
+                mock.patch.object(limpeza, "comando_raiz", return_value=["pkexec", "true"]), \
+                mock.patch.object(limpeza, "rodar", side_effect=seq):
+            with self.assertRaises(f.Falha) as ctx:
+                limpeza.limpar({"flatpaks": [fp_item], "configs_deb": [cfg_item]})
+            self.assertNotIsInstance(ctx.exception, f.Cancelado)
+
+        # filtrar_escolhidos() resiliente a None / nao-iteravel.
+        c = next(x for x in limpeza.CATEGORIAS if x.id == "dev_cache")
+        it = limpeza.Item("a", "", 10)
+        self.assertEqual(limpeza.filtrar_escolhidos([(c, [it])], None), [])
+        self.assertEqual(limpeza.filtrar_escolhidos([(c, [it])], {"dev_cache": None}), [])
+        self.assertEqual(limpeza.filtrar_escolhidos([(c, [it])], {"dev_cache": 42}), [])
+
 
 if __name__ == "__main__":
     unittest.main()

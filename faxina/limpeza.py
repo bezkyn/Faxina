@@ -80,12 +80,21 @@ REV_SNAP = re.compile(r"^x?\d+$")
 MARCAS_CANCELADO_FLATPAK = (
     "not allowed for user",
     "not authorized",
+    "notauthorized",
+    "policykit",
     "polkit",
-    "authentication",
+    "permission denied",
+    "permissão negada",
+    "autorização falhou",
+    "autorizacao falhou",
+    "authentication failed",
+    "autenticação cancelada",
+    "autenticação necessária",
     "dismissed",
     "cancelled",
     "canceled",
     "cancelado",
+    "cancelada",
 )
 COMANDOS_RAIZ_ARCH = {
     "sobras": arch.TIRAR_SOBRAS,
@@ -112,13 +121,18 @@ def filtrar_escolhidos(grupos, selecao):
     Categorias em ATOMICAS são mantidas inteiras (se ao menos um índice válido estiver marcado)
     ou removidas por completo.
     """
+    if not isinstance(selecao, dict):
+        return []
     filtrados = []
     for cat, lista_itens in grupos:
         if cat.id not in selecao:
             if lista_itens:
                 filtrados.append((cat, list(lista_itens)))
             continue
-        marcados = {idx for idx in selecao[cat.id] if isinstance(idx, int) and not isinstance(idx, bool) and 0 <= idx < len(lista_itens)}
+        brutos = selecao[cat.id]
+        if not isinstance(brutos, (list, tuple, set, frozenset)):
+            continue
+        marcados = {idx for idx in brutos if isinstance(idx, int) and not isinstance(idx, bool) and 0 <= idx < len(lista_itens)}
         if cat.id in ATOMICAS:
             if marcados and lista_itens:
                 filtrados.append((cat, list(lista_itens)))
@@ -135,7 +149,11 @@ def casa(*partes):
 
 def _env_abs(nome):
     valor = os.environ.get(nome, "").strip()
-    return os.path.abspath(valor) if valor and os.path.isabs(valor) else ""
+    if not valor or not os.path.isabs(valor):
+        return ""
+    if ".." in valor.split(os.sep):
+        return os.path.realpath(valor)
+    return os.path.abspath(valor)
 
 
 def _pasta_xdg(nome, *padrao):
@@ -236,12 +254,61 @@ def _esta_dentro(caminho, base):
         return False
 
 
+def _dev_cache_caminho_permitido(caminho):
+    """Recusa raízes amplas ($HOME, XDG_*), pastas pessoais sensíveis e CACHE_MANTIDO."""
+    c_abs = os.path.abspath(caminho)
+    c_real = os.path.realpath(caminho)
+    home = os.path.abspath(casa())
+    home_real = os.path.realpath(home)
+    cache = os.path.abspath(pasta_cache())
+    cache_real = os.path.realpath(cache)
+
+    proibidas_exatas = {
+        "/",
+        home, home_real,
+        cache, cache_real,
+        os.path.abspath(pasta_dados()), os.path.realpath(pasta_dados()),
+        os.path.abspath(_pasta_xdg("XDG_CONFIG_HOME", ".config")),
+        os.path.abspath(_pasta_xdg("XDG_STATE_HOME", ".local", "state")),
+    }
+    if c_abs in proibidas_exatas or c_real in proibidas_exatas:
+        return False
+    # Não pode ser ancestral de $HOME nem de pasta_cache().
+    if _esta_dentro(home, c_abs) or _esta_dentro(home_real, c_real):
+        return False
+    if _esta_dentro(cache, c_abs) or _esta_dentro(cache_real, c_real):
+        return False
+    # Dentro de pasta_cache(), respeita CACHE_MANTIDO.
+    for base_c, alvo_c in ((cache, c_abs), (cache_real, c_real)):
+        if _esta_dentro(alvo_c, base_c):
+            primeiro = os.path.relpath(alvo_c, base_c).split(os.sep)[0]
+            if primeiro.startswith(CACHE_MANTIDO):
+                return False
+    # Pastas pessoais e de credenciais dentro de $HOME nunca são caches de desenvolvimento.
+    for sub in (".ssh", ".gnupg", ".pki", ".mozilla", ".thunderbird", ".config", ".local",
+                "Documentos", "Documents", "Downloads", "Imagens", "Pictures",
+                "Música", "Music", "Vídeos", "Videos", "Área de Trabalho", "Desktop"):
+        for h in (home, home_real):
+            s = os.path.join(h, sub)
+            if _esta_dentro(c_abs, s) or _esta_dentro(c_real, s):
+                return False
+    return True
+
+
 def _sem_symlink_ate(caminho, base):
-    """Confere que `caminho` e cada componente abaixo de `base` não são symlinks."""
+    """Confere que `caminho` e componentes relevantes não são symlinks.
+
+    Quando `base` é `$HOME`, verifica estritamente abaixo de `$HOME` (suporta `/home` symlink).
+    Fora de `$HOME`, rejeita também qualquer symlink em `base` ou nos ancestrais.
+    """
     base_abs = os.path.abspath(base)
     caminho_abs = os.path.abspath(caminho)
     if not _esta_dentro(caminho_abs, base_abs):
         return False
+    home_abs = os.path.abspath(casa())
+    if base_abs != home_abs:
+        if os.path.realpath(caminho_abs) != os.path.normpath(caminho_abs):
+            return False
     if caminho_abs == base_abs:
         return True
     atual = base_abs
@@ -264,7 +331,7 @@ def _base_para(caminho, raiz_env=""):
 
 
 def _dev_cache_entradas():
-    """[(nome, caminho, base)] de caches recriáveis de ferramentas de desenvolvimento."""
+    """[(nome, caminho, base)] de caches recriáveis de ferramentas de desenvolvimento, disjuntos."""
     cache = pasta_cache()
     pip = _env_abs("PIP_CACHE_DIR")
     uv = _env_abs("UV_CACHE_DIR")
@@ -284,7 +351,22 @@ def _dev_cache_entradas():
         ("Go (build)", go or os.path.join(cache, "go-build"), go or cache),
         ("Java (gradle)", os.path.join(gradle or casa(".gradle"), "caches"), gradle or casa()),
     ]
-    return [(nome, caminho, _base_para(caminho, raiz)) for nome, caminho, raiz in pares]
+    brutos = []
+    vistos = set()
+    for nome, caminho, raiz in pares:
+        if not _dev_cache_caminho_permitido(caminho):
+            continue
+        c_abs = os.path.abspath(caminho)
+        if c_abs in vistos:
+            continue
+        vistos.add(c_abs)
+        brutos.append((nome, caminho, _base_para(caminho, raiz), c_abs))
+    # Remove qualquer entrada que seja ancestral estrito de outra (evita dupla contagem e apagar item desmarcado).
+    todos_abs = [x[3] for x in brutos]
+    return [
+        (nome, caminho, base) for nome, caminho, base, c_abs in brutos
+        if not any(outro != c_abs and outro.startswith(c_abs + os.sep) for outro in todos_abs)
+    ]
 
 
 def dev_cache_alvos():
@@ -293,6 +375,8 @@ def dev_cache_alvos():
 
 
 def _dev_cache_seguro(caminho, base=None):
+    if not _dev_cache_caminho_permitido(caminho):
+        return False
     if base is None:
         c_abs = os.path.abspath(caminho)
         for _, c, b in _dev_cache_entradas():
@@ -323,12 +407,12 @@ def _expandir_cache(caminho, dev_caminhos):
         return []
     c_abs = os.path.abspath(caminho)
     if c_abs in dev_caminhos:
-        if os.path.isdir(caminho) and not os.path.islink(caminho) and _sem_symlink_ate(caminho, dev_caminhos[c_abs]):
+        if os.path.isdir(caminho) and not os.path.islink(caminho):
             return []
         return [caminho]
     if os.path.isdir(caminho) and not os.path.islink(caminho):
-        if any(d.startswith(c_abs + os.sep) and os.path.isdir(d) and not os.path.islink(d) and _sem_symlink_ate(d, base)
-               for d, base in dev_caminhos.items()):
+        if any(d.startswith(c_abs + os.sep) and os.path.isdir(d) and not os.path.islink(d)
+               for d in dev_caminhos):
             achados = []
             for filho in dentro(caminho):
                 achados.extend(_expandir_cache(filho, dev_caminhos))
@@ -951,16 +1035,21 @@ def limpar(escolhidos):
     # flatpak --system roda antes do pkexec para que negação Polkit não apague configs_deb antes do Cancelado.
     falha = ""
     restaram = 0
+    fez_flatpak_sys = False
     if any(i.dados[:1] == ("system",) for i in flatpaks_escolhidos):
         try:
             tirar_flatpaks(flatpaks_escolhidos, escopos=("system",), conferido=True)
+            fez_flatpak_sys = True
         except Falha as e:
             falha = f"{falha} {e}".strip()
     comando = comando_raiz(set(escolhidos), [i.dados for i in escolhidos.get("snaps", [])], nomes_configs)
     if comando:
         r = rodar(comando, tempo=None)
         if r.returncode == 126:
-            raise Cancelado()
+            if not fez_flatpak_sys and not falha:
+                raise Cancelado()
+            falha = f"{falha} Você cancelou o restante da limpeza.".strip()
+            raise Falha("Os itens do sistema não foram todos limpos. " + falha)
         if r.returncode != 0:
             falha = f"{falha} {resumo_erro(r)}".strip()  # o resto da limpeza não depende disto
     if any(i.dados[:1] == ("user",) for i in flatpaks_escolhidos):
