@@ -21,7 +21,9 @@ in
 stdenvNoCC.mkDerivation {
   pname = "faxina";
   # O número mora em um lugar só, o mesmo que o ferramentas/carimbar.sh altera.
-  version = lib.head (builtins.match ".*VERSAO = \"([0-9.]+)\".*" (builtins.readFile ../faxina/__init__.py));
+  version = lib.head (
+    builtins.match ".*VERSAO = \"([0-9.]+)\".*" (builtins.readFile ../faxina/__init__.py)
+  );
 
   src = lib.fileset.toSource {
     root = ../.;
@@ -101,7 +103,7 @@ stdenvNoCC.mkDerivation {
     runHook postInstall
   '';
 
-  # Um embrulho só. Os programas do sistema (systemctl, flatpak, pkexec, nix-store) vêm do PATH de quem abre,
+  # Um embrulho só. Os programas do sistema (systemctl, flatpak, pkexec) vêm do PATH de quem abre,
   # para serem sempre os da versão em uso.
   dontWrapGApps = true;
   postFixup = ''

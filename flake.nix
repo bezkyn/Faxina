@@ -36,6 +36,41 @@
         };
       });
 
-      formatter = paraCada (pkgs: pkgs.nixfmt-rfc-style);
+      apps = paraCada (pkgs: {
+        default = {
+          type = "app";
+          program = pkgs.lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+          meta.description = "Limpa, atualiza e explica o computador, em português";
+        };
+      });
+
+      checks = paraCada (
+        pkgs:
+        let
+          faxina = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+        in
+        {
+          # Monta e roda os testes da lógica.
+          inherit faxina;
+          # O atalho e a ficha do programa seguem as normas do menu e das lojas.
+          fichas =
+            pkgs.runCommand "faxina-fichas"
+              {
+                nativeBuildInputs = [
+                  pkgs.desktop-file-utils
+                  pkgs.appstream
+                ];
+              }
+              ''
+                desktop-file-validate ${faxina}/share/applications/*.desktop
+                appstreamcli validate --no-net ${faxina}/share/metainfo/*.xml
+                touch $out
+              '';
+          # Um NixOS inteiro, em uma máquina virtual: as telas, as sobras e os comandos com senha.
+          nixos = pkgs.testers.runNixOSTest (import ./nix/teste-nixos.nix faxina);
+        }
+      );
+
+      formatter = paraCada (pkgs: pkgs.nixfmt);
     };
 }
