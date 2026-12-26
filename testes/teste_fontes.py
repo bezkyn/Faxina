@@ -813,7 +813,9 @@ class Demonstracao(unittest.TestCase):
         # Em outro processo, para não trocar as leituras dos demais testes.
         codigo = """
 from faxina import demonstracao as d, espaco, fontes, limpeza, atualizacoes, navegadores, processos, sistema, verificacao
+fontes.shutil.which = lambda *_, **__: None  # um computador que o Faxina recusaria
 d.ativar()
+assert fontes.suportado()
 assert set(limpeza.medir()) == {c.id for c in limpeza.CATEGORIAS}
 r = espaco.retratar()
 assert sum(n for _, n in r.partes) == r.total - r.livre

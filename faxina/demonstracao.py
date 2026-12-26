@@ -214,6 +214,8 @@ def _orfas():
 def ativar(telas_sistema=None):
     """Troca as leituras do computador por exemplos, só neste processo."""
     v = verificacao
+    # As fotos saem iguais em qualquer computador, até em um que o Faxina recusaria.
+    fontes.suportado = lambda: True
     for i, app in enumerate(APPS):
         app.instalado_em = time.time() - (i * 37 % 11 + 1) * 5 * 86400
         app.novo_desde = app.instalado_em = time.time() - 2 * 86400 if app.nome in ("Blender", "Krita") else app.instalado_em
