@@ -276,11 +276,16 @@ class Limpeza(Adw.Bin):
                 voltar()
             if isinstance(erro, fontes.Cancelado):
                 self.janela.avisar("Limpeza cancelada")
+            elif isinstance(erro, limpeza.NadaApagado):
+                self.janela.mostrar_erro("A limpeza não começou", str(erro))
             elif erro:
                 self.janela.mostrar_erro("A limpeza não terminou", str(erro))
 
             def contar(tamanhos):
                 if erro:
+                    livre, saiu = limpeza.o_que_saiu(grupos, tamanhos)
+                    if livre and not isinstance(erro, (fontes.Cancelado, limpeza.NadaApagado)):
+                        self.janela.registrar(historico.LIMPEZA, f"Liberou {tamanho(livre)}", ", ".join(saiu))
                     return
                 livre = max(0, antes - sum(tamanhos[c.id] for c, _ in grupos))
                 sobra = " Alguns itens em uso ficaram." if restaram else ""

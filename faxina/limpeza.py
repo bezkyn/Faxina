@@ -302,6 +302,10 @@ def flatpaks_sem_uso(levantar=False):
     return achados
 
 
+class NadaApagado(Falha):
+    """A limpeza parou antes de apagar qualquer coisa, em geral porque a autorização não veio."""
+
+
 def tirar_flatpaks(itens_):
     """Remove só as peças que estavam na revisão e que continuam sem uso."""
     ainda = {(onde, ref) for onde, ref, *_ in flatpaks_sem_uso(levantar=True)}
@@ -311,6 +315,8 @@ def tirar_flatpaks(itens_):
     for onde in ("system", "user"):
         if refs := [ref for o, ref in querem if o == onde]:
             r = rodar(["flatpak", "uninstall", "-y", "--noninteractive", f"--{onde}", *(f"runtime/{ref}" for ref in refs)], tempo=None)
+            if r.returncode != 0 and re.search(r"not allowed|dismissed|cancell?ed", r.stderr, re.I):
+                raise NadaApagado("O sistema não autorizou tirar as Peças do Flatpak sem uso. Para limpar o resto, desmarque essa opção.")
             if r.returncode != 0:
                 raise Falha("O Flatpak não conseguiu tirar as peças sem uso. " + resumo_erro(r))
 
@@ -631,24 +637,36 @@ def comando_raiz(ids, snaps=()):
     return ["pkexec", "/bin/sh", "-c", preparo + "; ".join(partes) + "; exit $r", "faxina", *argumentos] if partes else []
 
 
+def o_que_saiu(grupos, tamanhos):
+    """(bytes, nomes) das categorias que diminuíram, pela medida nova. Conta só o que saiu mesmo."""
+    saiu = [(c.nome, max(0, sum(i.tamanho for i in itens) - tamanhos[c.id])) for c, itens in grupos]
+    return sum(n for _, n in saiu), [nome for nome, n in saiu if n]
+
+
 def limpar(escolhidos):
     """Recebe {categoria: itens mostrados na revisão}. Devolve quantos não puderam ser apagados."""
     pastas = [*sempre_protegidas(), *config.protegidas()]
     if "sobras" in escolhidos and set(sobras(levantar=True)) - {i.nome for i in escolhidos["sobras"]}:
-        raise Falha("A lista de pacotes mudou desde a revisão. Tente de novo.")
-    # A senha vem primeiro: se for cancelada, nada é apagado.
+        raise NadaApagado("A lista de pacotes mudou desde a revisão. Tente de novo.")
+    # A senha vem primeiro: se ela não vier, nada é apagado.
     falha = ""
     comando = comando_raiz(set(escolhidos), [i.dados for i in escolhidos.get("snaps", [])])
     if comando:
         r = rodar(comando, tempo=None)
         if r.returncode == 126:
             raise Cancelado()
+        if r.returncode == 127:  # é sempre do pkexec, antes de rodar: o roteiro só sai com 0 ou 1
+            raise NadaApagado(resumo_erro(r) + " Nada foi apagado.")
         if r.returncode != 0:
             falha = resumo_erro(r)  # o resto da limpeza não depende disto
     restaram = 0
     if escolhidos.get("flatpaks"):
         try:
             tirar_flatpaks(escolhidos["flatpaks"])
+        except NadaApagado as e:
+            if not comando:
+                raise NadaApagado(f"{e} Nada foi apagado.") from e
+            raise Falha(f"{falha} {e} O resto ficou como estava.".strip()) from e
         except Falha as e:
             falha = f"{falha} {e}".strip()
     for cat in CATEGORIAS:

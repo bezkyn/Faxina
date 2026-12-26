@@ -731,6 +731,8 @@ def ainda_instalado(app):
 
 # Os avisos mais comuns do apt, do dnf5, do pacman, do flatpak, do snap e do pkexec, do mais específico para o mais geral.
 CONHECIDOS = [
+    # Sem ninguém para mostrar a janela, o pkexec tenta o terminal. Aberto pelo menu, o Faxina não tem um.
+    (r"textual authentication agent|local authentication agent|No authentication agent", "O sistema não abriu a janela da senha. Sair da conta e entrar de novo costuma resolver."),
     (r"Not authorized|authentication failed|incorrect password", "A senha não foi aceita."),
     (r"Could not get lock|unable to lock database|Unable to acquire the dpkg|Waiting for process with pid|is another process using it|has .+ change in progress",
      "Outro programa está instalando ou atualizando algo agora. Espere ele terminar e tente de novo."),

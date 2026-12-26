@@ -395,6 +395,46 @@ class Limpeza(unittest.TestCase):
             self.assertRaises(f.Cancelado, limpeza.limpar, {"pacotes": [], "lixeira": [limpeza.Item("a", "", 1, ["/nada"])]})
             apagar.assert_not_called()
 
+    def test_sem_autorizacao_nao_apaga_nada(self):
+        """O pkexec sai com 127 sem rodar nada: senha errada, nenhuma janela para pedir ou nem ele instalado."""
+        lixo = {"falhas": [], "lixeira": [limpeza.Item("a", "", 1, ["/nada"])], "flatpaks": [limpeza.Item("b", "", 1, dados=("user", "org.x.Y"))]}
+        for erro, frase in (("Error executing command as another user: Not authorized\n\nThis incident has been reported.\n", "A senha não foi aceita"),
+                            ("Error creating textual authentication agent: Error opening current controlling terminal for the process (`/dev/tty'): "
+                             "No such device or address\n", "não abriu a janela da senha.*Sair da conta e entrar de novo"),
+                            ("Error executing command as another user: No authentication agent found.\n", "não abriu a janela da senha"),
+                            ("pkexec não está instalado", "pkexec não está instalado")):
+            with mock.patch.object(limpeza, "rodar", return_value=resposta(127, erro=erro)) as rodar, \
+                    mock.patch.object(limpeza, "tirar_flatpaks") as flatpaks, mock.patch.object(limpeza, "apagar") as apagar:
+                self.assertRaisesRegex(limpeza.NadaApagado, f"{frase}.*Nada foi apagado", limpeza.limpar, lixo)
+                self.assertEqual(rodar.call_count, 1)
+                flatpaks.assert_not_called()
+                apagar.assert_not_called()
+
+    def test_flatpak_sem_autorizacao_tambem_para(self):
+        """O Flatpak pede a própria autorização para o que é do sistema."""
+        lixo = {"lixeira": [limpeza.Item("a", "", 1, ["/nada"])], "flatpaks": [limpeza.Item("b", "", 1, dados=("system", "org.x.Y"))]}
+        nao = resposta(1, erro="error: Flatpak system operation Uninstall not allowed for user\n")
+        sem_uso = mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=[("system", "org.x.Y")])
+        with sem_uso, mock.patch.object(limpeza, "rodar", return_value=nao), mock.patch.object(limpeza, "apagar") as apagar:
+            self.assertRaisesRegex(limpeza.NadaApagado, "Peças do Flatpak.*Nada foi apagado", limpeza.limpar, lixo)
+            apagar.assert_not_called()
+        with sem_uso, mock.patch.object(limpeza, "rodar", side_effect=[resposta(0), nao]), mock.patch.object(limpeza, "apagar") as apagar:
+            with self.assertRaisesRegex(f.Falha, "Peças do Flatpak.*ficou como estava") as preso:
+                limpeza.limpar({**lixo, "falhas": []})
+            self.assertNotIsInstance(preso.exception, limpeza.NadaApagado)
+            apagar.assert_not_called()
+
+    def test_falha_depois_da_senha_conta_o_que_saiu(self):
+        with mock.patch.object(limpeza, "rodar", return_value=resposta(1, erro="find: ruim\n")), mock.patch.object(limpeza, "apagar", return_value=True) as apagar:
+            with self.assertRaisesRegex(f.Falha, "find: ruim") as preso:
+                limpeza.limpar({"falhas": [], "lixeira": [limpeza.Item("a", "", 1, ["/nada"])]})
+            self.assertNotIsInstance(preso.exception, limpeza.NadaApagado)
+            apagar.assert_called_once()
+        cats = {c.id: c for c in limpeza.CATEGORIAS}
+        grupos = [(cats["lixeira"], [limpeza.Item("a", "", 700)]), (cats["falhas"], [limpeza.Item("b", "", 300)])]
+        self.assertEqual(limpeza.o_que_saiu(grupos, {"lixeira": 0, "falhas": 300}), (700, ["Lixeira"]))
+        self.assertEqual(limpeza.o_que_saiu(grupos, {"lixeira": 900, "falhas": 300}), (0, []))
+
     def test_um_pedido_de_senha_so(self):
         c = limpeza.comando_raiz({"pacotes", "falhas", "lixeira"})
         self.assertEqual(c[:3], ["pkexec", "/bin/sh", "-c"])
