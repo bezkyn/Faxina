@@ -1,0 +1,416 @@
+== Fedora Linux 45 (Container Image), appimage
+[ 1/77] Verify package files            100% | 279.0   B/s |  75.0   B |  00m00s
+[ 2/77] Prepare transaction             100% |   1.5 KiB/s |  75.0   B |  00m00s
+[ 3/77] Installing expat-0:2.11.0-1.fc4 100% |  10.8 MiB/s | 374.8 KiB |  00m00s
+[ 4/77] Installing fonts-filesystem-1:5 100% | 384.8 KiB/s | 788.0   B |  00m00s
+[ 5/77] Installing libX11-xcb-0:1.8.13- 100% | 135.5 KiB/s |  11.7 KiB |  00m00s
+[ 6/77] Installing libICE-0:1.1.2-5.fc4 100% |  48.8 MiB/s | 199.8 KiB |  00m00s
+[ 7/77] Installing libXau-0:1.0.12-5.fc 100% |   2.7 MiB/s |  74.3 KiB |  00m00s
+[ 8/77] Installing libxcb-0:1.17.0-8.fc 100% |  77.2 MiB/s |   1.1 MiB |  00m00s
+[ 9/77] Installing libfontenc-0:1.1.10- 100% |  34.9 MiB/s |  71.5 KiB |  00m00s
+[10/77] Installing dbus-libs-1:1.16.6-1 100% | 116.8 MiB/s | 358.7 KiB |  00m00s
+[11/77] Installing libglvnd-1:1.7.0-10. 100% | 171.7 MiB/s | 527.4 KiB |  00m00s
+[12/77] Installing xkeyboard-config-0:2 100% | 157.8 MiB/s |   6.5 MiB |  00m00s
+[13/77] Installing pixman-0:0.46.2-4.fc 100% |   4.8 MiB/s | 719.4 KiB |  00m00s
+[14/77] Installing dbus-tools-1:1.16.6- 100% |   3.4 MiB/s | 101.7 KiB |  00m00s
+[15/77] Installing libSM-0:1.2.5-5.fc45 100% |  49.9 MiB/s | 102.3 KiB |  00m00s
+[16/77] Installing abattis-cantarell-vf 100% |  94.9 MiB/s | 194.4 KiB |  00m00s
+[17/77] Installing libpng-2:1.6.59-1.fc 100% | 124.5 MiB/s | 254.9 KiB |  00m00s
+[18/77] Installing graphite2-0:1.3.14-2 100% |  11.1 MiB/s | 193.5 KiB |  00m00s
+[19/77] Installing freetype-0:2.14.3-3. 100% | 128.4 MiB/s | 920.1 KiB |  00m00s
+[20/77] Installing harfbuzz-0:15.0.0-2. 100% | 294.2 MiB/s |   3.5 MiB |  00m00s
+[21/77] Installing libXfont2-0:2.0.10-1 100% | 105.2 MiB/s | 323.3 KiB |  00m00s
+[22/77] Installing mkfontscale-0:1.2.4- 100% |   3.1 MiB/s |  50.2 KiB |  00m00s
+[23/77] Installing spirv-tools-libs-0:2 100% |  94.1 MiB/s |   6.5 MiB |  00m00s
+[24/77] Installing libedit-0:3.1-60.202 100% |  81.4 MiB/s | 250.0 KiB |  00m00s
+[25/77] Installing llvm-filesystem-0:23 100% |   1.0 MiB/s |   1.1 KiB |  00m00s
+[26/77] Installing llvm-libs-0:23.1.8-2 100% | 259.2 MiB/s | 146.2 MiB |  00m01s
+[27/77] Installing liblastlog2-0:2.42.4 100% |   3.0 MiB/s |  39.7 KiB |  00m00s
+[28/77] Installing libfdisk-0:2.42.4-1. 100% |  76.8 MiB/s | 393.2 KiB |  00m00s
+[29/77] Installing util-linux-0:2.42.4- 100% |  20.3 MiB/s |   3.8 MiB |  00m00s
+[30/77] Installing hwdata-0:0.414-1.fc4 100% | 485.9 MiB/s |  10.2 MiB |  00m00s
+[31/77] Installing libpciaccess-0:0.16- 100% |  24.3 MiB/s |  49.8 KiB |  00m00s
+[32/77] Installing libdrm-0:2.4.134-2.f 100% |  57.2 MiB/s | 409.8 KiB |  00m00s
+[33/77] Installing google-noto-fonts-co 100% |  18.1 MiB/s |  18.5 KiB |  00m00s
+[34/77] Installing google-noto-sans-vf- 100% | 278.3 MiB/s |   1.4 MiB |  00m00s
+[35/77] Installing default-fonts-core-s 100% |   1.4 MiB/s |  18.2 KiB |  00m00s
+[36/77] Installing xml-common-0:0.6.3-7 100% |  19.8 MiB/s |  81.1 KiB |  00m00s
+[37/77] Installing fontconfig-0:2.18.4- 100% | 979.0 KiB/s |   1.1 MiB |  00m01s
+[38/77] Installing python-pip-wheel-0:2 100% | 311.6 MiB/s |   1.2 MiB |  00m00s
+[39/77] Installing mpdecimal-0:4.0.1-4. 100% |  11.4 MiB/s | 222.7 KiB |  00m00s
+[40/77] Installing python3-libs-0:3.15. 100% | 106.9 MiB/s |  48.8 MiB |  00m00s
+[41/77] Installing python3-0:3.15.3-1.f 100% | 922.3 KiB/s |  30.4 KiB |  00m00s
+[42/77] Installing lm_sensors-libs-0:3. 100% |  29.6 MiB/s |  90.8 KiB |  00m00s
+[43/77] Installing libxshmfence-0:1.3.2 100% |   2.2 MiB/s |  13.4 KiB |  00m00s
+[44/77] Installing mesa-filesystem-0:26 100% |   4.2 MiB/s |   4.3 KiB |  00m00s
+[45/77] Installing mesa-dri-drivers-0:2 100% | 396.6 MiB/s |  53.9 MiB |  00m00s
+[46/77] Installing mesa-libgbm-0:26.3.2 100% |   9.9 MiB/s |  20.3 KiB |  00m00s
+[47/77] Installing libwayland-client-0: 100% | 362.9 KiB/s |  67.1 KiB |  00m00s
+>>> Running sysusers scriptlet: dbus-common-1:1.16.6-1.fc45.noarch
+>>> Finished sysusers scriptlet: dbus-common-1:1.16.6-1.fc45.noarch
+>>> Scriptlet output:
+>>> Creating group 'dbus' with GID 81.
+>>> Creating user 'dbus' (System Message Bus) with UID 81 and GID 81.
+>>> 
+[48/77] Installing dbus-common-1:1.16.6 100% |   1.0 MiB/s |  13.6 KiB |  00m00s
+[49/77] Installing libunwind-0:1.8.3-4. 100% |  49.2 MiB/s | 201.3 KiB |  00m00s
+[50/77] Installing libXdmcp-0:1.1.5-6.f 100% |  40.8 MiB/s |  83.6 KiB |  00m00s
+[51/77] Installing libX11-common-0:1.8. 100% |  40.9 MiB/s |   1.2 MiB |  00m00s
+[52/77] Installing libX11-0:1.8.13-3.fc 100% | 269.6 MiB/s |   1.3 MiB |  00m00s
+[53/77] Installing libXext-0:1.3.6-6.fc 100% |  29.7 MiB/s |  91.1 KiB |  00m00s
+[54/77] Installing libXt-0:1.3.1-5.fc45 100% | 142.9 MiB/s | 438.9 KiB |  00m00s
+[55/77] Installing libXmu-0:1.2.1-6.fc4 100% |  96.2 MiB/s | 197.0 KiB |  00m00s
+[56/77] Installing libXpm-0:3.5.19-4.fc 100% |  79.2 MiB/s | 162.2 KiB |  00m00s
+[57/77] Installing libXaw-0:1.0.16-6.fc 100% | 252.2 MiB/s | 516.5 KiB |  00m00s
+[58/77] Installing xorg-x11-xauth-1:1.1 100% |   3.3 MiB/s |  57.4 KiB |  00m00s
+[59/77] Installing libXxf86vm-0:1.1.6-5 100% |  12.9 MiB/s |  26.4 KiB |  00m00s
+[60/77] Installing mesa-libGL-0:26.3.2- 100% | 127.4 MiB/s | 391.4 KiB |  00m00s
+[61/77] Installing libglvnd-glx-1:1.7.0 100% | 194.8 MiB/s | 598.5 KiB |  00m00s
+[62/77] Installing libXrender-0:0.9.12- 100% |  50.0 MiB/s |  51.2 KiB |  00m00s
+[63/77] Installing libXft-0:2.3.8-11.fc 100% |  82.9 MiB/s | 169.8 KiB |  00m00s
+[64/77] Installing mesa-libEGL-0:26.3.2 100% |  35.8 MiB/s | 403.2 KiB |  00m00s
+[65/77] Installing libglvnd-egl-1:1.7.0 100% |  34.3 MiB/s |  70.2 KiB |  00m00s
+[66/77] Installing libxkbfile-0:1.1.3-6 100% |  99.1 MiB/s | 203.1 KiB |  00m00s
+[67/77] Installing xkbcomp-0:1.5.0-3.fc 100% |  13.0 MiB/s | 226.1 KiB |  00m00s
+[68/77] Installing xorg-x11-server-comm 100% |   7.0 MiB/s | 128.2 KiB |  00m00s
+>>> Running sysusers scriptlet: libutempter-0:1.2.1-21.fc45.x86_64
+>>> Finished sysusers scriptlet: libutempter-0:1.2.1-21.fc45.x86_64
+>>> Scriptlet output:
+>>> Creating group 'utempter' with GID 35.
+>>> 
+[69/77] Installing libutempter-0:1.2.1- 100% |  12.5 MiB/s |  51.4 KiB |  00m00s
+[70/77] Installing xterm-0:411-1.fc45.x 100% |  74.1 MiB/s |   1.9 MiB |  00m00s
+[71/77] Installing xorg-x11-server-Xvfb 100% |  23.9 MiB/s |   1.9 MiB |  00m00s
+[72/77] Installing dbus-daemon-1:1.16.6 100% |  13.1 MiB/s | 457.0 KiB |  00m00s
+[73/77] Installing python-unversioned-c 100% |  24.4 KiB/s | 424.0   B |  00m00s
+[74/77] Installing xorg-x11-fonts-misc- 100% |   5.1 MiB/s |   6.1 MiB |  00m01s
+[75/77] Installing libxkbcommon-0:1.13. 100% |  35.3 MiB/s | 433.9 KiB |  00m00s
+[76/77] Installing dejavu-sans-fonts-0: 100% | 344.3 MiB/s |   5.5 MiB |  00m00s
+[77/77] Installing hicolor-icon-theme-0 100% |  68.4 KiB/s | 179.7 KiB |  00m03s
+Package "glib2-2.90.1-1.fc45.x86_64" is already installed.
+Package "harfbuzz-15.0.0-2.fc45.x86_64" is already installed.
+Package "fontconfig-2.18.4-1.fc45.x86_64" is already installed.
+Package "freetype-2.14.3-3.fc45.x86_64" is already installed.
+Package "expat-2.11.0-1.fc45.x86_64" is already installed.
+Package "libwayland-client-1.26.0-3.fc45.x86_64" is already installed.
+Package "libX11-1.8.13-3.fc45.x86_64" is already installed.
+Package "libX11-xcb-1.8.13-3.fc45.x86_64" is already installed.
+Package "ca-certificates-2026.2.92_v9.0.319-2.fc45.noarch" is already installed.
+
+[1/4] Verify package files              100% |   0.0   B/s |   2.0   B |  00m00s
+[2/4] Prepare transaction               100% | 111.0   B/s |   2.0   B |  00m00s
+[3/4] Installing libglvnd-gles-1:1.7.0- 100% |  29.7 MiB/s |  91.2 KiB |  00m00s
+[4/4] Installing libwayland-egl-0:1.26. 100% |  62.7 KiB/s |  13.4 KiB |  00m00s
+Bibliotecas que faltam: nenhuma
+Faxina 0.21.1
+ferramentas/exemplo.pdf
+  Nome de quem fez: Ana de Exemplo
+MESA-EGL: warning: DRI3 error: Could not get DRI3 device
+MESA-EGL: warning: Ensure your X server supports DRI3 to get accelerated rendering
+
+(faxina.py:824): Gtk-WARNING **: 14:54:24.960: Unable to acquire the address of the accessibility bus: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name org.a11y.Bus was not provided by any .service files. If you are attempting to run GTK without a11y support, GTK_A11Y should be set to 'none'.
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.019: Failed to load icon /local/faxina/icones/scalable/actions/ph-gauge-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.020: Failed to load icon /local/faxina/icones/scalable/actions/ph-broom-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.020: Failed to load icon /local/faxina/icones/scalable/actions/ph-chart-pie-slice-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.020: Failed to load icon /local/faxina/icones/scalable/actions/ph-arrows-clockwise-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.020: Failed to load icon /local/faxina/icones/scalable/actions/ph-shield-check-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.021: Failed to load icon /local/faxina/icones/scalable/actions/ph-scissors-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.021: Failed to load icon /local/faxina/icones/scalable/actions/ph-squares-four-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.021: Failed to load icon /local/faxina/icones/scalable/actions/ph-clock-counter-clockwise-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.021: Failed to load icon /local/faxina/icones/scalable/actions/ph-rocket-launch-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.022: Failed to load icon /local/faxina/icones/scalable/actions/ph-caret-down-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.022: Failed to load icon /local/faxina/icones/scalable/actions/ph-list-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.023: Failed to load icon /local/faxina/icones/scalable/actions/ph-cpu-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.023: Failed to load icon /local/faxina/icones/scalable/actions/ph-heartbeat-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.023: Failed to load icon /local/faxina/icones/scalable/actions/ph-memory-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.024: Failed to load icon /local/faxina/icones/scalable/actions/ph-hard-drive-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.024: Failed to load icon /local/faxina/icones/scalable/actions/ph-hourglass-medium-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.024: Failed to load icon /local/faxina/icones/scalable/actions/ph-trash-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.025: Failed to load icon /local/faxina/icones/scalable/actions/ph-usb-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.025: Failed to load icon /local/faxina/icones/scalable/actions/ph-image-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.025: Failed to load icon /local/faxina/icones/scalable/actions/ph-stack-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.025: Failed to load icon /local/faxina/icones/scalable/actions/ph-package-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.025: Failed to load icon /local/faxina/icones/scalable/actions/ph-puzzle-piece-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.026: Failed to load icon /local/faxina/icones/scalable/actions/ph-clock-counter-clockwise-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.026: Failed to load icon /local/faxina/icones/scalable/actions/ph-bug-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.026: Failed to load icon /local/faxina/icones/scalable/actions/ph-file-text-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.026: Failed to load icon /local/faxina/icones/scalable/actions/ph-clock-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.026: Failed to load icon /local/faxina/icones/scalable/actions/ph-play-circle-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.027: Failed to load icon /local/faxina/icones/scalable/actions/ph-terminal-window-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.027: Failed to load icon /local/faxina/icones/scalable/actions/ph-link-break-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.027: Failed to load icon /local/faxina/icones/scalable/actions/ph-folder-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.029: Failed to load icon /local/faxina/icones/scalable/actions/ph-info-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.029: Failed to load icon /local/faxina/icones/scalable/actions/ph-broom-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.030: Failed to load icon /local/faxina/icones/scalable/actions/ph-broom-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.032: Failed to load icon /local/faxina/icones/scalable/actions/ph-download-simple-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.032: Failed to load icon /local/faxina/icones/scalable/actions/ph-plus-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.034: Failed to load icon /local/faxina/icones/scalable/actions/ph-arrow-down-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.035: Failed to load icon /local/faxina/icones/scalable/actions/ph-arrow-up-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.035: Failed to load icon /local/faxina/icones/scalable/actions/ph-info-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.036: Failed to load icon /local/faxina/icones/scalable/actions/ph-list-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:25.036: Failed to load icon /local/faxina/icones/scalable/actions/ph-stack-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.078: Failed to load icon /local/faxina/icones/scalable/actions/ph-gauge-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.078: Failed to load icon /local/faxina/icones/scalable/actions/ph-broom-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.078: Failed to load icon /local/faxina/icones/scalable/actions/ph-chart-pie-slice-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.078: Failed to load icon /local/faxina/icones/scalable/actions/ph-arrows-clockwise-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.078: Failed to load icon /local/faxina/icones/scalable/actions/ph-shield-check-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.078: Failed to load icon /local/faxina/icones/scalable/actions/ph-scissors-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.078: Failed to load icon /local/faxina/icones/scalable/actions/ph-squares-four-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.079: Failed to load icon /local/faxina/icones/scalable/actions/ph-rocket-launch-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.079: Failed to load icon /local/faxina/icones/scalable/actions/ph-clock-counter-clockwise-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.079: Failed to load icon /local/faxina/icones/scalable/actions/ph-caret-down-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.079: Failed to load icon /local/faxina/icones/scalable/actions/ph-list-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.079: Failed to load icon /local/faxina/icones/scalable/actions/ph-heartbeat-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.079: Failed to load icon /local/faxina/icones/scalable/actions/ph-cpu-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.079: Failed to load icon /local/faxina/icones/scalable/actions/ph-memory-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.079: Failed to load icon /local/faxina/icones/scalable/actions/ph-hard-drive-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.079: Failed to load icon /local/faxina/icones/scalable/actions/ph-hourglass-medium-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.210: Failed to load icon /local/faxina/icones/scalable/actions/ph-warning-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.210: Failed to load icon /local/faxina/icones/scalable/actions/ph-check-circle-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.210: Failed to load icon /org/gnome/Adwaita/icons/scalable/actions/adw-expander-arrow-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.210: Failed to load icon /local/faxina/icones/scalable/actions/ph-package-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.211: Failed to load icon /local/faxina/icones/scalable/actions/ph-trash-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:26.211: Failed to load icon /usr/share/icons/hicolor/scalable/apps/xterm-color.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:28.809: Failed to load icon /local/faxina/icones/scalable/actions/ph-gauge-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:28.809: Failed to load icon /local/faxina/icones/scalable/actions/ph-broom-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:28.812: Failed to load icon /local/faxina/icones/scalable/actions/ph-trash-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:28.813: Failed to load icon /local/faxina/icones/scalable/actions/ph-usb-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:28.813: Failed to load icon /local/faxina/icones/scalable/actions/ph-image-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:28.813: Failed to load icon /local/faxina/icones/scalable/actions/ph-stack-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:28.813: Failed to load icon /local/faxina/icones/scalable/actions/ph-package-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:28.813: Failed to load icon /local/faxina/icones/scalable/actions/ph-puzzle-piece-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:28.813: Failed to load icon /local/faxina/icones/scalable/actions/ph-clock-counter-clockwise-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:28.814: Failed to load icon /local/faxina/icones/scalable/actions/ph-bug-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:28.814: Failed to load icon /local/faxina/icones/scalable/actions/ph-file-text-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:28.814: Failed to load icon /local/faxina/icones/scalable/actions/ph-clock-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:28.814: Failed to load icon /local/faxina/icones/scalable/actions/ph-play-circle-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:28.814: Failed to load icon /local/faxina/icones/scalable/actions/ph-terminal-window-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:28.814: Failed to load icon /local/faxina/icones/scalable/actions/ph-link-break-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:28.814: Failed to load icon /local/faxina/icones/scalable/actions/ph-folder-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:30.175: Failed to load icon /local/faxina/icones/scalable/actions/ph-chart-pie-slice-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:30.177: Failed to load icon /local/faxina/icones/scalable/actions/ph-gauge-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:30.195: Failed to load icon /local/faxina/icones/scalable/actions/ph-hard-drive-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:30.198: Failed to load icon /local/faxina/icones/scalable/actions/ph-folder-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:31.671: Failed to load icon /local/faxina/icones/scalable/actions/ph-arrows-clockwise-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:31.675: Failed to load icon /local/faxina/icones/scalable/actions/ph-broom-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:33.171: Failed to load icon /local/faxina/icones/scalable/actions/ph-arrows-clockwise-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:33.171: Failed to load icon /local/faxina/icones/scalable/actions/ph-shield-check-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:34.669: Failed to load icon /local/faxina/icones/scalable/actions/ph-shield-check-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:34.669: Failed to load icon /local/faxina/icones/scalable/actions/ph-scissors-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:34.671: Failed to load icon /local/faxina/icones/scalable/actions/ph-info-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:34.671: Failed to load icon /local/faxina/icones/scalable/actions/ph-list-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:34.672: Failed to load icon /local/faxina/icones/scalable/actions/ph-stack-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:36.178: Failed to load icon /local/faxina/icones/scalable/actions/ph-squares-four-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:36.178: Failed to load icon /local/faxina/icones/scalable/actions/ph-scissors-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:36.179: Failed to load icon /local/faxina/icones/scalable/actions/ph-download-simple-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:37.674: Failed to load icon /local/faxina/icones/scalable/actions/ph-squares-four-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:37.674: Failed to load icon /local/faxina/icones/scalable/actions/ph-rocket-launch-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:37.675: Failed to load icon /local/faxina/icones/scalable/actions/ph-plus-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:39.169: Failed to load icon /local/faxina/icones/scalable/actions/ph-rocket-launch-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:39.169: Failed to load icon /local/faxina/icones/scalable/actions/ph-clock-counter-clockwise-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:40.671: Failed to load icon /local/faxina/icones/scalable/actions/ph-clock-counter-clockwise-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:40.671: Failed to load icon /local/faxina/icones/scalable/actions/ph-gear-six-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:40.671: Failed to load icon /local/faxina/icones/scalable/actions/ph-package-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:40.671: Failed to load icon /local/faxina/icones/scalable/actions/ph-desktop-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:40.671: Failed to load icon /local/faxina/icones/scalable/actions/ph-pulse-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:40.673: Failed to load icon /local/faxina/icones/scalable/actions/ph-caret-up-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:40.691: Failed to load icon /local/faxina/icones/scalable/actions/ph-package-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:40.691: Failed to load icon /local/faxina/icones/scalable/actions/ph-x-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:42.192: Failed to load icon /local/faxina/icones/scalable/actions/ph-gear-six-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:42.192: Failed to load icon /local/faxina/icones/scalable/actions/ph-pulse-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:42.193: Failed to load icon /local/faxina/icones/scalable/actions/ph-package-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:42.193: Failed to load icon /local/faxina/icones/scalable/actions/ph-desktop-duotone-symbolic.svg: Unrecognized image file format
+Faxina: systemctl não está instalado
+
+(faxina.py:824): Gtk-WARNING **: 14:54:43.673: Failed to load icon /local/faxina/icones/scalable/actions/ph-package-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:43.674: Failed to load icon /local/faxina/icones/scalable/actions/ph-pulse-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:43.726: Failed to load icon /local/faxina/icones/scalable/actions/ph-lock-simple-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:45.189: Failed to load icon /local/faxina/icones/scalable/actions/ph-desktop-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:45.190: Failed to load icon /local/faxina/icones/scalable/actions/ph-gear-six-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:45.190: Failed to load icon /local/faxina/icones/scalable/actions/ph-arrow-down-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:45.191: Failed to load icon /local/faxina/icones/scalable/actions/ph-arrow-up-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:46.757: Failed to load icon /local/faxina/icones/scalable/actions/ph-broom-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:46.762: Failed to load icon /local/faxina/icones/scalable/actions/ph-stack-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:48.229: Failed to load icon /local/faxina/icones/scalable/actions/ph-folder-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:51.195: Failed to load icon /local/faxina/icones/scalable/actions/ph-broom-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:51.195: Failed to load icon /local/faxina/icones/scalable/actions/ph-squares-four-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:51.198: Failed to load icon /local/faxina/icones/scalable/actions/ph-package-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:51.200: Failed to load icon /local/faxina/icones/scalable/actions/ph-caret-left-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:51.202: Failed to load icon /local/faxina/icones/scalable/actions/ph-desktop-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:52.685: Failed to load icon /local/faxina/icones/scalable/actions/ph-squares-four-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:52.685: Failed to load icon /local/faxina/icones/scalable/actions/ph-chart-pie-slice-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:52.686: Failed to load icon /local/faxina/icones/scalable/actions/ph-broom-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:52.687: Failed to load icon /local/faxina/icones/scalable/actions/ph-hard-drive-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:52.688: Failed to load icon /local/faxina/icones/scalable/actions/ph-folder-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:52.688: Failed to load icon /local/faxina/icones/scalable/actions/ph-info-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:52.703: Failed to load icon /local/faxina/icones/scalable/actions/ph-lock-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:54.183: Failed to load icon /local/faxina/icones/scalable/actions/ph-image-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:54.183: Failed to load icon /local/faxina/icones/scalable/actions/ph-folder-open-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:54.186: Failed to load icon /local/faxina/icones/scalable/actions/ph-broom-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:55.694: Failed to load icon /local/faxina/icones/scalable/actions/ph-chart-pie-slice-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:55.694: Failed to load icon /local/faxina/icones/scalable/actions/ph-shield-check-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:55.694: Failed to load icon /local/faxina/icones/scalable/actions/ph-warning-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:55.694: Failed to load icon /local/faxina/icones/scalable/actions/ph-info-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:55.695: Failed to load icon /local/faxina/icones/scalable/actions/ph-check-circle-fill-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:55.700: Failed to load icon /local/faxina/icones/scalable/actions/ph-squares-four-duotone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:57.188: Failed to load icon /local/faxina/icones/scalable/actions/ph-camera-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:57.188: Failed to load icon /local/faxina/icones/scalable/actions/ph-globe-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:57.188: Failed to load icon /local/faxina/icones/scalable/actions/ph-microphone-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:57.211: Failed to load icon /local/faxina/icones/scalable/actions/ph-info-symbolic.svg: Unrecognized image file format
+
+(faxina.py:824): Gtk-WARNING **: 14:54:58.054: Failed to load icon /local/faxina/icones/scalable/actions/ph-check-circle-fill-symbolic.svg: Unrecognized image file format
+Aplicativos encontrados: {'rpm': 1}
+Inicialização: 0
+Atualizações: 43 erros: []
+processos: 7
+servicos: 0
+repositorios: 1
+Memória do Faxina no fim do teste: 352 MB
+22
+O Faxina 0.21.1 é o mais novo.
+Do 0.21.1 para o 99.0.0 (appimage): atualizou e abriu

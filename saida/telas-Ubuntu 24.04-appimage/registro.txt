@@ -1,0 +1,23 @@
+== Ubuntu 24.04.5 LTS, appimage
+debconf: delaying package configuration, since apt-utils is not installed
+debconf: delaying package configuration, since apt-utils is not installed
+Bibliotecas que faltam: nenhuma
+Faxina 0.21.1
+ferramentas/exemplo.pdf
+  Nome de quem fez: Ana de Exemplo
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+
+(faxina.py:3893): Gtk-WARNING **: 14:54:01.224: Unable to acquire the address of the accessibility bus: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name org.a11y.Bus was not provided by any .service files. If you are attempting to run GTK without a11y support, GTK_A11Y should be set to 'none'.
+Faxina: systemctl não está instalado
+Aplicativos encontrados: {'deb': 1}
+Inicialização: 0
+Atualizações: 6 erros: []
+processos: 7
+servicos: 0
+repositorios: 1
+Memória do Faxina no fim do teste: 374 MB
+22
+O Faxina 0.21.1 é o mais novo.
+debconf: delaying package configuration, since apt-utils is not installed
+Do 0.21.1 para o 99.0.0 (appimage): atualizou e abriu

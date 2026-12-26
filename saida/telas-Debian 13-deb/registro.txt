@@ -1,0 +1,47 @@
+== Debian GNU/Linux 13 (trixie), deb
+Running hooks in /etc/ca-certificates/update.d...
+done.
+Processing triggers for libgdk-pixbuf-2.0-0:amd64 (2.42.12+dfsg-4+deb13u1) ...
+Faxina 0.21.1
+ferramentas/exemplo.pdf
+  Nome de quem fez: Ana de Exemplo
+
+(faxina.py:5999): Gtk-WARNING **: 14:54:19.547: Unable to acquire the address of the accessibility bus: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name org.a11y.Bus was not provided by any .service files. If you are attempting to run GTK without a11y support, GTK_A11Y should be set to 'none'.
+Faxina: Failed to connect to system scope bus via local transport: Host is down
+Aplicativos encontrados: {'deb': 2}
+Inicialização: 0
+Atualizações: 0 erros: []
+processos: 6
+servicos: 0
+repositorios: 1
+Memória do Faxina no fim do teste: 333 MB
+22
+O Faxina 0.21.1 é o mais novo.
+-- instalar, com nome de arquivo complicado
+   [('/tmp/tmp_aercw1o/casa/Downloads/teste um (1) $x.deb', 'Pacote do Ubuntu, Zorin, Mint e Debian', 'ver')]
+   Olá faxina-teste 1.0 | Plano(entram=['faxina-teste'], mudam=[], saem=[], atual='', bloqueio='')
+-- a mesma de novo, uma mais velha e uma mais nova
+   Olá faxina-teste 1.0 | Plano(entram=[], mudam=[], saem=[], atual='1.0', bloqueio='Você já tem este programa, nesta mesma versão.')
+   Olá faxina-teste 0.9 | Plano(entram=[], mudam=[], saem=[], atual='1.0', bloqueio='Você já tem uma versão mais nova, a 1.0. Instalar esta seria andar para trás.')
+   Olá faxina-teste 2.0 | Plano(entram=[], mudam=['faxina-teste'], saem=[], atual='1.0', bloqueio='')
+-- dentro de um .zip
+-- falta uma peça que não existe
+   Olá faxina-falta 1.0 | Plano(entram=[], mudam=[], saem=[], atual='', bloqueio='Ele precisa de peças que o seu sistema não tem. O arquivo deve ser para uma versão mais nova ou mais antiga do sistema.')
+   Ele precisa de peças que o seu sistema não tem. O arquivo deve ser para uma versão mais nova ou mais antiga do sistema.
+-- briga com um que já existe
+   Olá faxina-briga 1.0 | Plano(entram=['faxina-briga'], mudam=[], saem=['faxina-zip'], atual='', bloqueio='')
+-- trocado depois de conferido
+   Olá faxina-troca 1.0 | Plano(entram=['faxina-troca'], mudam=[], saem=[], atual='', bloqueio='')
+   O arquivo mudou depois que você conferiu, então não foi instalado. Escolha de novo.
+-- AppImage de verdade
+   Faxina novo  | Plano(entram=['Faxina novo'], mudam=[], saem=[], atual='', bloqueio='')
+   App(tipo='appimage', id='/tmp/tmp_aercw1o/casa/AppImages/Faxina novo.AppImage', nome='Faxina', tamanho=45238776, icone='/tmp/tmp_aercw1o/casa/.local/share/faxina/icones/faxina-faxina-novo.svg', escopo='', atalhos=['/tmp/tmp_aercw1o/casa/.local/share/applications/faxina-faxina-novo.desktop', '/tmp/tmp_aercw1o/casa/.local/share/faxina/icones/faxina-faxina-novo.svg'], nomes=['Faxina', 'faxina-faxina-novo'], instalado_em=1798296911.9063435, novo_desde=0.0)
+-- pôr o Flatpak
+   97 ['alsa-topology-conf', 'libasound2-data', 'libasound2t64', 'alsa-ucm-conf', 'at-spi2-common', 'libatspi2.0-0t64', 'libxtst6', 'gsettings-desktop-schemas'] []
+-- pôr o Snap
+   8 ['kmod', 'udev', 'libcbor0.10', 'libfido2-1', 'openssh-client', 'apparmor', 'squashfs-tools', 'snapd'] []
+Instalador certo: deb
+Sobras certas: deb
+Do 0.21.1 para o 99.0.0 (deb): atualizou e abriu
+Processing triggers for desktop-file-utils (0.28-1) ...
+Saiu sem deixar nada

@@ -1,0 +1,22 @@
+success
+fotos	success
+testes / Pacote do Arch	success
+testes / Pacote .rpm (Fedora)	success
+testes / Lógica e pacotes	success
+testes / Abre no Debian 13 (.deb)	success
+testes / Abre no Debian 13 (.appimage)	success
+testes / Abre no Linux Mint 22 (.appimage)	success
+testes / Abre no Ubuntu 24.04 (.deb)	success
+testes / Abre no Fedora 45 (.appimage)	success
+testes / Abre no Linux Mint 22 (.deb)	success
+testes / Abre no Fedora 45 (.rpm)	success
+testes / Abre no Arch (.pacman)	success
+testes / Abre no Ubuntu 24.04 (.appimage)	success
+testes / Abre no Arch (.appimage)	success
+anotar	
+total 44724
+drwxr-xr-x  2 runner runner     4096 Dec 26 14:57 .
+drwxr-xr-x 16 runner runner     4096 Dec 26 14:57 ..
+-rw-r--r--  1 runner runner 45238776 Dec 26 14:57 Faxina.AppImage
+-rw-r--r--  1 runner runner   154831 Dec 26 14:57 Faxina.AppImage.zsync
+-rw-r--r--  1 runner runner   390592 Dec 26 14:57 faxina.deb

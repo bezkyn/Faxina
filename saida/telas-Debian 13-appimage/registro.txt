@@ -1,0 +1,18 @@
+== Debian GNU/Linux 13 (trixie), appimage
+Bibliotecas que faltam: nenhuma
+Faxina 0.21.1
+ferramentas/exemplo.pdf
+  Nome de quem fez: Ana de Exemplo
+
+(faxina.py:4988): Gtk-WARNING **: 14:53:59.127: Unable to acquire the address of the accessibility bus: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name org.a11y.Bus was not provided by any .service files. If you are attempting to run GTK without a11y support, GTK_A11Y should be set to 'none'.
+Faxina: systemctl não está instalado
+Aplicativos encontrados: {'deb': 1}
+Inicialização: 0
+Atualizações: 0 erros: []
+processos: 7
+servicos: 0
+repositorios: 1
+Memória do Faxina no fim do teste: 362 MB
+22
+O Faxina 0.21.1 é o mais novo.
+Do 0.21.1 para o 99.0.0 (appimage): atualizou e abriu

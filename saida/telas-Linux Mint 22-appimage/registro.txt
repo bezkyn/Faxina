@@ -1,0 +1,67 @@
+== Ubuntu 24.04.5 LTS, appimage
+debconf: delaying package configuration, since apt-utils is not installed
+debconf: delaying package configuration, since apt-utils is not installed
+Bibliotecas que faltam: nenhuma
+Faxina 0.21.1
+ferramentas/exemplo.pdf
+  Nome de quem fez: Ana de Exemplo
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+dbus-daemon[5157]: [session uid=0 pid=5157] Activating service name='org.freedesktop.portal.Desktop' requested by ':1.1' (uid=0 pid=5159 comm="/tmp/appimage_extracted_a1ae51a12d9a5073ee96f1d71f" label="docker-default (enforce)")
+dbus-daemon[5157]: [session uid=0 pid=5157] Activating service name='org.freedesktop.impl.portal.PermissionStore' requested by ':1.2' (uid=0 pid=5176 comm="/usr/libexec/xdg-desktop-portal" label="docker-default (enforce)")
+dbus-daemon[5157]: [session uid=0 pid=5157] Successfully activated service 'org.freedesktop.impl.portal.PermissionStore'
+dbus-daemon[5157]: [session uid=0 pid=5157] Activating service name='org.freedesktop.portal.Documents' requested by ':1.2' (uid=0 pid=5176 comm="/usr/libexec/xdg-desktop-portal" label="docker-default (enforce)")
+dbus-daemon[5157]: [session uid=0 pid=5157] Successfully activated service 'org.freedesktop.portal.Documents'
+fusermount3: fuse device not found, try 'modprobe fuse' first
+error: fuse init failed: Can't mount path /root/.cache/doc
+
+(/usr/libexec/xdg-desktop-portal:5176): xdg-desktop-portal-WARNING **: 14:54:18.871: Choosing gtk.portal for org.freedesktop.impl.portal.Lockdown as a last-resort fallback
+dbus-daemon[5157]: [session uid=0 pid=5157] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.2' (uid=0 pid=5176 comm="/usr/libexec/xdg-desktop-portal" label="docker-default (enforce)")
+dbus-daemon[5157]: [session uid=0 pid=5157] Activating service name='org.a11y.Bus' requested by ':1.5' (uid=0 pid=5197 comm="/usr/libexec/xdg-desktop-portal-gtk" label="docker-default (enforce)")
+dbus-daemon[5157]: [session uid=0 pid=5157] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[5205]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=5197 comm="/usr/libexec/xdg-desktop-portal-gtk" label="docker-default (enforce)")
+
+(xdg-desktop-portal-gtk:5197): xdg-desktop-portal-gtk-WARNING **: 14:54:18.911: error: Could not connect: No such file or directory
+
+dbus-daemon[5205]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[5157]: [session uid=0 pid=5157] Successfully activated service 'org.freedesktop.impl.portal.desktop.gtk'
+
+(/usr/libexec/xdg-desktop-portal:5176): xdg-desktop-portal-WARNING **: 14:54:18.923: Failed to create RealtimeKit proxy: Could not connect: No such file or directory
+
+(/usr/libexec/xdg-desktop-portal:5176): xdg-desktop-portal-WARNING **: 14:54:18.924: Choosing gtk.portal for org.freedesktop.impl.portal.Settings as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:5176): xdg-desktop-portal-WARNING **: 14:54:18.924: Choosing gtk.portal for org.freedesktop.impl.portal.FileChooser as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:5176): xdg-desktop-portal-WARNING **: 14:54:18.925: Choosing gtk.portal for org.freedesktop.impl.portal.AppChooser as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:5176): xdg-desktop-portal-WARNING **: 14:54:18.925: Choosing gtk.portal for org.freedesktop.impl.portal.Print as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:5176): xdg-desktop-portal-WARNING **: 14:54:18.926: Choosing gtk.portal for org.freedesktop.impl.portal.Notification as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:5176): xdg-desktop-portal-WARNING **: 14:54:18.926: Choosing gtk.portal for org.freedesktop.impl.portal.Inhibit as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:5176): xdg-desktop-portal-WARNING **: 14:54:18.927: Choosing gtk.portal for org.freedesktop.impl.portal.Access as a last-resort fallback
+[W][00095.103417] pw.conf      | [          conf.c: 1031 try_load_conf()] can't load config client.conf: No such file or directory
+[E][00095.103422] pw.conf      | [          conf.c: 1060 pw_conf_load_conf_for_context()] can't load config client.conf: No such file or directory
+
+(/usr/libexec/xdg-desktop-portal:5176): xdg-desktop-portal-WARNING **: 14:54:18.928: Failed connect to PipeWire: Couldn't create PipeWire context
+
+(/usr/libexec/xdg-desktop-portal:5176): xdg-desktop-portal-WARNING **: 14:54:18.928: Choosing gtk.portal for org.freedesktop.impl.portal.Account as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:5176): xdg-desktop-portal-WARNING **: 14:54:18.928: Choosing gtk.portal for org.freedesktop.impl.portal.Email as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:5176): xdg-desktop-portal-WARNING **: 14:54:18.929: Choosing gtk.portal for org.freedesktop.impl.portal.DynamicLauncher as a last-resort fallback
+dbus-daemon[5157]: [session uid=0 pid=5157] Successfully activated service 'org.freedesktop.portal.Desktop'
+Faxina: Failed to connect to bus: Host is down
+Aplicativos encontrados: {'deb': 12}
+Inicialização: 2
+Atualizações: 229 erros: []
+processos: 7
+servicos: 0
+repositorios: 2
+Memória do Faxina no fim do teste: 372 MB
+X connection to :99 broken (explicit kill or server shutdown).
+22
+O Faxina 0.21.1 é o mais novo.
+Do 0.21.1 para o 99.0.0 (appimage): atualizou e abriu

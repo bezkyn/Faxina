@@ -1,0 +1,95 @@
+== Ubuntu 24.04.5 LTS, deb
+debconf: delaying package configuration, since apt-utils is not installed
+debconf: delaying package configuration, since apt-utils is not installed
+Setting up gir1.2-adw-1:amd64 (1.5.0-1ubuntu2) ...
+Setting up faxina (0.21.1) ...
+Processing triggers for libc-bin (2.39-0ubuntu8.9) ...
+Faxina 0.21.1
+ferramentas/exemplo.pdf
+  Nome de quem fez: Ana de Exemplo
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+dbus-daemon[985]: [session uid=0 pid=985] Activating service name='org.freedesktop.portal.Desktop' requested by ':1.1' (uid=0 pid=986 comm="/usr/bin/python3 /usr/share/faxina/faxina.py --aut" label="docker-default (enforce)")
+dbus-daemon[985]: [session uid=0 pid=985] Activating service name='org.freedesktop.impl.portal.PermissionStore' requested by ':1.2' (uid=0 pid=1001 comm="/usr/libexec/xdg-desktop-portal" label="docker-default (enforce)")
+dbus-daemon[985]: [session uid=0 pid=985] Successfully activated service 'org.freedesktop.impl.portal.PermissionStore'
+dbus-daemon[985]: [session uid=0 pid=985] Activating service name='org.freedesktop.portal.Documents' requested by ':1.2' (uid=0 pid=1001 comm="/usr/libexec/xdg-desktop-portal" label="docker-default (enforce)")
+dbus-daemon[985]: [session uid=0 pid=985] Successfully activated service 'org.freedesktop.portal.Documents'
+fusermount3: fuse device not found, try 'modprobe fuse' first
+error: fuse init failed: Can't mount path /root/.cache/doc
+
+(/usr/libexec/xdg-desktop-portal:1001): xdg-desktop-portal-WARNING **: 14:54:16.257: Choosing gtk.portal for org.freedesktop.impl.portal.Lockdown as a last-resort fallback
+dbus-daemon[985]: [session uid=0 pid=985] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.2' (uid=0 pid=1001 comm="/usr/libexec/xdg-desktop-portal" label="docker-default (enforce)")
+dbus-daemon[985]: [session uid=0 pid=985] Activating service name='org.a11y.Bus' requested by ':1.5' (uid=0 pid=1022 comm="/usr/libexec/xdg-desktop-portal-gtk" label="docker-default (enforce)")
+dbus-daemon[985]: [session uid=0 pid=985] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[1030]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=1022 comm="/usr/libexec/xdg-desktop-portal-gtk" label="docker-default (enforce)")
+
+(xdg-desktop-portal-gtk:1022): xdg-desktop-portal-gtk-WARNING **: 14:54:16.298: error: Could not connect: No such file or directory
+
+dbus-daemon[1030]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[985]: [session uid=0 pid=985] Successfully activated service 'org.freedesktop.impl.portal.desktop.gtk'
+
+(/usr/libexec/xdg-desktop-portal:1001): xdg-desktop-portal-WARNING **: 14:54:16.311: Failed to create RealtimeKit proxy: Could not connect: No such file or directory
+
+(/usr/libexec/xdg-desktop-portal:1001): xdg-desktop-portal-WARNING **: 14:54:16.311: Choosing gtk.portal for org.freedesktop.impl.portal.Settings as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:1001): xdg-desktop-portal-WARNING **: 14:54:16.312: Choosing gtk.portal for org.freedesktop.impl.portal.FileChooser as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:1001): xdg-desktop-portal-WARNING **: 14:54:16.312: Choosing gtk.portal for org.freedesktop.impl.portal.AppChooser as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:1001): xdg-desktop-portal-WARNING **: 14:54:16.313: Choosing gtk.portal for org.freedesktop.impl.portal.Print as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:1001): xdg-desktop-portal-WARNING **: 14:54:16.313: Choosing gtk.portal for org.freedesktop.impl.portal.Notification as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:1001): xdg-desktop-portal-WARNING **: 14:54:16.314: Choosing gtk.portal for org.freedesktop.impl.portal.Inhibit as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:1001): xdg-desktop-portal-WARNING **: 14:54:16.314: Choosing gtk.portal for org.freedesktop.impl.portal.Access as a last-resort fallback
+[W][00253.531020] pw.conf      | [          conf.c: 1031 try_load_conf()] can't load config client.conf: No such file or directory
+[E][00253.531025] pw.conf      | [          conf.c: 1060 pw_conf_load_conf_for_context()] can't load config client.conf: No such file or directory
+
+(/usr/libexec/xdg-desktop-portal:1001): xdg-desktop-portal-WARNING **: 14:54:16.315: Failed connect to PipeWire: Couldn't create PipeWire context
+
+(/usr/libexec/xdg-desktop-portal:1001): xdg-desktop-portal-WARNING **: 14:54:16.316: Choosing gtk.portal for org.freedesktop.impl.portal.Account as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:1001): xdg-desktop-portal-WARNING **: 14:54:16.316: Choosing gtk.portal for org.freedesktop.impl.portal.Email as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:1001): xdg-desktop-portal-WARNING **: 14:54:16.317: Choosing gtk.portal for org.freedesktop.impl.portal.DynamicLauncher as a last-resort fallback
+dbus-daemon[985]: [session uid=0 pid=985] Successfully activated service 'org.freedesktop.portal.Desktop'
+Faxina: Failed to connect to bus: Host is down
+Aplicativos encontrados: {'deb': 13}
+Inicialização: 2
+Atualizações: 253 erros: []
+processos: 6
+servicos: 0
+repositorios: 2
+Memória do Faxina no fim do teste: 382 MB
+22
+O GitHub pediu para esperar um pouco. Tente de novo daqui a uma hora.
+-- instalar, com nome de arquivo complicado
+   [('/tmp/tmpob23j_q0/casa/Downloads/teste um (1) $x.deb', 'Pacote do Ubuntu, Zorin, Mint e Debian', 'ver')]
+   Olá faxina-teste 1.0 | Plano(entram=['faxina-teste'], mudam=[], saem=[], atual='', bloqueio='')
+-- a mesma de novo, uma mais velha e uma mais nova
+   Olá faxina-teste 1.0 | Plano(entram=[], mudam=[], saem=[], atual='1.0', bloqueio='Você já tem este programa, nesta mesma versão.')
+   Olá faxina-teste 0.9 | Plano(entram=[], mudam=[], saem=[], atual='1.0', bloqueio='Você já tem uma versão mais nova, a 1.0. Instalar esta seria andar para trás.')
+   Olá faxina-teste 2.0 | Plano(entram=[], mudam=['faxina-teste'], saem=[], atual='1.0', bloqueio='')
+-- dentro de um .zip
+-- falta uma peça que não existe
+   Olá faxina-falta 1.0 | Plano(entram=[], mudam=[], saem=[], atual='', bloqueio='Ele precisa de peças que o seu sistema não tem. O arquivo deve ser para uma versão mais nova ou mais antiga do sistema.')
+   Ele precisa de peças que o seu sistema não tem. O arquivo deve ser para uma versão mais nova ou mais antiga do sistema.
+-- briga com um que já existe
+   Olá faxina-briga 1.0 | Plano(entram=['faxina-briga'], mudam=[], saem=['faxina-zip'], atual='', bloqueio='')
+-- trocado depois de conferido
+   Olá faxina-troca 1.0 | Plano(entram=['faxina-troca'], mudam=[], saem=[], atual='', bloqueio='')
+   O arquivo mudou depois que você conferiu, então não foi instalado. Escolha de novo.
+-- AppImage de verdade
+   Faxina novo  | Plano(entram=['Faxina novo'], mudam=[], saem=[], atual='', bloqueio='')
+   App(tipo='appimage', id='/tmp/tmpob23j_q0/casa/AppImages/Faxina novo.AppImage', nome='Faxina', tamanho=45238776, icone='/tmp/tmpob23j_q0/casa/.local/share/faxina/icones/faxina-faxina-novo.svg', escopo='', atalhos=['/tmp/tmpob23j_q0/casa/.local/share/applications/faxina-faxina-novo.desktop', '/tmp/tmpob23j_q0/casa/.local/share/faxina/icones/faxina-faxina-novo.svg'], nomes=['Faxina', 'faxina-faxina-novo'], instalado_em=1798296910.7167416, novo_desde=0.0)
+-- pôr o Flatpak
+   7 ['desktop-file-utils', 'libmalcontent-0-0', 'libavahi-glib1', 'libostree-1-1', 'flatpak', 'p11-kit-modules', 'p11-kit'] []
+-- pôr o Snap
+   5 ['udev', 'systemd-hwe-hwdb', 'apparmor', 'squashfs-tools', 'snapd'] []
+Instalador certo: deb
+Sobras certas: deb
+Do 0.21.1 para o 99.0.0 (deb): atualizou e abriu
+Processing triggers for desktop-file-utils (0.27-2build1) ...
+Saiu sem deixar nada
