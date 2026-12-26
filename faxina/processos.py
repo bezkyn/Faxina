@@ -26,7 +26,8 @@ PROTEGIDOS = {
     "xfwm4", "xfdesktop", "xfsettingsd", "xfconfd", "Thunar", "marco", "caja", "openbox", "budgie-wm", "budgie-panel", "budgie-daemon",
     # Hyprland e parecidos, comuns no Arch e no NixOS. O start-hyprland abre a sessão, e o hyprpolkitagent pede as senhas.
     # Fechar o nixos-rebuild no meio deixaria a troca pela metade.
-    "Hyprland", "start-hyprland", "hyprpolkitagent", "sway", "niri", "river", "greetd", "nix", "nixos-rebuild", "home-manager",
+    # O xsession é quem abre a sessão gráfica no NixOS.
+    "xsession", "xsession-wrapper", "Hyprland", "start-hyprland", "hyprpolkitagent", "sway", "niri", "river", "greetd", "nix", "nixos-rebuild", "home-manager",
 }
 PREFIXOS_PROTEGIDOS = ("gnome-shell-", "gsd-", "gvfs", "ibus", "xdg-", "goa-", "evolution-", "tracker-", "zorin-", "flatpak-",
                        "cinnamon-", "csd-", "kwin_", "org_kde_powerdevil", "polkit-", "glycin-", "xfce4-", "mate-", "lxqt-")
@@ -82,7 +83,8 @@ def pastas_de_atalhos():
 
 
 def sem_embrulho(nome):
-    """O Nix embrulha os programas: `.firefox-wrapped` é o Firefox."""
+    """O Nix embrulha os programas: `.firefox-wrapped` é o Firefox. Um arquivo solto na loja traz o código dela na frente."""
+    nome = re.sub(r"^[0-9a-z]{32}-(?=.)", "", nome)
     m = re.fullmatch(r"\.(.+)-wrapped_*", nome)
     return m[1] if m else nome
 

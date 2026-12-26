@@ -2904,6 +2904,15 @@ class NixOS(unittest.TestCase):
         self.assertIn("security.polkit.enablePkexecWrapper", frase)
         self.assertNotIn("setuid", frase)
 
+    def test_programa_aberto_direto_da_loja(self):
+        """O NixOS abre a sessão gráfica por um arquivo solto na loja, e o endereço dele aparecia na tela de Processos."""
+        ident = "ma2v42ziw97kw7c66msq2h30zickaphr"
+        gravar(self.t + "/proc/7/cmdline", f"/bin/sh\0/nix/store/{ident}-xsession-wrapper\0")
+        gravar(self.t + "/proc/8/cmdline", f"/nix/store/{ident}-meu-programa\0")
+        leitor = processos.Leitor(self.t + "/proc", object())
+        self.assertEqual([leitor.nome_de(p, "x") for p in ("7", "8")], ["xsession-wrapper", "meu-programa"])
+        self.assertTrue(processos.protegido("xsession-wrapper") and processos.protegido("xsession"))
+
     def test_inicializacao_nao_guarda_endereco_da_loja(self):
         origem = self.t + "/sistema/a.desktop"
         gravar(origem, "[Desktop Entry]\nType=Application\nName=A\nExec=/nix/store/abc-a-1.0/bin/a --oi\n")
