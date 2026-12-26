@@ -28,6 +28,12 @@ def da_loja(caminho):
     return os.path.realpath(caminho).startswith(LOJA + "/")
 
 
+def perfis():
+    """Onde aparecem os programas da configuração do sistema, do Home Manager e do `nix profile`."""
+    casa = os.path.expanduser("~")
+    return [PROGRAMAS, *glob.glob("/etc/profiles/per-user/*"), casa + "/.nix-profile", casa + "/.local/state/nix/profile", PERFIS + "/default"]
+
+
 def falta_reiniciar(ligado="/run/booted-system", proximo=PERFIS + "/system"):
     """O computador ligou com um kernel, e o próximo início já usa outro?"""
     for peca in ("kernel", "initrd", "kernel-modules"):

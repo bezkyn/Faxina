@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 
 from . import config, limpeza
-from .fontes import APPIMAGE, LOCAL, SISTEMA, rodar
+from .fontes import APPIMAGE, LOCAL, SISTEMA, nomes_do_nix, rodar
 
 CONFIGURACOES, DADOS, CACHE, SERVICO, INICIO = "Configurações", "Dados", "Cache", "Serviço", "Inicialização"
 
@@ -70,7 +70,7 @@ def procurar(app, instalados=()):
     """Sobras prováveis. Nomes usados também por outro aplicativo instalado são descartados."""
     if app.tipo not in (*SISTEMA, APPIMAGE, LOCAL):
         return []  # Flatpak e Snap têm pasta própria, tratada na remoção
-    de_outros = set()
+    de_outros = nomes_do_nix()
     for outro in instalados:
         if (outro.tipo, outro.id) != (app.tipo, app.id):
             de_outros |= nomes(outro)

@@ -2908,6 +2908,49 @@ class NixOS(unittest.TestCase):
             self.assertEqual(f.listar_local(self.t + "/meu"), [])
         self.assertTrue(os.path.islink(self.t + "/meu/a.desktop"))
 
+    def programa_do_nix(self, nome, atalho):
+        """Um perfil do Nix com um programa, como o do sistema ou o do Home Manager."""
+        gravar(f"{self.t}/perfil/bin/{nome}", "")
+        gravar(f"{self.t}/perfil/share/applications/{atalho}.desktop", f"[Desktop Entry]\nType=Application\nName=X\nExec=/nix/store/abc-x/bin/{nome} %U\n")
+        return mock.patch.object(nix, "perfis", return_value=[self.t + "/perfil", self.t + "/nada"])
+
+    def test_pasta_de_programa_da_configuracao_nao_e_sobra(self):
+        """O NixOS não anota o que saiu, então a pasta de um programa do sistema nunca pode ser chamada de sobra."""
+        for c in (".config/vlc", ".config/obsidian", ".var/app/org.exemplo.Saiu/config"):
+            gravar(f"{self.t}/{c}/a", "x")
+        saiu = historico.Entrada(time.time(), historico.REMOCAO, "Removeu vlc")
+        with mock.patch.dict(os.environ, {"HOME": self.t}), mock.patch.object(orfas.historico, "ler", return_value=[saiu]), \
+                mock.patch.object(f, "listar_tudo", return_value=([], [])), mock.patch.object(orfas, "flatpaks_instalados", return_value=set()), \
+                mock.patch.object(orfas, "snaps_instalados", return_value=set()), \
+                mock.patch.object(f.shutil, "which", side_effect=lambda n, **_: "/run/current-system/sw/bin/" + n if n != "vlc" else None):
+            self.assertIsNone(orfas.do_gerenciador())
+            self.assertEqual([o.id for o in orfas.procurar()], ["org.exemplo.Saiu"])
+
+    def test_programa_do_nix_ainda_usa_a_pasta(self):
+        """Tirar um AppImage não oferece a pasta que o mesmo programa, vindo da configuração, continua usando."""
+        gravar(self.t + "/.config/obsidian/a", "x")
+        app = f.App(f.APPIMAGE, self.t + "/Obsidian.AppImage", "Obsidian", nomes=["Obsidian"])
+        with mock.patch.dict(os.environ, {"HOME": self.t}):
+            with mock.patch.object(nix, "perfis", return_value=[]):
+                self.assertEqual([s.caminho for s in sobras.procurar(app)], [self.t + "/.config/obsidian"])
+            for nome, atalho in (("obsidian", "a"), ("b", "Obsidian")):
+                with self.programa_do_nix(nome, atalho):
+                    self.assertEqual(sobras.procurar(app), [], nome)
+                shutil.rmtree(self.t + "/perfil")
+
+    def test_programa_trocado_pelo_do_nix_em_outra_distribuicao(self):
+        """No Ubuntu, o apt anota que o programa saiu, e o Home Manager pode ter trazido o mesmo."""
+        gravar(self.t + "/.config/vlc/a", "x")
+        with mock.patch.dict(os.environ, {"HOME": self.t, "PATH": "/nada"}), mock.patch.object(nix, "base", return_value=False), \
+                mock.patch.object(f, "listar_tudo", return_value=([], [])), mock.patch.object(orfas, "flatpaks_instalados", return_value=set()), \
+                mock.patch.object(orfas, "snaps_instalados", return_value=set()), mock.patch.object(orfas, "removidos_faxina", return_value={}), \
+                mock.patch.object(orfas, "do_gerenciador", return_value=({"vlc": time.time()}, {"bash"})), \
+                mock.patch.object(orfas.shutil, "which", return_value=None):
+            with mock.patch.object(nix, "perfis", return_value=[]):
+                self.assertEqual([o.id for o in orfas.procurar()], ["vlc"])
+            with self.programa_do_nix("vlc", "vlc"):
+                self.assertEqual(orfas.procurar(), [])
+
     def test_instalador_explica_o_nixos(self):
         gravar(self.t + "/p.deb", b"!<arch>\ndebian-binary   ")
         gravar(self.t + "/p.AppImage", b"\x7fELF" + b"\0" * 4 + b"AI\x02" + b"\0" * 50)

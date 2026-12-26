@@ -340,6 +340,16 @@ def nomes_do_atalho(caminho, d):
     return [n for n in (os.path.basename(caminho).removesuffix(".desktop"), programa, d.get("StartupWMClass", "")) if n]
 
 
+def nomes_do_nix():
+    """Os programas que vieram do Nix não entram na lista de aplicativos, mas usam as próprias pastas como qualquer outro."""
+    achados = set()
+    for perfil in nix.perfis():
+        achados.update(map(os.path.basename, glob.glob(perfil + "/bin/*")))
+        for caminho in glob.glob(perfil + "/share/applications/*.desktop"):
+            achados.update(nomes_do_atalho(caminho, ler_desktop(caminho)))
+    return {x for n in map(str.casefold, achados) for x in (n, n.removesuffix("-stable"))}
+
+
 # ---------- listas ----------
 
 def interpretar_donos(saida):
