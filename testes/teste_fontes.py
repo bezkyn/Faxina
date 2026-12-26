@@ -51,6 +51,18 @@ class Leitura(unittest.TestCase):
         with mock.patch.object(f, "base_debian", return_value=False), mock.patch.object(f, "base_fedora", return_value=False):
             self.assertFalse(f.suportado())
 
+    def test_nao_abre_em_sistema_atomico(self):
+        """O Bazzite tem dnf5 e rpm, mas nada pode ser removido da base dele."""
+        with tempfile.TemporaryDirectory() as pasta:
+            marca = os.path.join(pasta, "ostree-booted")
+            with mock.patch.object(f, "MARCA_ATOMICO", marca), mock.patch.object(f, "base_debian", return_value=False), \
+                    mock.patch.object(f, "base_fedora", return_value=True):
+                self.assertTrue(f.suportado())
+                self.assertEqual(f.motivo_da_recusa(), f.NAO_SUPORTADO)
+                open(marca, "w").close()
+                self.assertFalse(f.suportado())
+                self.assertEqual(f.motivo_da_recusa(), f.ATOMICO)
+
     def test_tamanhos(self):
         self.assertEqual(f.tamanho_em_bytes("412.5\u00a0MB"), 412_500_000)
         self.assertEqual(f.tamanho_em_bytes("1.1 GB"), 1_100_000_000)
@@ -651,7 +663,7 @@ class Orfas(unittest.TestCase):
                                                                              ("Mesa", 470_000_000, ("system", "org.a.GL/x86_64/26-extra"))])
             self.assertFalse(any("-y" in c for c in chamadas))  # olhar nunca pode remover
             self.assertEqual(limpeza.limpar({"flatpaks": itens[:1]}), 0)
-            self.assertEqual(chamadas[-1], ["flatpak", "uninstall", "-y", "--noninteractive", "--system", "runtime/org.gnome.Platform/x86_64/51"])
+            self.assertEqual(chamadas[-1], ["flatpak", "uninstall", "-y", "--system", "runtime/org.gnome.Platform/x86_64/51"])
             antes = len([c for c in chamadas if "-y" in c])
             usada = limpeza.Item("U", "", 1, dados=("system", "org.a.Usada/x86_64/1"))
             self.assertRaisesRegex(f.Falha, "voltaram a ser usadas", limpeza.limpar, {"flatpaks": [usada]})

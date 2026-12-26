@@ -5,47 +5,51 @@ on:
 permissions:
   contents: write
 jobs:
-  testes:
-    uses: ./.github/workflows/testes.yml
-    with:
-      versao: "0.21.0"
-  fotos:
+  flat:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - run: |
-          mkdir -p saida; exec > >(tee saida/fotos.txt) 2>&1; set +e
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common xvfb dbus-x11 fonts-inter papirus-icon-theme qpdf pipewire pipewire-pulse wireplumber pipewire-bin pulseaudio-utils cheese >/dev/null
-          mkdir -p ~/.config/gtk-4.0; printf '[Settings]\ngtk-icon-theme-name=Papirus\ngtk-font-name=Inter 11\n' > ~/.config/gtk-4.0/settings.ini
-          FAXINA_FOTOS="$PWD/saida/fotos" GSK_RENDERER=cairo timeout 600 xvfb-run -a -s "-screen 0 1400x1000x24" dbus-run-session -- /usr/bin/python3 -B -m faxina.fotos | tail -3
-          cat > som.sh <<'X'
-          export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 $XDG_RUNTIME_DIR
-          pipewire & sleep 1; wireplumber & sleep 2; pipewire-pulse & sleep 2
-          olhar() { /usr/bin/python3 -B -c 'from faxina import emuso; r=emuso.Olheiro().olhar(); print("CAMERA",r.camera,"MIC",r.microfone); print("PULSE", emuso.pulse())'; }
-          pw-cli create-node adapter '{ factory.name=support.null-audio-sink node.name=mic media.class=Audio/Source/Virtual object.linger=true audio.position=[FL FR] }'
-          sleep 2; echo "== ninguem"; olhar
-          pw-record --target mic /tmp/a.wav & P=$!; sleep 3; echo "== pw-record"; olhar; kill $P
-          parecord --device=mic /tmp/b.wav & P=$!; sleep 3; echo "== parecord"; olhar; kill $P; sleep 1
-          pactl load-module module-null-sink sink_name=caixa; parecord --device=caixa.monitor /tmp/c.wav & P=$!; sleep 3; echo "== so o que toca"; olhar; kill $P
-          pw-dump | grep -E 'media.class|"state"' | sort | uniq -c
+          mkdir -p saida; set +e
+          { sudo apt-get update >/dev/null 2>&1; sudo apt-get install -y flatpak polkitd >/dev/null 2>&1; flatpak --version; echo "runner:segredo9" | sudo chpasswd
+          sed -n '/install-bundle"/,/<.action>/p' /usr/share/polkit-1/actions/org.freedesktop.Flatpak.policy | grep "allow_"
+          id; sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          A=com.github.johnfactotum.Foliate
+          sudo flatpak install -y --noninteractive flathub $A | tail -1
+          sudo flatpak build-bundle /var/lib/flatpak/repo "/tmp/um dois.flatpak" $A stable --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo; ls -l /tmp/*.flatpak; sudo chmod 644 "/tmp/um dois.flatpak"
+          sudo flatpak uninstall -y --noninteractive $A; sudo flatpak uninstall -y --noninteractive --unused | tail -1; flatpak list --all
+          cat > d.py <<'X'
+          import sys,os; sys.path.insert(0,os.getcwd())
+          from faxina import instalador as i, fontes
+          if sys.argv[1]=="velho":
+              r=i.rodar; i.rodar=lambda c,**k: r([*c[:3],"--noninteractive",*c[3:]] if c[:2]==["flatpak","install"] else c,**k)
+          r0=i.rodar
+          def ver(c,**k):
+              x=r0(c,**k)
+              if c[:2]==["flatpak","install"]: print("RC",x.returncode,"STDERR",x.stderr[-300:],"FIM",x.stdout[-300:])
+              return x
+          i.rodar=ver
+          a=i.olhar("/tmp/um dois.flatpak"); p=i.simular(a); print("ARQ",a.nome,a.pacote,a.maquina,a.solto,a.impede,"PLANO",p)
+          try: print("APP", i.instalar(a,p))
+          except BaseException as e: print("ERRO", type(e).__name__, e)
           X
-          timeout 60 dbus-run-session -- bash som.sh
-      - uses: actions/upload-artifact@v7
-        with: { name: fotos, path: saida }
-  anotar:
-    needs: [testes, fotos]
-    if: always()
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with: { path: saida }
-        continue-on-error: true
-      - env: { GH_TOKEN: "${{ github.token }}", R: "${{ needs.testes.result }}" }
-        run: |
-          mkdir -p saida; echo "$R" > saida/resultado.txt
-          gh run view "$GITHUB_RUN_ID" --json jobs --jq '.jobs[]|[.name,.conclusion]|@tsv' >> saida/resultado.txt || true
-          ls -la saida/pacotes >> saida/resultado.txt; mv saida/pacotes /tmp/ || true
+          cat > pty_.py <<'X'
+          import pty,os,sys,select,time
+          pid,fd=pty.fork()
+          if pid==0: os.execvp("python3",["python3","-B","d.py",sys.argv[1]])
+          t=time.time(); b=b""; n=0
+          while time.time()-t<400:
+              r,_,_=select.select([fd],[],[],5)
+              if r:
+                  try: x=os.read(fd,4096)
+                  except OSError: break
+                  if not x: break
+                  b+=x
+                  if b.count(b"assword:")>n: n+=1; time.sleep(.5); os.write(fd,sys.argv[2].encode()+b"\n")
+          print("PEDIU SENHA",n,"VEZES"); print(b.decode(errors="replace")[-2500:])
+          X
+          for m in velho novo novo; do echo "######## $m"; python3 pty_.py $m segredo9; done
+          echo "######## senha errada"; sudo flatpak uninstall -y --noninteractive $A >/dev/null; python3 pty_.py novo errada
+          } > saida/1.txt 2>&1
           git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
           git checkout --orphan s; git reset -q; git add -f saida; git commit -qm ensaio; git push -f origin s:saida-imagens

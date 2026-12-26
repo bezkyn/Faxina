@@ -310,7 +310,7 @@ def tirar_flatpaks(itens_):
         raise Falha("Algumas peças do Flatpak voltaram a ser usadas desde a revisão. Tente de novo.")
     for onde in ("system", "user"):
         if refs := [ref for o, ref in querem if o == onde]:
-            r = rodar(["flatpak", "uninstall", "-y", "--noninteractive", f"--{onde}", *(f"runtime/{ref}" for ref in refs)], tempo=None)
+            r = rodar(["flatpak", "uninstall", "-y", f"--{onde}", *(f"runtime/{ref}" for ref in refs)], tempo=None)
             if r.returncode != 0:
                 raise Falha("O Flatpak não conseguiu tirar as peças sem uso. " + resumo_erro(r))
 

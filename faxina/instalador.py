@@ -20,7 +20,7 @@ import tempfile
 import zipfile
 from dataclasses import dataclass, field
 
-from . import appimage, arch, espaco, fontes
+from . import appimage, arch, espaco, fontes, orfas
 from .fontes import APPIMAGE, DEB, FLATPAK, PACMAN, RPM, SNAP, Cancelado, Falha, resumo_erro, rodar
 
 COMPACTADO, WINDOWS, ROTEIRO, CODIGO, PRONTO, FECHADO, OUTRO = (
@@ -235,6 +235,21 @@ def _ler_flatpakref(a):
     a.pacote, a.nome, a.descricao, a.site = ref["Name"], titulo, ref.get("Comment", ""), ref.get("Homepage", "")
 
 
+def _ler_flatpak(a):
+    """O começo do arquivo diz quem ele é e o que pede. Se um dia o formato mudar, fica o nome do arquivo mesmo."""
+    comeco = _comeco(a.caminho, 65536)
+    if not (m := re.search(rb"\0app/([A-Za-z_][\w-]*(?:\.[\w-]+){2,})/(\w+)/[\w.-]+\0", comeco)):
+        return
+    a.pacote, a.maquina = m[1].decode(), m[2].decode()
+    a.nome = orfas.nome_bonito(a.pacote)
+    pede = re.search(rb"\[Application\]\n[^\0]*", comeco)
+    pede = pede[0].decode("utf-8", "replace") if pede else ""
+    pastas = re.search(r"^filesystems=(.*)$", pede, re.M)
+    # "host" e "home" abrem os arquivos da pessoa. Quem fala com o org.freedesktop.Flatpak roda comandos fora do isolamento.
+    a.solto = bool({"host", "home"} & {p.split(":")[0] for p in (pastas[1] if pastas else "").split(";") if p.split(":")[-1] != "ro"}
+                   or re.search(r"^org\.freedesktop\.Flatpak=(talk|own)$", pede, re.M))
+
+
 def _ler_snap(a):
     r = rodar(["snap", "info", "--verbose", "--", a.caminho])
     c = dict((x.strip() for x in linha.split(":", 1)) for linha in r.stdout.splitlines() if re.match(r"(name|summary|version|  confinement):", linha))
@@ -302,6 +317,8 @@ def olhar(caminho, veio_de="", pasta=None):
     if tipo == FLATPAK:
         if _comeco(caminho, 7) != b"flatpak":
             _ler_flatpakref(a)
+        else:
+            _ler_flatpak(a)
     elif tipo == SNAP:
         _ler_snap(a)
     elif tipo == APPIMAGE:
@@ -466,6 +483,8 @@ def simular(a):
         return Plano(mudam=[a.nome] if os.path.exists(destino) else [], entram=[] if os.path.exists(destino) else [a.nome])
     if a.tipo == FLATPAK:
         if a.pacote and rodar(["flatpak", "info", "--", a.pacote]).returncode == 0:
+            if not a.loja and _comeco(a.caminho, 7) == b"flatpak":
+                return Plano(mudam=[a.nome])  # fora de uma loja, baixar o arquivo novo é o jeito de atualizar
             return Plano(bloqueio="Este programa já está instalado. Para atualizar, use a tela Atualizações.")
         return Plano(entram=[a.pacote or a.nome])
     atual = versao_instalada(a)
@@ -617,7 +636,8 @@ def menu_ve(tipo):
 def instalar_flatpak(a):
     antes = {x.id for x in fontes.listar_flatpak()}
     modo = "--bundle" if _comeco(a.caminho, 7) == b"flatpak" else "--from"
-    r = rodar(["flatpak", "install", "-y", "--noninteractive", modo, a.caminho], tempo=None)
+    # Sem --noninteractive: com ele, o Flatpak não deixa o sistema pedir a senha, e recusa todo arquivo .flatpak.
+    r = rodar(["flatpak", "install", "-y", modo, a.caminho], tempo=None)
     if r.returncode != 0:
         if re.search(r"not allowed|dismissed|cancell?ed", r.stderr, re.I):
             raise Cancelado()

@@ -342,7 +342,7 @@ def reinstalar(backup, elevar):
         autos = " ".join(x for x in dados["automaticos"] if arch.NOME.fullmatch(x))
         executar([*elevar, "/bin/sh", "-c", arch.INSTALAR, "faxina", autos, *pacotes], True)
     elif app.tipo == FLATPAK:
-        executar(["flatpak", "install", "-y", "--noninteractive", escopo_flatpak(app.escopo), dados["origem"], dados["ref"]], False)
+        executar(["flatpak", "install", "-y", escopo_flatpak(app.escopo), dados["origem"], dados["ref"]], False)
     elif app.tipo == SNAP:
         executar([*elevar, shutil.which("snap") or "/usr/bin/snap", "install", f"--channel={dados['canal'] or 'stable'}",
                   *(["--classic"] if dados["classico"] else []), app.id], True)

@@ -15,6 +15,8 @@ O que ficou para trás dos programas que você já tirou. A ideia veio de quem t
 - "Pacotes que sobraram" agora diz também **órfãos**, que é o nome que muita gente procura.
 - **Abre mais rápido com o Snap parado.** Se o Snap estava instalado e desligado, o Faxina ficava esperando por ele.
 - Na janela bem estreita, a Limpeza não corta mais a borda.
+- **Bazzite, Silverblue e outros sistemas atômicos.** O Faxina ainda não funciona neles. Agora ele explica o motivo e não abre, em vez de tentar e dar erro no meio do caminho.
+- **Feito com ajuda de IA.** Isso agora está escrito no README e nas perguntas frequentes, para todo mundo saber antes de instalar.
 
 ## 0.20.0
 

@@ -96,6 +96,9 @@ class Falha(Exception):
 NAO_SUPORTADO = ("O Faxina é feito para Ubuntu, Debian e derivados (como Zorin e Mint), Fedora com DNF5, ou Arch e derivados. "
                  "Neste sistema, ele não conseguiria ver nem atualizar os programas direito, então prefere não abrir.")
 SO_DEBIAN = NAO_SUPORTADO
+ATOMICO = ("Este é um sistema atômico, como o Bazzite e o Silverblue. Nele, a parte principal fica protegida e os programas são "
+           "instalados e removidos de outro jeito. O Faxina ainda não sabe trabalhar assim, então prefere não abrir.")
+MARCA_ATOMICO = "/run/ostree-booted"  # o próprio sistema cria ao ligar
 
 
 def base_arch():
@@ -110,8 +113,17 @@ def base_fedora():
     return not base_arch() and bool(shutil.which("dnf5") and shutil.which("rpm"))
 
 
+def atomico():
+    """Bazzite, Silverblue e parecidos: têm dnf5 e rpm, mas a base do sistema é só de leitura."""
+    return os.path.exists(MARCA_ATOMICO)
+
+
 def suportado():
-    return base_debian() or base_fedora() or base_arch()
+    return not atomico() and (base_debian() or base_fedora() or base_arch())
+
+
+def motivo_da_recusa():
+    return ATOMICO if atomico() else NAO_SUPORTADO
 
 
 @dataclass
@@ -693,7 +705,7 @@ def comando(app, apagar_dados=False, manter=()):
         return ["pkexec", "/bin/sh", "-c", REMOVER_RPM, "faxina", app.id]
     if app.tipo == FLATPAK:
         escopo = f"--{app.escopo}" if app.escopo in ("user", "system") else f"--installation={app.escopo}"
-        return ["flatpak", "uninstall", "-y", "--noninteractive", escopo,
+        return ["flatpak", "uninstall", "-y", escopo,
                 *(["--delete-data"] if apagar_dados else []), app.id]
     if app.tipo == SNAP:
         return ["pkexec", shutil.which("snap") or "/usr/bin/snap", "remove",
