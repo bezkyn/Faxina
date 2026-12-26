@@ -2898,6 +2898,12 @@ class NixOS(unittest.TestCase):
         nav = navegadores.Navegador("Zen", (), True, self.t, [], zen)
         self.assertEqual(navegadores.donos(nav, self.t + "/proc"), [(8, 55)])
 
+    def test_sem_permissao_para_pedir_a_senha(self):
+        """A partir do NixOS 26.11, o pkexec só funciona se a configuração ligar."""
+        frase = f.resumo_erro(resposta(127, erro="pkexec must be setuid root\n"))
+        self.assertIn("security.polkit.enablePkexecWrapper", frase)
+        self.assertNotIn("setuid", frase)
+
     def test_inicializacao_nao_guarda_endereco_da_loja(self):
         origem = self.t + "/sistema/a.desktop"
         gravar(origem, "[Desktop Entry]\nType=Application\nName=A\nExec=/nix/store/abc-a-1.0/bin/a --oi\n")

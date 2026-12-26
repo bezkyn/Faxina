@@ -40,6 +40,12 @@ Só na sua conta, sem mexer na configuração:
 nix profile install github:bezkyn/Faxina
 ```
 
+Para limpar os registros e os relatórios de falha, o Faxina pede a sua senha pelo `pkexec`. Desde o NixOS 26.11 ele vem desligado, e só algumas áreas de trabalho, como o GNOME, ligam por conta própria. Nas outras, ponha na configuração:
+
+```nix
+security.polkit.enablePkexecWrapper = true;
+```
+
 Quem atualiza o Faxina é o Nix, por onde você instalou: `nix flake update faxina` na sua configuração, ou `nix profile upgrade`. O Faxina avisa quando sai uma versão, mas não se troca sozinho.
 
 ## O que muda em cada tela
@@ -73,6 +79,8 @@ O lembrete de limpeza só aparece com o Faxina instalado. Aberto por `nix run`, 
 ```nix
 programs.appimage = { enable = true; binfmt = true; };
 ```
+
+**A limpeza diz que o NixOS não deixou pedir a senha.** Ligue `security.polkit.enablePkexecWrapper`, como está em [Instalar](#instalar). Se a janela da senha não aparece, falta um agente do polkit na sua sessão, comum no Hyprland e parecidos.
 
 ## Mexer no código
 

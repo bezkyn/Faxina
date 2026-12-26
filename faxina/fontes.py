@@ -749,6 +749,7 @@ CONHECIDOS = [
     # Sem ninguém para mostrar a janela, o pkexec tenta o terminal. Aberto pelo menu, o Faxina não tem um.
     (r"textual authentication agent|local authentication agent|No authentication agent", "O sistema não abriu a janela da senha. Sair da conta e entrar de novo costuma resolver."),
     (r"Not authorized|authentication failed|incorrect password", "A senha não foi aceita."),
+    (r"must be setuid root", "O NixOS não deixou pedir a senha. Ligue security.polkit.enablePkexecWrapper na configuração do sistema, refaça e tente de novo."),
     (r"Could not get lock|unable to lock database|Unable to acquire the dpkg|Waiting for process with pid|is another process using it|has .+ change in progress",
      "Outro programa está instalando ou atualizando algo agora. Espere ele terminar e tente de novo."),
     (r"dpkg was interrupted", "Uma instalação antiga ficou pela metade. Abra o Terminal e rode: sudo dpkg --configure -a"),
