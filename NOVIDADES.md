@@ -2,6 +2,19 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.21.2
+
+Consertos que valem para todos os sistemas. O primeiro é o mais importante.
+
+- **Sem a senha, nada é apagado.** Com a senha errada, a Limpeza ainda esvaziava a lixeira e o que mais estivesse marcado. Atualizar tudo ainda mexia nos Flatpaks. Agora os dois param e dizem o motivo.
+- **O Histórico conta o que saiu** mesmo quando uma parte da limpeza falha.
+- **Registros antigos: sai só o que você viu.** Um arquivo antigo com registros recentes podia sair junto, sem estar na lista.
+- **Flatpak desligado não é Flatpak removido.** As pastas dos programas que continuam no computador ficam fora das sobras.
+- **Desligar na Inicialização agora vale em todo lugar.** No KDE, no Hyprland e em outros, o aplicativo continuava abrindo.
+- **Restaurar e remover avisam até terminar.** Um Flatpak da loja é baixado de novo ao restaurar, e a tela parecia travada.
+- **Zen e LibreWolf aparecem em Privacidade** também quando guardam os perfis em `~/.config`, como as versões novas fazem.
+- **Hyprland, sway e parecidos:** Processos não oferece mais encerrar a sua sessão.
+
 ## 0.21.1
 
 Consertos para quem baixa um `.flatpak` direto do site do programa.
