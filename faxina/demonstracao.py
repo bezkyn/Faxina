@@ -215,11 +215,14 @@ def _orfas():
 
 def _nix():
     r, c = nix.Raiz, "/nix/store/" + "a" * 32 + "-"
-    return nix.Retrato(18_204, 41 * GB, {c + "firefox-146.0": 268 * MB, c + "linux-6.12.60": 148 * MB, c + "libreoffice-25.8.3": 1400 * MB, c + "gimp-3.0.6": 412 * MB,
-                                         c + "ffmpeg-8.0": 96 * MB, c + "firefox-146.0.drv": 9000, c + "gimp-3.0.6.drv": 7000},
+    antigo = "nixos-system-casa-26.05.20261101"
+    saem = {"firefox-146.0": 268 * MB, "linux-6.12.58": 148 * MB, "libreoffice-25.8.3": 1400 * MB, "gimp-3.0.6": 412 * MB, "ffmpeg-8.0": 96 * MB, antigo: 12_000,
+            "firefox-146.0.drv": 9000, "gimp-3.0.6.drv": 7000}
+    pede = {"gimp-3.0.6": ["ffmpeg-8.0"], antigo: ["linux-6.12.58", "firefox-146.0"]}
+    return nix.Retrato(18_204, 41 * GB, {c + nome: n for nome, n in saem.items()},
                        [r("/nix/var/nix/profiles/system-41-link", nix.SISTEMA, 1900 * MB), r(CASA + "/Projetos/site/result", nix.PROJETO, 1300 * MB),
                         r("/nix/var/nix/profiles/system-40-link", nix.SISTEMA, 620 * MB), r(CASA + "/Projetos/robo/.direnv/flake-profile-1-link", nix.PROJETO, 480 * MB),
-                        r("", nix.ABERTO, 91 * MB)])
+                        r("", nix.ABERTO, 91 * MB)], pacotes={c + nome: nix.Pacote(n, "", [c + p for p in pede.get(nome, ())]) for nome, n in saem.items()})
 
 
 def _versoes():

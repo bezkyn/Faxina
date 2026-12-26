@@ -368,6 +368,32 @@ def retratar(parar=lambda: False, tambem=(), ao_olhar=lambda feitos, total: None
                    raizes, negados, pacotes, junto)
 
 
+def motivos(retrato):
+    """Por que cada pacote sem uso está ali: {caminho: frase}. Só olha entre os que podem sair, porque quem tem uso segura os seus."""
+    sem_uso, quem_pede = retrato.podem_sair, collections.defaultdict(list)
+    for c in sem_uso:
+        for p in retrato.pacotes[c].pede if c in retrato.pacotes and not c.endswith(".drv") else ():
+            if p != c and p in sem_uso:
+                quem_pede[p].append(c)
+    frases = {}
+    for c in sem_uso:
+        # Sobe até o que ninguém pede. Dois pacotes podem pedir um ao outro, por isso não passa duas vezes no mesmo.
+        topo, vistos = c, {c}
+        while acima := [p for p in quem_pede[topo] if p not in vistos]:
+            topo = max(acima, key=lambda p: (sem_uso[p], p))
+            vistos.add(topo)
+        nome = nome_de(topo)
+        if topo == c:
+            frases[c] = "Nada mais usa"
+        elif m := re.fullmatch(r"nixos-system-(.+)-\d\d\.\d\d.*", nome):
+            frases[c] = f"Peça do sistema {m[1]}, fora das versões guardadas"
+        elif nome == "home-manager-generation":
+            frases[c] = "Peça do Home Manager, fora das versões guardadas"
+        else:
+            frases[c] = f"Peça de {nome}, que também sobrou"
+    return frases
+
+
 # ---------- versões anteriores ----------
 
 @dataclass

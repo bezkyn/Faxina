@@ -21,6 +21,30 @@ def pacotes(n):
     return "1 pacote" if n == 1 else f"{mil(n)} pacotes"
 
 
+FICA = [("desktop", "Todas as versões guardadas", "Do sistema e da sua conta, até as antigas"),
+        ("folder-open", "Seus projetos", "Com o atalho result ou a pasta .direnv, e o que mais estiver registrado no Nix"),
+        ("play-circle", "Programas abertos agora", "E o sistema com que o computador ligou")]
+SAI = [("trash", "O que nada disso usa", "Restos de atualizações, de testes e do que você abriu com nix run ou nix develop")]
+
+
+def botao_do_criterio():
+    """O "i" que conta o que o Faxina leva em conta."""
+    tudo = coluna(12, margin_top=16, margin_bottom=16, margin_start=16, margin_end=16, width_request=290)
+    tudo.append(texto("Como o Faxina decide", "chamada", xalign=0, wrap=True))
+    for titulo, cor, itens in (("Fica, com tudo de que precisa", "bom", FICA), ("Pode sair", "atencao", SAI)):
+        tudo.append(texto(titulo, "apoio", "forte", xalign=0, margin_top=4))
+        for icone, nome, frase in itens:
+            linha = Gtk.Box(spacing=12)
+            linha.append(Gtk.Image(icon_name=f"ph-{icone}-symbolic", pixel_size=20, valign=Gtk.Align.START, margin_top=2, css_classes=[cor]))
+            escrita = coluna(0, hexpand=True)
+            escrita.append(texto(nome, "forte", xalign=0, wrap=True))
+            escrita.append(texto(frase, "apoio", xalign=0, wrap=True, max_width_chars=32))
+            linha.append(escrita)
+            tudo.append(linha)
+    return Gtk.MenuButton(icon_name="ph-info-symbolic", popover=Gtk.Popover(child=tudo), css_classes=["informacao"], valign=Gtk.Align.CENTER,
+                          tooltip_text="Como o Faxina decide o que pode sair")
+
+
 class Nix(Adw.Bin):
     __gtype_name__ = "FaxinaNix"
     MAIORES = 8
@@ -35,7 +59,12 @@ class Nix(Adw.Bin):
         self.frase = texto("", "apoio", wrap=True, justify=Gtk.Justification.CENTER)
         self.barra = Barra(12, 0)
         self.barra.set_visible(False)
-        topo.append(self.titulo)
+        self.info = botao_do_criterio()
+        self.info.set_visible(False)
+        numero = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
+        numero.append(self.titulo)
+        numero.append(self.info)
+        topo.append(numero)
         topo.append(self.frase)
         topo.append(self.barra)
         botoes = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER, margin_top=10)
@@ -78,6 +107,7 @@ class Nix(Adw.Bin):
         tem = bool(not andando and self.retrato and self.retrato.podem_sair)
         self.revisar_.set_visible(tem)
         self.copiar_.set_visible(tem)
+        self.info.set_visible(tem)
         self.de_novo.set_label("Cancelar" if andando else "Olhar de novo")
         self.de_novo.set_sensitive(True)
 
@@ -166,21 +196,20 @@ class Nix(Adw.Bin):
         """Mostra o que vai sair, do maior para o menor, antes de apagar."""
         if self.janela.ocupado or not self.retrato or not self.retrato.podem_sair:
             return None
-        vistos = dict(self.retrato.podem_sair)
+        vistos, motivos = dict(self.retrato.podem_sair), nix.motivos(self.retrato)
         grupos = []
         for icone, nome, explica, receita in (("ph-package-symbolic", "Programas e peças", "nada mais usa", False),
                                               ("ph-file-text-symbolic", "Receitas", "o passo a passo de como montar cada um", True)):
             itens = sorted(((n, c) for c, n in vistos.items() if c.endswith(".drv") == receita), key=lambda x: (-x[0], x[1]))
             if itens:
                 grupos.append((icone, nome, f"{pacotes(len(itens)) if not receita else mil(len(itens))}, {explica}", tamanho(sum(n for n, _ in itens)),
-                               [(nix.nome_de(c), c, fontes.tamanho_legivel(n)) for n, c in itens]))
+                               [(nix.nome_de(c), "" if receita else motivos[c], fontes.tamanho_legivel(n)) for n, c in itens]))
         soma = tamanho(sum(vistos.values()))
         # O critério vem primeiro: sem ele, parece que as versões anteriores vão embora.
-        resumo = ("Esta lista tem só o que não faz parte de nenhuma versão guardada, projeto ou programa aberto. Costuma ser resto de atualizações, de testes e de "
-                  "programas que você não tem mais.\n\nO Nix confere de novo cada pacote antes de apagar.")
+        resumo = "Só sai o que nenhuma versão guardada, projeto ou programa aberto usa. O Nix confere de novo antes de apagar."
         aviso = "Todas as versões guardadas ficam, até as antigas. Não dá para desfazer, mas o Nix baixa ou monta de novo o que você voltar a usar."
         return janela_de_revisao(self.janela, resumo,
-                                 grupos, aviso, f"Apagar cerca de {soma}", lambda: self.limpar(vistos))
+                                 grupos, aviso, f"Apagar cerca de {soma}", lambda: self.limpar(vistos), info=botao_do_criterio())
 
     def mostrar_andamento(self, feitos, total, frase):
         if self.lendo or self.limpando:

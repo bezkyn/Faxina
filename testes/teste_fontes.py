@@ -5667,6 +5667,22 @@ class RaizesDoNix(unittest.TestCase):
                             ("/nix/var/nix/gcroots/algo", nix.OUTRO)):
             self.assertEqual(nix.tipo_do(dono), certo, dono)
 
+    def test_motivo_de_cada_pacote(self):
+        def c(nome):
+            return "/nix/store/" + "a" * 32 + "-" + nome
+        pede = {"nixos-system-mesa-26.11.20261220.abc": ["kernel"], "kernel": ["peca"], "home-manager-generation": ["editor"], "gimp": ["ffmpeg"], "um": ["outro"], "outro": ["um"],
+                "ffmpeg.drv": ["fonte"], "app-em-uso": ["solto"]}
+        nomes = {*pede, "peca", "editor", "ffmpeg", "fonte", "solto"} - {"app-em-uso"}
+        r = nix.Retrato(0, 0, {c(n): 10 for n in nomes}, [], pacotes={c(n): nix.Pacote(10, "", [c(n), *map(c, pede.get(n, ()))]) for n in {*nomes, *pede}})
+        frases = {nix.nome_de(p): frase for p, frase in nix.motivos(r).items()}
+        self.assertEqual(set(frases), nomes)
+        self.assertEqual(frases["peca"], "Peça do sistema mesa, fora das versões guardadas")
+        self.assertEqual(frases["editor"], "Peça do Home Manager, fora das versões guardadas")
+        self.assertEqual(frases["ffmpeg"], "Peça de gimp, que também sobrou")
+        self.assertEqual((frases["um"], frases["outro"]), ("Peça de outro, que também sobrou", "Peça de um, que também sobrou"))  # um pede o outro: não gira para sempre
+        for nome in ("gimp", "fonte", "solto", "nixos-system-mesa-26.11.20261220.abc"):
+            self.assertEqual(frases[nome], "Nada mais usa", nome)
+
     def test_nomes_que_a_pessoa_reconhece(self):
         for dono, certo in (("/nix/var/nix/profiles/system-3-link", "Sistema, versão 3"), ("/home/ana/.local/state/nix/profiles/home-manager-4-link", "Home Manager, versão 4"),
                             ("/home/ana/site/result", "Projeto site"), ("/home/ana/robo/.direnv/flake-profile-1-link", "Projeto robo"),

@@ -50,10 +50,11 @@ def icone_app(widget, icone, lado):
 MOSTRAR = 200  # itens por grupo na revisão
 
 
-def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, selecionavel=False, ao_confirmar=None, tamanhos=None, atomicos=(), rotulos_grupo=None, ficam=()):
+def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, selecionavel=False, ao_confirmar=None, tamanhos=None, atomicos=(), rotulos_grupo=None, ficam=(), info=None):
     """Mostra o que vai ser apagado antes de apagar.
 
     Cada grupo é (ícone, nome, descrição, valor, [(título, detalhe, valor)]). `ficam` é o que não vai ser apagado, no mesmo formato dos itens.
+    `info` é um botão que explica o resumo.
     Com `selecionavel=True`, permite marcar/desmarcar itens (exceto índices em `atomicos`)
     e chama `ao_confirmar({indice_grupo: set_de_indices_marcados})`.
     """
@@ -62,7 +63,15 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
     tela.add_top_bar(Adw.HeaderBar())
     tudo = coluna(16)
     resumo_lbl = texto(resumo, "apoio", wrap=True)
-    tudo.append(resumo_lbl)
+    if info:
+        topo = Gtk.Box(spacing=12)
+        resumo_lbl.set_xalign(0)
+        resumo_lbl.set_hexpand(True)
+        topo.append(resumo_lbl)
+        topo.append(info)
+        tudo.append(topo)
+    else:
+        tudo.append(resumo_lbl)
     corpo = lista()
     estados = []
     etiquetas_grupo = []
