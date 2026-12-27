@@ -2,6 +2,38 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.22.1
+
+Um conserto importante na Limpeza. Obrigado ao MatFerrari, que avisou no Reddit. 💙
+
+- **O cache que tem um programa dentro não sai mais.** Alguns programas, como o Orca, se instalam na pasta de cache, que deveria guardar só coisa descartável. A Limpeza apagava a pasta, e o programa parava de abrir.
+- O Faxina agora confere os atalhos, os comandos, o que abre junto com o computador e os programas que estão abertos. Se algum deles precisa de uma pasta do cache, ela fica.
+- **A revisão mostra o que não vai ser apagado**, com o nome do programa que precisa daquilo.
+- **NixOS:** ligar de novo um item da Inicialização não apaga mais um arquivo que você personalizou.
+
+Se um programa seu parou de abrir depois de uma limpeza, abra ou instale ele de novo pelo site oficial.
+
+## 0.22.0
+
+O Faxina chegou ao **NixOS**! ❄️ Quem trouxe foi o [@v1cferr](https://github.com/v1cferr).
+
+- **Experimente sem instalar**, com `nix run github:bezkyn/Faxina`. Para instalar pela configuração, veja o [guia do NixOS](docs/nixos.md).
+- **Cada tela respeita o NixOS.** O que vem da configuração aparece explicado, em vez de virar um botão que não funciona.
+- **Mais cuidado com as sobras.** Se o programa também veio do Nix ou do Home Manager, a pasta dele não aparece como sobra, em qualquer sistema.
+
+## 0.21.2
+
+Consertos que valem para todos os sistemas. O primeiro é o mais importante.
+
+- **Sem a senha, nada é apagado.** Com a senha errada, a Limpeza ainda esvaziava a lixeira e o que mais estivesse marcado. Atualizar tudo ainda mexia nos Flatpaks. Agora os dois param e dizem o motivo.
+- **O Histórico conta o que saiu** mesmo quando uma parte da limpeza falha.
+- **Registros antigos: sai só o que você viu.** Um arquivo antigo com registros recentes podia sair junto, sem estar na lista.
+- **Flatpak desligado não é Flatpak removido.** As pastas dos programas que continuam no computador ficam fora das sobras.
+- **Desligar na Inicialização agora vale em todo lugar.** No KDE, no Hyprland e em outros, o aplicativo continuava abrindo.
+- **Restaurar e remover avisam até terminar.** Um Flatpak da loja é baixado de novo ao restaurar, e a tela parecia travada.
+- **Zen e LibreWolf aparecem em Privacidade** também quando guardam os perfis em `~/.config`, como as versões novas fazem.
+- **Hyprland, sway e parecidos:** Processos não oferece mais encerrar a sua sessão.
+
 ## 0.21.1
 
 Consertos para quem baixa um `.flatpak` direto do site do programa.
