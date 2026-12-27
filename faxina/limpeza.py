@@ -728,6 +728,10 @@ def limpar(escolhidos):
     pastas = [*sempre_protegidas(), *config.protegidas()]
     if "sobras" in escolhidos and set(sobras(levantar=True)) - {i.nome for i in escolhidos["sobras"]}:
         raise NadaApagado("A lista de pacotes mudou desde a revisão. Tente de novo.")
+    if "pacotes" in escolhidos and fontes.base_arch():
+        vistos = {c for item in escolhidos["pacotes"] for c in item.caminhos}
+        if not vistos or vistos != set(arch.baixados_velhos()):
+            raise NadaApagado("A lista de pacotes baixados mudou ou não pôde ser conferida. Tente de novo.")
     # A senha vem primeiro: se ela não vier, nada é apagado.
     falha = ""
     comando = comando_raiz(set(escolhidos), [i.dados for i in escolhidos.get("snaps", [])])

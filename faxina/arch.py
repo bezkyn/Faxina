@@ -12,7 +12,6 @@ from urllib.parse import quote
 from . import fontes
 
 BANCO = "/var/lib/pacman/local"
-CACHE = "/var/cache/pacman/pkg"
 ARQUIVO_MORTO = "https://archive.archlinux.org/packages"
 NOME = re.compile(r"[A-Za-z0-9@_+][A-Za-z0-9@._+-]*")
 DONO = re.compile(r"^(/.+) is owned by (\S+) \S+$", re.M)
@@ -162,17 +161,34 @@ def partes_do_arquivo(caminho):
     return (partes[0], f"{partes[1]}-{partes[2]}") if len(partes) == 4 and base_ != os.path.basename(caminho) else None
 
 
-def baixados_velhos(cache=None):
+def pastas_do_pacman():
+    """O pacman lê os Include e devolve cada CacheDir na ordem de busca."""
+    r = fontes.rodar(["pacman-conf", "CacheDir"])
+    pastas = r.stdout.splitlines()
+    if r.returncode or not all(map(os.path.isabs, pastas)):
+        return []
+    return list(dict.fromkeys(map(os.path.normpath, pastas)))
+
+
+def baixados_velhos():
     """Instaladores de versões que não estão mais em uso. O da versão atual fica: é ele que permite o backup."""
     em_uso = {nome_do_arquivo(p) for p in instalados().values()}
-    return [c for c in glob.glob(f"{glob.escape(cache or CACHE)}/*.pkg.tar*")
-            if not c.endswith((".sig", ".part")) and FIM_DE_PACOTE.sub("", os.path.basename(c)) not in em_uso]
+    achados = []
+    for pasta in pastas_do_pacman():
+        try:
+            nomes = os.listdir(pasta)
+        except OSError:
+            return []  # O pacman limpa todas as pastas. Não ofereça uma revisão incompleta.
+        achados.extend(os.path.join(pasta, n) for n in nomes if ".pkg.tar" in n and not n.startswith(".")
+                       and not n.endswith((".sig", ".part")) and FIM_DE_PACOTE.sub("", n) not in em_uso)
+    return achados
 
 
-def achar_guardado(p, cache=None):
+def achar_guardado(p, pastas_pacman):
     """O arquivo do pacote já está no computador? Os da AUR ficam na pasta de quem os montou."""
     casa, nome = os.path.expanduser("~"), glob.escape(nome_do_arquivo(p))
-    pastas = [glob.escape(cache or CACHE), *(glob.escape(casa) + x for x in ("/.cache/yay/*", "/.cache/paru/clone/*", "/.cache/pikaur/pkg", "/.cache/pamac/*"))]
+    pastas = [glob.escape(pasta) for pasta in pastas_pacman]
+    pastas.extend(glob.escape(casa) + x for x in ("/.cache/yay/*", "/.cache/paru/clone/*", "/.cache/pikaur/pkg", "/.cache/pamac/*"))
     for pasta in pastas:
         for c in sorted(glob.glob(f"{pasta}/{nome}.pkg.tar*")):
             if FIM_DE_PACOTE.search(c) and not c.endswith((".sig", ".part")) and os.path.isfile(c) and not os.path.islink(c):
@@ -209,16 +225,17 @@ def buscar_no_arquivo_morto(p, pasta):
     return ""
 
 
-def guardar(app, outros, pasta, cache=None):
+def guardar(app, outros, pasta):
     """Põe em `pasta` o instalador de cada pacote que vai sair, na mesma versão."""
     todos = instalados()
     faltam, saem = [], [todos[n] for n in (app.id, *outros) if n in todos]
     if app.id not in todos:
         raise fontes.Falha("Este aplicativo já não está instalado.")
+    pastas = pastas_do_pacman()
     for p in saem:
         if "/" in nome_do_arquivo(p):
             faltam.append(p.nome)
-        elif achado := achar_guardado(p, cache):
+        elif achado := achar_guardado(p, pastas):
             shutil.copy2(achado, pasta)
             if os.path.isfile(achado + ".sig"):
                 shutil.copy2(achado + ".sig", pasta)
