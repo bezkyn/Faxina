@@ -79,7 +79,7 @@ class Fotografo:
             self.janela.mostrar_avancado(False)
             self.janela.abrir("limpeza")
             t = self.janela.telas
-            t["limpeza"].revisar([(c, limpeza.itens(c.id)) for c in limpeza.CATEGORIAS if c.marcada], None)
+            t["limpeza"].revisar([(c, limpeza.itens(c.id)) for c in limpeza.CATEGORIAS if c.marcada], None, limpeza.cache_que_fica())
             yield tema, "dialogo", nome_de_arquivo(len(secoes) + 1, "Revisão antes de apagar")
             self.fechar_dialogo()
             t["limpeza"].abrir_orfas()
