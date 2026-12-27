@@ -50,10 +50,10 @@ def icone_app(widget, icone, lado):
 MOSTRAR = 200  # itens por grupo na revisão
 
 
-def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, selecionavel=False, ao_confirmar=None, tamanhos=None, atomicos=(), rotulos_grupo=None):
+def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, selecionavel=False, ao_confirmar=None, tamanhos=None, atomicos=(), rotulos_grupo=None, ficam=()):
     """Mostra o que vai ser apagado antes de apagar.
 
-    Cada grupo é (ícone, nome, descrição, valor, [(título, detalhe, valor)]).
+    Cada grupo é (ícone, nome, descrição, valor, [(título, detalhe, valor)]). `ficam` é o que não vai ser apagado, no mesmo formato dos itens.
     Com `selecionavel=True`, permite marcar/desmarcar itens (exceto índices em `atomicos`)
     e chama `ao_confirmar({indice_grupo: set_de_indices_marcados})`.
     """
@@ -187,6 +187,15 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
             caixas_extra.append(None)
         corpo.append(grupo)
     tudo.append(corpo)
+    if ficam:
+        tudo.append(texto("Não vai ser apagado", "secao", xalign=0))
+        corpo = lista()
+        for titulo, detalhe, quanto in ficam[:MOSTRAR]:
+            linha = Adw.ActionRow(title=esc(titulo), subtitle=esc(detalhe), subtitle_selectable=True)
+            linha.add_prefix(Gtk.Image(icon_name="ph-lock-simple-symbolic", pixel_size=20, css_classes=["bom"]))
+            linha.add_suffix(texto(quanto, "apoio", "numero"))
+            corpo.append(linha)
+        tudo.append(corpo)
     tela.set_content(pagina(tudo, 512))
 
     pe = coluna(12, margin_top=12, margin_bottom=16, margin_start=24, margin_end=24)
@@ -261,7 +270,7 @@ class Limpeza(Adw.Bin):
             secao.append(corpos[nome])
             tudo.append(secao)
             self.secoes[nome] = secao
-        for c in limpeza.CATEGORIAS:
+        for c in limpeza.categorias():
             linha = Adw.ActionRow(title=c.nome, subtitle=c.descricao)
             linha.add_prefix(Gtk.Image(icon_name=c.icone, pixel_size=22))
             valor = texto("", "apoio", "numero")
@@ -273,7 +282,7 @@ class Limpeza(Adw.Bin):
             corpos[c.grupo].append(linha)
             self.linhas[c.id] = linha
             self.caixas[c.id], self.valores[c.id] = caixa, valor
-        self._atualizar_disponibilidade({c.id: c.id not in limpeza.DINAMICAS for c in limpeza.CATEGORIAS})
+        self._atualizar_disponibilidade({c.id: c.id not in limpeza.DINAMICAS for c in limpeza.categorias()})
 
         secao, corpo = coluna(10), lista()
         secao.append(texto("Programas que você já removeu", "secao", xalign=0))
@@ -335,7 +344,7 @@ class Limpeza(Adw.Bin):
 
     def _atualizar_disponibilidade(self, disponiveis=None):
         visiveis = {nome: 0 for nome in limpeza.GRUPOS}
-        for c in limpeza.CATEGORIAS:
+        for c in limpeza.categorias():
             ativa = disponiveis[c.id] if disponiveis is not None else limpeza.disponivel(c.id)
             self.linhas[c.id].set_visible(ativa)
             if ativa:
@@ -364,7 +373,7 @@ class Limpeza(Adw.Bin):
                 self._atualizar_disponibilidade(disponiveis)
             finally:
                 self._ajustando_selecao = False
-            for c in limpeza.CATEGORIAS:
+            for c in limpeza.categorias():
                 if c.id == "configs_deb":
                     n = contagens.get(c.id, 0)
                     self.valores[c.id].set_label("1 pacote" if n == 1 else f"{n} pacotes")
@@ -380,7 +389,7 @@ class Limpeza(Adw.Bin):
         disponiveis = getattr(self, "disponiveis", None)
         self._ajustando_selecao = True
         try:
-            for c in limpeza.CATEGORIAS:
+            for c in limpeza.categorias():
                 if padrao:
                     ativa = bool(disponiveis.get(c.id, False)) if disponiveis else (c.id not in limpeza.DINAMICAS)
                     ativo = c.marcada if ativa else False
@@ -392,7 +401,7 @@ class Limpeza(Adw.Bin):
         self.somar()
 
     def escolhidas(self):
-        return [c for c in limpeza.CATEGORIAS if self.linhas[c.id].get_visible() and self.caixas[c.id].get_active()]
+        return [c for c in limpeza.categorias() if self.linhas[c.id].get_visible() and self.caixas[c.id].get_active()]
 
     def somar(self):
         if not self.tamanhos:
@@ -412,9 +421,15 @@ class Limpeza(Adw.Bin):
         if not escolhidas or self.janela.ocupado:
             return
         self.janela.esperar(True)
-        em_segundo_plano(lambda: [(c, limpeza.itens(c.id)) for c in escolhidas], self.revisar)
+        ficam = []
 
-    def revisar(self, grupos, erro):
+        def juntar():
+            if any(c.id == "cache" for c in escolhidas):
+                ficam.extend(limpeza.cache_que_fica())
+            return [(c, limpeza.itens(c.id)) for c in escolhidas]
+        em_segundo_plano(juntar, lambda grupos, erro: self.revisar(grupos, erro, ficam))
+
+    def revisar(self, grupos, erro, ficam=()):
         """Mostra item por item o que vai ser apagado, antes de apagar."""
         self.janela.esperar(False)
         if erro:
@@ -457,7 +472,8 @@ class Limpeza(Adw.Bin):
             self.janela, resumo_inicial, partes, aviso,
             rotulo_inicial, lambda: None,
             selecionavel=True, tamanhos=tamanhos_grupos, atomicos=atomicos, rotulos_grupo=rotulos_grupo,
-            ao_confirmar=lambda sel: (f := filtrar(sel)) and self.limpar(f, sum(i.tamanho for _, its in f for i in its), antes_por_cat))
+            ao_confirmar=lambda sel: (f := filtrar(sel)) and self.limpar(f, sum(i.tamanho for _, its in f for i in its), antes_por_cat),
+            ficam=[(i.nome, f"{i.detalhe}\n{i.local}", fontes.tamanho_legivel(i.tamanho)) for i in ficam])
 
     def varrer(self, grupos):
         """Troca a lista pela vassoura enquanto a limpeza acontece."""
@@ -488,11 +504,16 @@ class Limpeza(Adw.Bin):
                 voltar()
             if isinstance(erro, fontes.Cancelado):
                 self.janela.avisar("Limpeza cancelada")
+            elif isinstance(erro, limpeza.NadaApagado):
+                self.janela.mostrar_erro("A limpeza não começou", str(erro))
             elif erro:
                 self.janela.mostrar_erro("A limpeza não terminou", str(erro))
 
             def contar(tamanhos):
                 if erro:
+                    livre, saiu = limpeza.o_que_saiu(grupos, tamanhos)
+                    if livre and not isinstance(erro, (fontes.Cancelado, limpeza.NadaApagado)):
+                        self.janela.registrar(historico.LIMPEZA, f"Liberou {tamanho(livre)}", ", ".join(saiu))
                     return
                 if antes_por_cat:
                     livre = sum(
@@ -607,6 +628,9 @@ class Aplicativos(Adw.Bin):
         self.estado = texto("Procurando aplicativos…", "apoio", margin_top=28)
         tudo.append(self.cartao_apps)
         tudo.append(self.estado)
+        if fontes.base_nixos():
+            tudo.append(texto("Os programas que vêm da configuração do NixOS ou do Home Manager não aparecem aqui. Para tirar um deles, mude a configuração.",
+                              "apoio", "menor", wrap=True, justify=Gtk.Justification.CENTER))
         self.pilha = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120, vhomogeneous=False, hhomogeneous=False)
         self.pilha.add_named(pagina(tudo, 696), "lista")
         self.instalar = Instalar(janela, self.ao_inicio)
@@ -810,8 +834,7 @@ class Aplicativos(Adw.Bin):
 
     def remover(self, app, apagar_dados, esperados, guardar, restos=()):
         self.janela.trabalhar(True)
-        if guardar:
-            self.janela.avisar(f"Fazendo backup de {app.nome}…")
+        aviso = self.janela.avisar((f"Fazendo backup de {app.nome} e removendo." if guardar else f"Removendo {app.nome}.") + " Pode levar alguns minutos.", fica=True)
 
         nome_da_copia = []
 
@@ -834,6 +857,7 @@ class Aplicativos(Adw.Bin):
 
         def pronto(ficaram, erro):
             self.janela.trabalhar(False)
+            aviso.dismiss()
             if isinstance(erro, SemBackup):
                 self.janela.perguntar("O backup não deu certo", f"{erro}\n\n{app.nome} continua instalado.", "Remover sem backup",
                                       lambda: self.remover(app, apagar_dados, esperados, False, restos))
@@ -870,8 +894,9 @@ class Aplicativos(Adw.Bin):
             for b in guardados:
                 corpo.append(self.linha_backup(b, dialogo))
             tudo.append(corpo)
-            tudo.append(texto("Flatpak e Snap são baixados de novo ao restaurar, na versão mais recente. "
-                              "O backup guarda os dados deles que seriam apagados.",
+            tudo.append(texto("Flatpak e Snap da loja são baixados de novo ao restaurar, na versão mais recente. "
+                              "O backup guarda os dados deles que seriam apagados. "
+                              "O Flatpak que veio de um arquivo é guardado inteiro.",
                               "apoio", "menor", wrap=True, justify=Gtk.Justification.CENTER))
         else:
             tudo.append(texto("Nenhum backup ainda. Ao remover um aplicativo, deixe marcada a opção de fazer backup.",
@@ -911,10 +936,12 @@ class Aplicativos(Adw.Bin):
         if self.janela.ocupado:
             return
         self.janela.trabalhar(True)
-        self.janela.avisar(f"Restaurando {b.app.nome}…")
+        como = "Ele é baixado de novo e pode" if b.baixa_de_novo else "Pode"
+        aviso = self.janela.avisar(f"Restaurando {b.app.nome}. {como} levar alguns minutos.", fica=True)
 
         def pronto(_resultado, erro):
             self.janela.trabalhar(False)
+            aviso.dismiss()
             if isinstance(erro, fontes.Cancelado):
                 self.janela.avisar("Restauração cancelada")
             elif erro:

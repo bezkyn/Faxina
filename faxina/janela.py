@@ -31,6 +31,11 @@ AVANCADO = [("processos", "pulse", "Processos"), ("servicos", "gear-six", "Servi
             ("computador", "desktop", "Este computador")]
 
 
+def avancado():
+    """As telas avançadas que servem neste sistema. No NixOS, a origem dos programas é a configuração."""
+    return [item for item in AVANCADO if item[0] != "repositorios" or not fontes.base_nixos()]
+
+
 class Janela(Adw.ApplicationWindow):
     __gtype_name__ = "FaxinaJanela"
 
@@ -66,7 +71,7 @@ class Janela(Adw.ApplicationWindow):
             self.menu.append(self.criar_item(*item))
         self.cabeca = self.criar_cabeca()
         self.menu.append(self.cabeca)
-        for item in AVANCADO:
+        for item in avancado():
             linha = self.criar_item(*item)
             linha.set_visible(False)
             self.avancadas.append(linha)
@@ -219,16 +224,25 @@ class Janela(Adw.ApplicationWindow):
     def ao_fechar(self, *_):
         """Fechar no meio poderia interromper a instalação pela metade."""
         if self.alterando:
-            self.avisar("Espere terminar antes de fechar")
+            # Na frente do aviso da própria tarefa, que só sai quando ela termina.
+            self.avisar("Espere terminar antes de fechar", na_frente=True)
         return self.alterando
 
-    def avisar(self, mensagem, acao="", fazer=None):
+    def avisar(self, mensagem, acao="", fazer=None, fica=False, na_frente=False):
+        """Com `fica`, o aviso não some sozinho: quem chamou o tira com `dismiss()` quando a tarefa termina."""
         aviso = Adw.Toast(title=esc(mensagem))
+        if fica:
+            # Frase comprida, que na janela estreita seria cortada. A altura do aviso sai da largura que o texto pede, não da que ele recebe.
+            aviso.set_custom_title(texto(mensagem, "heading", wrap=True, max_width_chars=34, xalign=0, margin_top=8, margin_bottom=8))
+            aviso.set_timeout(0)
+        if na_frente:
+            aviso.set_priority(Adw.ToastPriority.HIGH)
         if acao:
             aviso.set_button_label(acao)
             aviso.set_timeout(12)  # tempo de ler e decidir
             aviso.connect("button-clicked", lambda *_: fazer())
         self.avisos.add_toast(aviso)
+        return aviso
 
     def registrar(self, tipo, titulo, detalhe="", itens=(), backup=""):
         """Guarda no histórico o que acabou de ser feito."""
@@ -324,7 +338,7 @@ class Aplicativo(Adw.Application):
             janela.abrir(self.inicial)
             self.inicial = ""
         if self.autoteste:
-            self.passos, self.atual = iter([m[0] for m in MENU + AVANCADO]), None
+            self.passos, self.atual = iter([m[0] for m in MENU + avancado()]), None
             for antiga in glob.glob(os.path.join(TELAS, "*.png")):
                 os.unlink(antiga)
             self.voltas = self.tentativas = 0
@@ -367,7 +381,7 @@ class Aplicativo(Adw.Application):
                 contagem[linha.app.tipo] = contagem.get(linha.app.tipo, 0) + 1
             print("Aplicativos encontrados:", contagem)
             print("Inicialização:", len(janela.telas["inicio"].itens))
-            self.falhou = not contagem or not janela.telas["limpeza"].tamanhos
+            self.falhou = (not contagem and not fontes.base_nixos()) or not janela.telas["limpeza"].tamanhos
         else:
             tela = janela.telas.get(self.atual)
             if (tela and getattr(tela, "lendo", False) and self.tentativas < 25) or not self.fotografar(janela, self.atual):
@@ -429,7 +443,7 @@ class Aplicativo(Adw.Application):
             janela.abrir("limpeza")
             self.atual = "revisao"
             limpar = janela.telas["limpeza"]
-            dialogo = limpar.revisar([(c, limpeza.itens(c.id)) for c in limpeza.CATEGORIAS], None)
+            dialogo = limpar.revisar([(c, limpeza.itens(c.id)) for c in limpeza.categorias()], None)
             self.abertos = [dialogo] if dialogo is not None else []
             return GLib.SOURCE_CONTINUE
         if proximo is None:

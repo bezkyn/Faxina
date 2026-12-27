@@ -37,6 +37,7 @@ Categorias que não se aplicam ao sistema ou às ferramentas instaladas ficam oc
 - Modelos de inteligência artificial: huggingface, torch, whisper, ollama, lm-studio, gpt4all e kagglehub. São grandes e demoram para baixar.
 - A pasta do rclone, que pode ter arquivos seus ainda a caminho da nuvem.
 - Os navegadores de teste do Playwright.
+- **Pastas com um programa dentro.** Alguns programas se instalam no cache. Se um atalho, um comando, algo que abre junto com o computador ou um programa aberto depende da pasta, ela fica, e a revisão mostra qual programa precisa dela.
 - Qualquer pasta que você colocar em **Preferências > Pastas protegidas**.
 
 ### Sobras de programas removidos
@@ -48,6 +49,9 @@ Uma pasta só aparece quando dá para provar que ela sobrou:
 - **Flatpak e Snap:** cada programa tem uma pasta com o próprio nome. Se ele não está instalado, a pasta sobrou. Se o Flatpak ou o Snap não responder, o Faxina não mostra nada.
 - **Programas do sistema:** o apt, o dnf5 ou o pacman anotou que aquele programa foi removido, a pasta tem exatamente o mesmo nome, e nada que ficou instalado usa esse nome.
 - **AppImage e instalados à mão:** só os que você removeu pelo próprio Faxina.
+- **NixOS:** só as de Flatpak e Snap. Ele não anota quais programas saíram, então o Faxina deixa as outras pastas quietas.
+
+Se o mesmo programa veio do Nix ou do Home Manager, em qualquer sistema, a pasta dele também fica.
 
 **Fica de fora:** o que mudou depois da remoção, porque alguém ainda usa; pastas de uso geral, como as do tema e das senhas do sistema; e as suas pastas protegidas.
 

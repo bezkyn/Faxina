@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from urllib.parse import unquote
 
-from . import arch, config, fontes
+from . import arch, config, fontes, nix, processos
 from .fontes import Cancelado, Falha, ler_desktop, resumo_erro, rodar
 
 
@@ -65,6 +65,9 @@ NAO_VOLTAM = ("rclone", "ms-playwright")
 # Em uso pela sessão, com categoria própria, ou índice de busca de arquivos, que leva horas para ser refeito.
 CACHE_MANTIDO = ("thumbnails", "tracker", "localsearch", "keyring", "ibus", "gvfs", "dconf")
 
+# Pela última anotação, como na lista. O journalctl --vacuum-time conta pela primeira, e levaria registros de ontem.
+TIRAR_REGISTROS = "find /var/log/journal -xdev -mindepth 2 -maxdepth 2 -type f -name '*@*.journal*' -mtime +6 -delete || r=1"
+
 # Textos fixos. Argumentos validados (revisões de Snap e pacotes .deb) entram sempre fora do texto.
 COMANDOS_RAIZ = {
     "sobras": "/usr/bin/apt-get -o DPkg::Lock::Timeout=30 autoremove -y || r=1",
@@ -72,7 +75,7 @@ COMANDOS_RAIZ = {
     "configs_deb": 'for p in "$@"; do s=$(/usr/bin/dpkg-query -W -f=\'${db:Status-Abbrev}\' -- "$p" 2>/dev/null) || continue; case "$s" in rc|rc\\ *) /usr/bin/dpkg --purge -- "$p" || r=1;; esac; done',
     "pacotes": "/usr/bin/apt-get -o DPkg::Lock::Timeout=30 clean || r=1",
     "falhas": "/usr/bin/find /var/crash -xdev -mindepth 1 -maxdepth 1 -type f -delete || r=1",
-    "registros": "/usr/bin/journalctl --vacuum-time=7d || r=1",
+    "registros": "/usr/bin/" + TIRAR_REGISTROS,
 }
 NOME_DEB = re.compile(r"^[a-z0-9][a-z0-9+.-]*(?::[a-z0-9]+(?:-[a-z0-9]+)*)?$")
 NOME_SNAP = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
@@ -112,7 +115,12 @@ COMANDOS_RAIZ_FEDORA = {
     "pacotes": "/usr/bin/dnf5 clean packages || r=1",
     "falhas": "/usr/bin/find /var/lib/systemd/coredump -xdev -mindepth 1 -maxdepth 1 -type f -delete || r=1",
 }
-
+# No NixOS nada fica em /usr/bin. O que sobra de programas é da loja do Nix, que tem as próprias regras.
+COMANDOS_RAIZ_NIXOS = {
+    "falhas": nix.PROGRAMAS + "/bin/find /var/lib/systemd/coredump -xdev -mindepth 1 -maxdepth 1 -type f -delete || r=1",
+    "registros": nix.PROGRAMAS + "/bin/" + TIRAR_REGISTROS,
+}
+FORA_DO_NIXOS = ("pacotes", "sobras", "snaps")
 
 RAIZ = {c.id for c in CATEGORIAS if c.raiz}
 # Categorias limpas em bloco único (sem desmarcar itens individuais).
@@ -145,6 +153,11 @@ def filtrar_escolhidos(grupos, selecao):
             if escolhidos:
                 filtrados.append((cat, escolhidos))
     return filtrados
+
+
+def categorias():
+    """As que existem neste sistema."""
+    return [c for c in CATEGORIAS if c.id not in FORA_DO_NIXOS] if fontes.base_nixos() else CATEGORIAS
 
 
 def casa(*partes):
@@ -228,7 +241,7 @@ def alvos(cat):
     if cat == "miniaturas":
         return dentro(os.path.join(pasta_cache(), "thumbnails"))
     if cat == "falhas":
-        pasta = "/var/lib/systemd/coredump" if fontes.base_arch() or (fontes.base_fedora() and not fontes.base_debian()) else "/var/crash"
+        pasta = "/var/lib/systemd/coredump" if fontes.base_arch() or fontes.base_nixos() or (fontes.base_fedora() and not fontes.base_debian()) else "/var/crash"
         return [c for c in dentro(pasta) if os.path.isfile(c) and not os.path.islink(c)]
     if cat == "registros":
         limite = time.time() - 7 * 86400
@@ -485,6 +498,71 @@ def mantivel(caminho):
 
 # ---------- pastas protegidas ----------
 
+# Onde ficam os comandos, os atalhos e o que abre sozinho. Alguns programas moram no cache, e só isto aponta para eles.
+APONTAM = (".local/bin", "bin", ".local/share/applications", ".config/autostart", ".config/systemd/user", ".config/systemd/user/*.wants",
+           "Applications", "AppImages", "Aplicativos", ".local/opt", "opt", "")
+
+
+def _donos_do_cache(texto):
+    """Nomes das pastas do cache que um atalho ou roteiro cita, escritas de qualquer jeito: ~, $HOME, $XDG_CACHE_HOME ou por extenso."""
+    return set(re.findall(r"(?:\.cache\}?|XDG_CACHE_HOME\}?|" + re.escape(pasta_cache()) + r")[\"']?/+[\"']?([\w.@+-]+)", texto))
+
+
+def _saltos(link):
+    """Todos os lugares por onde um link passa até o destino."""
+    vistos = []
+    while os.path.islink(link) and link not in vistos and len(vistos) < 40:
+        vistos.append(link)
+        link = os.path.normpath(os.path.join(os.path.realpath(os.path.dirname(link)), os.readlink(link)))
+    return [*vistos[1:], link, os.path.realpath(link)]
+
+
+def cache_em_uso(raiz="/proc"):
+    """{pasta do cache: quem precisa dela}. São pastas que parecem cache, mas têm um programa dentro."""
+    from . import espaco  # ele usa coisas daqui
+    base = pasta_cache()
+    bases = {os.path.abspath(base), os.path.realpath(base)}
+    achadas = {}
+
+    def anotar(caminho, quem):
+        for b in bases:
+            if caminho.startswith(b + os.sep):
+                achadas.setdefault(os.path.join(base, os.path.relpath(caminho, b).split(os.sep)[0]), quem)
+
+    pastas = [p for a in APONTAM for p in glob.glob(casa(a) if a else casa())]
+    pastas += [*espaco.pastas_do_usuario({"DESKTOP": "Área de trabalho"}).values(), "/usr/local/bin"]
+    for pasta in dict.fromkeys(pastas):
+        for c in dentro(pasta):
+            nome = os.path.basename(c)
+            try:
+                if os.path.islink(c):
+                    for salto in _saltos(c):
+                        anotar(salto, nome)
+                if pasta == casa() or not os.path.isfile(c) or os.path.getsize(c) > 256 * 1024:
+                    continue
+                with open(c, encoding="utf-8", errors="replace") as arq:
+                    texto = arq.read()
+            except OSError:
+                continue
+            if citadas := _donos_do_cache(texto):
+                quem = ler_desktop(c).get("Name") or nome if c.endswith(".desktop") else nome
+                for x in citadas - {".", ".."}:
+                    anotar(os.path.join(os.path.abspath(base), x), quem)
+    for exe in glob.glob(f"{raiz}/[0-9]*/exe"):
+        try:
+            alvo = os.readlink(exe)
+        except OSError:
+            continue  # de outra pessoa, ou já fechou
+        anotar(alvo.removesuffix(" (deleted)"), os.path.basename(alvo))
+    return {c: quem for c, quem in achadas.items() if os.path.lexists(c)}
+
+
+def cache_que_fica():
+    """O que a revisão mostra que não vai sair."""
+    return sorted((Item(os.path.basename(c), f"O programa “{quem}” precisa desta pasta para abrir", ocupado(c), [c]) for c, quem in cache_em_uso().items() if mantivel(c)),
+                  key=lambda i: -i.tamanho)
+
+
 def sempre_protegidas():
     bases = list(dict.fromkeys((pasta_cache(), casa(".cache"))))
     return [os.path.join(b, n) for b in bases for n in (*MODELOS, *NAO_VOLTAM)]
@@ -660,6 +738,10 @@ def flatpaks_sem_uso(levantar=False):
     return achados
 
 
+class NadaApagado(Falha):
+    """A limpeza parou antes de apagar qualquer coisa, em geral porque a autorização não veio."""
+
+
 def tirar_flatpaks(itens_, escopos=("system", "user"), conferido=False):
     """Remove só as peças que estavam na revisão e que continuam sem uso."""
     escopos_set = set(escopos)
@@ -672,7 +754,7 @@ def tirar_flatpaks(itens_, escopos=("system", "user"), conferido=False):
         if refs := [ref for o, ref in querem if o == onde]:
             r = rodar(["flatpak", "uninstall", "-y", "--noninteractive", f"--{onde}", *(f"runtime/{ref}" for ref in refs)], tempo=None)
             if onde == "system" and _flatpak_cancelado(r):
-                raise Cancelado()
+                raise NadaApagado("O sistema não autorizou tirar as Peças do Flatpak sem uso. Para limpar o resto, desmarque essa opção.")
             if r.returncode != 0:
                 raise Falha("O Flatpak não conseguiu tirar as peças sem uso. " + resumo_erro(r))
 
@@ -850,7 +932,7 @@ def rodando(nomes, raiz="/proc"):
     for pid in filter(str.isdigit, os.listdir(raiz)):
         try:
             with open(f"{raiz}/{pid}/comm", encoding="utf-8", errors="replace") as arq:
-                if arq.read().strip() in nomes:
+                if processos.nome_do_processo(arq.read().strip()) in nomes:
                     return True
         except OSError:
             continue
@@ -859,8 +941,8 @@ def rodando(nomes, raiz="/proc"):
 
 def editar(nome, caminho):
     """Tira os recentes de dentro das preferências do programa. Aberto, ele gravaria tudo de volta."""
-    _, processos, tirar, _ = next(e for e in EDITAVEIS if e[0] == nome)
-    if rodando(processos) or os.path.islink(caminho):
+    _, executaveis, tirar, _ = next(e for e in EDITAVEIS if e[0] == nome)
+    if rodando(executaveis) or os.path.islink(caminho):
         return False
     novo = caminho + ".faxina"
     try:
@@ -903,7 +985,7 @@ def itens(cat):
     elif cat == "atalhos":
         for c in glob.glob(os.path.join(pasta_dados(), "applications", "*.desktop")):
             d = ler_desktop(c)
-            if quebrado(d):
+            if quebrado(d) and not nix.da_loja(c):
                 achados.append(Item(d.get("Name") or os.path.basename(c), "Abria: " + d["Exec"], ocupado(c), [c]))
     elif cat == "lixeira":
         achados = itens_da_lixeira(pasta_lixeira())
@@ -936,7 +1018,7 @@ def itens(cat):
                 partes = [c for c in dentro(pasta) if mantivel(c) and os.path.basename(c) not in ("tmp", *MODELOS)]
                 if partes:
                     achados.append(Item(pasta.split(os.sep)[-2], "Cache do Flatpak", sum(map(ocupado, partes)), partes, curto(pasta)))
-    pastas = [*sempre_protegidas(), *config.protegidas()]
+    pastas = [*sempre_protegidas(), *config.protegidas(), *(cache_em_uso() if cat == "cache" else ())]
     if cat not in RAIZ:
         achados = [i for i in achados if not any(e_protegido(c, pastas) for c in i.caminhos)]
     return sorted(achados, key=lambda i: (-i.tamanho, i.nome.casefold()))
@@ -1088,7 +1170,7 @@ def _medir_com_disponibilidade():
     usar_padrao = disponivel is _disponivel_padrao
     for c in CATEGORIAS:
         if usar_padrao:
-            if not _disponivel_estatico(c.id):
+            if (fontes.base_nixos() and c.id in FORA_DO_NIXOS) or not _disponivel_estatico(c.id):
                 tamanhos[c.id], contagens[c.id], disponiveis[c.id] = 0, 0, False
                 continue
             achados = itens(c.id)
@@ -1120,7 +1202,9 @@ def comando_raiz(ids, snaps=(), configs=()):
     """Junta o que precisa de senha em um pedido só."""
     fedora = fontes.base_fedora() and not fontes.base_debian()
     tabela = {**COMANDOS_RAIZ, **(COMANDOS_RAIZ_ARCH if fontes.base_arch() else COMANDOS_RAIZ_FEDORA if fedora else {})}
-    if fedora or fontes.base_arch():
+    if fontes.base_nixos():
+        tabela = COMANDOS_RAIZ_NIXOS
+    if fedora or fontes.base_arch() or fontes.base_nixos():
         tabela.pop("configs_deb", None)
     snaps_validos = [
         (par[0], par[1]) for par in snaps
@@ -1144,54 +1228,59 @@ def comando_raiz(ids, snaps=(), configs=()):
         if "snaps" in ativas and "snaps" in tabela:
             argumentos.append("--")
         argumentos += configs_validos
-    preparo = "trap '' PIPE; r=0; " if fedora or fontes.base_arch() else "trap '' PIPE; export DEBIAN_FRONTEND=noninteractive; r=0; "
+    preparo = "trap '' PIPE; r=0; " if fedora or fontes.base_arch() or fontes.base_nixos() else "trap '' PIPE; export DEBIAN_FRONTEND=noninteractive; r=0; "
     return ["pkexec", "/bin/sh", "-c", preparo + "; ".join(partes) + "; exit $r", "faxina", *argumentos] if partes else []
+
+
+def o_que_saiu(grupos, tamanhos):
+    """(bytes, nomes) das categorias que diminuíram, pela medida nova. Conta só o que saiu mesmo."""
+    saiu = [(c.nome, max(0, sum(i.tamanho for i in itens) - tamanhos[c.id])) for c, itens in grupos]
+    return sum(n for _, n in saiu), [nome for nome, n in saiu if n]
 
 
 def limpar(escolhidos):
     """Recebe {categoria: itens mostrados na revisão}. Devolve quantos não puderam ser apagados."""
     pastas = [*sempre_protegidas(), *config.protegidas()]
     if "sobras" in escolhidos and set(sobras(levantar=True)) - {i.nome for i in escolhidos["sobras"]}:
-        raise Falha("A lista de pacotes mudou desde a revisão. Tente de novo.")
+        raise NadaApagado("A lista de pacotes mudou desde a revisão. Tente de novo.")
     nomes_configs = [i.nome for i in escolhidos.get("configs_deb", [])]
     if "configs_deb" in escolhidos:
         if not nomes_configs or any(not NOME_DEB.fullmatch(n) for n in nomes_configs):
-            raise Falha("A lista de configurações residuais é inválida. Tente de novo.")
+            raise NadaApagado("A lista de configurações residuais é inválida. Tente de novo.")
         atuais_configs = set(configs_deb(levantar=True))
         if atuais_configs - set(nomes_configs):
-            raise Falha("A lista de configurações residuais mudou desde a revisão. Tente de novo.")
+            raise NadaApagado("A lista de configurações residuais mudou desde a revisão. Tente de novo.")
         nomes_configs = [n for n in nomes_configs if n in atuais_configs]
     flatpaks_escolhidos = escolhidos.get("flatpaks") or []
-    if flatpaks_escolhidos:
-        ainda_fp = {(onde, ref) for onde, ref, *_ in flatpaks_sem_uso(levantar=True)}
-        if {i.dados for i in flatpaks_escolhidos} - ainda_fp:
-            raise Falha("Algumas peças do Flatpak voltaram a ser usadas desde a revisão. Tente de novo.")
-    # A senha vem primeiro: se for cancelada, nada é apagado.
-    # flatpak --system roda antes do pkexec para que negação Polkit não apague configs_deb antes do Cancelado.
+    # A senha vem primeiro: se ela não vier, nada é apagado.
     falha = ""
     restaram = 0
-    fez_flatpak_sys = False
-    if any(i.dados[:1] == ("system",) for i in flatpaks_escolhidos):
-        try:
-            tirar_flatpaks(flatpaks_escolhidos, escopos=("system",), conferido=True)
-            fez_flatpak_sys = True
-        except Falha as e:
-            falha = f"{falha} {e}".strip()
     comando = comando_raiz(set(escolhidos), [i.dados for i in escolhidos.get("snaps", [])], nomes_configs)
     if comando:
         r = rodar(comando, tempo=None)
         if r.returncode == 126:
-            if not fez_flatpak_sys and not falha:
-                raise Cancelado()
-            falha = f"{falha} Você cancelou o restante da limpeza.".strip()
-            raise Falha("Os itens do sistema não foram todos limpos. " + falha)
+            raise Cancelado()
+        if r.returncode == 127:  # é sempre do pkexec, antes de rodar: o roteiro só sai com 0 ou 1
+            raise NadaApagado(resumo_erro(r) + " Nada foi apagado.")
         if r.returncode != 0:
-            falha = f"{falha} {resumo_erro(r)}".strip()  # o resto da limpeza não depende disto
-    if any(i.dados[:1] == ("user",) for i in flatpaks_escolhidos):
-        try:
-            tirar_flatpaks(flatpaks_escolhidos, escopos=("user",), conferido=False)
-        except Falha as e:
-            falha = f"{falha} {e}".strip()
+            falha = resumo_erro(r)  # o resto da limpeza não depende disto
+    if escolhidos.get("cache"):
+        pastas += cache_em_uso()  # pode ter mudado desde a revisão
+    if flatpaks_escolhidos:
+        if any(i.dados[:1] == ("system",) for i in flatpaks_escolhidos):
+            try:
+                tirar_flatpaks(flatpaks_escolhidos, escopos=("system",))
+            except NadaApagado as e:
+                if not comando:
+                    raise NadaApagado(f"{e} Nada foi apagado.") from e
+                raise Falha(f"{falha} {e} O resto ficou como estava.".strip()) from e
+            except Falha as e:
+                falha = f"{falha} {e}".strip()
+        if any(i.dados[:1] == ("user",) for i in flatpaks_escolhidos):
+            try:
+                tirar_flatpaks(flatpaks_escolhidos, escopos=("user",), conferido=False)
+            except Falha as e:
+                falha = f"{falha} {e}".strip()
     for cat in CATEGORIAS:
         if not cat.raiz and cat.id != "flatpaks":
             # Só o que a pessoa viu: o que chegou depois à lixeira fica.

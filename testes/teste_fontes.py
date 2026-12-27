@@ -22,7 +22,7 @@ from unittest import mock
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-from faxina import appimage, arch, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, instalador, lembrete, lentidao, limpeza, mapa, maquina, metadados, navegadores, novaversao, orfas, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
+from faxina import appimage, arch, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, instalador, lembrete, lentidao, limpeza, mapa, maquina, metadados, navegadores, nix, novaversao, orfas, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
 
 
 def resposta(codigo=0, saida="", erro=""):
@@ -35,7 +35,8 @@ def gravar(caminho, conteudo):
         arq.write(conteudo if isinstance(conteudo, bytes) else conteudo.encode())
 
 
-arch.base = lambda: False  # os testes imitam outros sistemas, e também rodam dentro de um Arch
+e_nixos = nix.base
+arch.base = nix.base = lambda: False  # os testes imitam outros sistemas, e também rodam dentro de um Arch e de um NixOS
 
 
 class Leitura(unittest.TestCase):
@@ -395,6 +396,46 @@ class Limpeza(unittest.TestCase):
             self.assertRaises(f.Cancelado, limpeza.limpar, {"pacotes": [], "lixeira": [limpeza.Item("a", "", 1, ["/nada"])]})
             apagar.assert_not_called()
 
+    def test_sem_autorizacao_nao_apaga_nada(self):
+        """O pkexec sai com 127 sem rodar nada: senha errada, nenhuma janela para pedir ou nem ele instalado."""
+        lixo = {"falhas": [], "lixeira": [limpeza.Item("a", "", 1, ["/nada"])], "flatpaks": [limpeza.Item("b", "", 1, dados=("user", "org.x.Y"))]}
+        for erro, frase in (("Error executing command as another user: Not authorized\n\nThis incident has been reported.\n", "A senha não foi aceita"),
+                            ("Error creating textual authentication agent: Error opening current controlling terminal for the process (`/dev/tty'): "
+                             "No such device or address\n", "não abriu a janela da senha.*Sair da conta e entrar de novo"),
+                            ("Error executing command as another user: No authentication agent found.\n", "não abriu a janela da senha"),
+                            ("pkexec não está instalado", "pkexec não está instalado")):
+            with mock.patch.object(limpeza, "rodar", return_value=resposta(127, erro=erro)) as rodar, \
+                    mock.patch.object(limpeza, "tirar_flatpaks") as flatpaks, mock.patch.object(limpeza, "apagar") as apagar:
+                self.assertRaisesRegex(limpeza.NadaApagado, f"{frase}.*Nada foi apagado", limpeza.limpar, lixo)
+                self.assertEqual(rodar.call_count, 1)
+                flatpaks.assert_not_called()
+                apagar.assert_not_called()
+
+    def test_flatpak_sem_autorizacao_tambem_para(self):
+        """O Flatpak pede a própria autorização para o que é do sistema."""
+        lixo = {"lixeira": [limpeza.Item("a", "", 1, ["/nada"])], "flatpaks": [limpeza.Item("b", "", 1, dados=("system", "org.x.Y"))]}
+        nao = resposta(1, erro="error: Flatpak system operation Uninstall not allowed for user\n")
+        sem_uso = mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=[("system", "org.x.Y")])
+        with sem_uso, mock.patch.object(limpeza, "rodar", return_value=nao), mock.patch.object(limpeza, "apagar") as apagar:
+            self.assertRaisesRegex(limpeza.NadaApagado, "Peças do Flatpak.*Nada foi apagado", limpeza.limpar, lixo)
+            apagar.assert_not_called()
+        with sem_uso, mock.patch.object(limpeza, "rodar", side_effect=[resposta(0), nao]), mock.patch.object(limpeza, "apagar") as apagar:
+            with self.assertRaisesRegex(f.Falha, "Peças do Flatpak.*ficou como estava") as preso:
+                limpeza.limpar({**lixo, "falhas": []})
+            self.assertNotIsInstance(preso.exception, limpeza.NadaApagado)
+            apagar.assert_not_called()
+
+    def test_falha_depois_da_senha_conta_o_que_saiu(self):
+        with mock.patch.object(limpeza, "rodar", return_value=resposta(1, erro="find: ruim\n")), mock.patch.object(limpeza, "apagar", return_value=True) as apagar:
+            with self.assertRaisesRegex(f.Falha, "find: ruim") as preso:
+                limpeza.limpar({"falhas": [], "lixeira": [limpeza.Item("a", "", 1, ["/nada"])]})
+            self.assertNotIsInstance(preso.exception, limpeza.NadaApagado)
+            apagar.assert_called_once()
+        cats = {c.id: c for c in limpeza.CATEGORIAS}
+        grupos = [(cats["lixeira"], [limpeza.Item("a", "", 700)]), (cats["falhas"], [limpeza.Item("b", "", 300)])]
+        self.assertEqual(limpeza.o_que_saiu(grupos, {"lixeira": 0, "falhas": 300}), (700, ["Lixeira"]))
+        self.assertEqual(limpeza.o_que_saiu(grupos, {"lixeira": 900, "falhas": 300}), (0, []))
+
     def test_um_pedido_de_senha_so(self):
         c = limpeza.comando_raiz({"pacotes", "falhas", "lixeira"})
         self.assertEqual(c[:3], ["pkexec", "/bin/sh", "-c"])
@@ -403,6 +444,13 @@ class Limpeza(unittest.TestCase):
         self.assertEqual(subprocess.run(["sh", "-n", "-c", c[3]]).returncode, 0)
         self.assertEqual(limpeza.comando_raiz({"lixeira"}), [])
 
+    def test_registros_saem_so_os_da_lista(self):
+        """O journalctl conta a idade pelo começo do arquivo, e levaria um que ainda tem anotações de ontem.
+
+        Aqui o comando só é lido, nunca rodado: ele apaga de verdade."""
+        for tabela in (limpeza.COMANDOS_RAIZ, limpeza.COMANDOS_RAIZ_NIXOS):
+            self.assertNotIn("journalctl", tabela["registros"])
+            self.assertIn("find /var/log/journal -xdev -mindepth 2 -maxdepth 2 -type f -name '*@*.journal*' -mtime +6 -delete", tabela["registros"])
 
     def test_protegidas_ficam(self):
         with tempfile.TemporaryDirectory() as t:
@@ -411,17 +459,18 @@ class Limpeza(unittest.TestCase):
                 gravar(f"{t}/cache/{c}", "x")
             gravar(t + "/.var/app/org.x.Y/cache/c", "x")
             gravar(t + "/.var/app/org.x.Y/cache/tmp/uso", "x")
-            os.symlink(t + "/cache/app", t + "/atalho")
+            os.makedirs(t + "/lado")
+            os.symlink(t + "/cache/app", t + "/lado/atalho")
             with mock.patch.dict(os.environ, HOME=t, XDG_CACHE_HOME=t + "/cache", XDG_CONFIG_HOME=t + "/conf"):
                 antes = limpeza.itens("cache")
                 self.assertEqual({i.nome for i in antes}, {"app", "outro", "org.x.Y"})
-                config.proteger(t + "/atalho/sub")  # por um link, e dentro do item
+                config.proteger(t + "/lado/atalho/sub")  # por um link, e dentro do item
                 self.assertEqual({i.nome for i in limpeza.itens("cache")}, {"outro", "org.x.Y"})
                 self.assertEqual(limpeza.limpar({"cache": antes}), 1)
                 self.assertTrue(os.path.exists(t + "/cache/app/sub/a"))
                 self.assertEqual(os.listdir(t + "/.var/app/org.x.Y/cache"), ["tmp"])
                 self.assertRaises(ValueError, config.proteger, t)
-                config.desproteger(t + "/atalho/sub")
+                config.desproteger(t + "/lado/atalho/sub")
                 self.assertEqual(config.protegidas(), [])
                 gravar(config.arquivo(), "{estragado")
                 self.assertRaises(ValueError, limpeza.limpar, {"cache": antes})
@@ -519,8 +568,18 @@ class Inicio(unittest.TestCase):
             gravar(t + "/meu/a.desktop", "[Desktop Entry]\nType=Application\nName=A\nHidden=true\n")
             self.assertFalse(inicio.listar(t + "/meu", t + "/nada")[0].ativo)
 
+    def test_desligado_vale_em_qualquer_area_de_trabalho(self):
+        """Só o GNOME lê a chave dele. O systemd, que abre estes itens no KDE, no Hyprland e em outros, só entende Hidden."""
+        with tempfile.TemporaryDirectory() as t:
+            gravar(t + "/sis/a.desktop", "[Desktop Entry]\nType=Application\nName=A\nExec=a\n")
+            for ativo, certo in ((False, ("false", "true")), (True, ("true", "false"))):
+                inicio.alternar(inicio.listar(t + "/meu", t + "/sis")[0], ativo, t + "/meu")
+                d = f.ler_desktop(t + "/meu/a.desktop")
+                self.assertEqual((d[inicio.CHAVE], d["Hidden"]), certo)
+                self.assertEqual(inicio.listar(t + "/meu", t + "/sis")[0].ativo, ativo)
 
-SNAPS = orfas.snaps_instalados  # o de verdade, antes de ser imitado
+
+SNAPS, FLATPAKS = orfas.snaps_instalados, orfas.flatpaks_instalados  # os de verdade, antes de serem imitados
 
 
 class FlatpakDeArquivo(unittest.TestCase):
@@ -597,6 +656,66 @@ class FlatpakDeArquivo(unittest.TestCase):
             self.assertRaisesRegex(f.Falha, "veio de um arquivo", backups.criar_snap, f.App(f.SNAP, "x", "X"), "/p")
 
 
+class CacheEmUso(unittest.TestCase):
+    """O Orca mora em ~/.cache/orca, e só um link em ~/.local/bin conta isso. A Limpeza apagava, e ele parava de abrir."""
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.t = t.name
+        p = mock.patch.dict(os.environ, {"HOME": self.t})
+        p.start()
+        self.addCleanup(p.stop)
+        for v in ("XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"):
+            os.environ.pop(v, None)
+        for nome in ("orca/appimage/AppRun", "comum/a", "outro/b"):
+            gravar(f"{self.t}/.cache/{nome}", "x" * 5000)
+        os.makedirs(self.t + "/.local/bin")
+        os.makedirs(self.t + "/vazio")
+
+    def em_uso(self):
+        return {os.path.basename(c): quem for c, quem in limpeza.cache_em_uso(self.t + "/vazio").items()}
+
+    def test_link_protege_o_programa(self):
+        self.assertEqual(self.em_uso(), {})
+        os.symlink(self.t + "/.cache/orca/appimage/AppRun", self.t + "/.local/bin/orca-ide")
+        self.assertEqual(self.em_uso(), {"orca": "orca-ide"})
+        self.assertEqual({i.nome for i in limpeza.itens("cache")}, {"comum", "outro"})
+        fica, = limpeza.cache_que_fica()
+        self.assertIn("orca-ide", fica.detalhe)
+
+    def test_link_relativo_e_link_de_link(self):
+        os.makedirs(self.t + "/opt")
+        os.symlink("../.cache/orca/appimage", self.t + "/opt/orca")
+        os.symlink("../../opt/orca/AppRun", self.t + "/.local/bin/orca")
+        self.assertIn("orca", self.em_uso())
+        os.symlink("volta", self.t + "/.local/bin/volta")  # um link que aponta para si mesmo não pode travar
+        self.assertEqual(set(self.em_uso()), {"orca"})
+
+    def test_atalho_e_roteiro(self):
+        for texto in ('exec "$HOME/.cache/orca/appimage/AppRun" "$@"', 'exec "${XDG_CACHE_HOME:-$HOME/.cache}/orca/appimage/AppRun"', 'D="$XDG_CACHE_HOME/orca"',
+                      "~/.cache/orca/x", f"{self.t}/.cache/orca/x", '"$HOME/.cache"/orca/x', "ExecStart=%h/.cache/orca/x"):
+            gravar(self.t + "/.local/bin/abrir", texto)
+            self.assertEqual(self.em_uso(), {"orca": "abrir"}, texto)
+        os.remove(self.t + "/.local/bin/abrir")
+        gravar(self.t + "/.local/share/applications/o.desktop", f"[Desktop Entry]\nType=Application\nName=Orca\nExec={self.t}/.cache/orca/appimage/AppRun %U\n")
+        self.assertEqual(self.em_uso(), {"orca": "Orca"})
+        gravar(self.t + "/.local/bin/abrir", "ls ~/.cache/../ ; ls ~/.cache/nao-existe")
+        self.assertEqual(self.em_uso(), {"orca": "Orca"})
+
+    def test_programa_aberto(self):
+        os.makedirs(self.t + "/vazio/123")
+        os.symlink(self.t + "/.cache/outro/b", self.t + "/vazio/123/exe")
+        self.assertEqual(self.em_uso(), {"outro": "b"})
+
+    def test_limpar_confere_de_novo(self):
+        vistos = limpeza.itens("cache")
+        self.assertEqual(len(vistos), 3)
+        os.symlink(self.t + "/.cache/orca/appimage/AppRun", self.t + "/.local/bin/orca-ide")  # chegou com a revisão aberta
+        self.assertEqual(limpeza.limpar({"cache": vistos}), 1)
+        self.assertEqual(os.listdir(self.t + "/.cache"), ["orca"])
+
+
 class Orfas(unittest.TestCase):
     ANTIGO = 1_700_000_000
 
@@ -617,6 +736,13 @@ class Orfas(unittest.TestCase):
         self.addCleanup(p.stop)
         for v in ("XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"):
             os.environ.pop(v, None)
+
+    def test_flatpak_desligado(self):
+        """Sem o comando, os programas do Flatpak continuam no disco e voltam quando ele for instalado de novo."""
+        os.makedirs(self.t + "/.local/share/flatpak/app/org.gimp.GIMP")
+        for c in ("org.gimp.GIMP", "org.exemplo.Saiu"):
+            gravar(f"{self.t}/.var/app/{c}/config/a", "x")
+        self.assertEqual([o.id for o in orfas.de_flatpak([], FLATPAKS())], ["org.exemplo.Saiu"])
 
     def pasta(self, caminho, quando=ANTIGO):
         c = f"{self.t}/{caminho}/a"
@@ -749,7 +875,9 @@ class Demonstracao(unittest.TestCase):
         # Em outro processo, para não trocar as leituras dos demais testes.
         codigo = """
 from faxina import demonstracao as d, espaco, fontes, limpeza, atualizacoes, navegadores, processos, sistema, verificacao
+fontes.shutil.which = lambda *_, **__: None  # um computador que o Faxina recusaria
 d.ativar()
+assert fontes.suportado()
 assert set(limpeza.medir()) == {c.id for c in limpeza.CATEGORIAS}
 r = espaco.retratar()
 assert sum(n for _, n in r.partes) == r.total - r.livre
@@ -777,6 +905,10 @@ class Processos(unittest.TestCase):
                  r"app-gnome\x2dsom@autostart.service": "gnome-som", "vte-spawn-1.scope": ""}
         for fim, esperado in casos.items():
             self.assertEqual(processos.app_do_cgroup(base + fim + "\n"), esperado)
+
+    def test_processos_da_sessao_do_hyprland(self):
+        for nome in ("Hyprland", "start-hyprland", "hyprpolkitagent", "sway", "niri", "river", "greetd"):
+            self.assertTrue(processos.protegido(nome), nome)
 
     def test_encerra_o_certo_e_ignora_pid_reaproveitado(self):
         p = subprocess.Popen(["sleep", "60"])
@@ -1666,7 +1798,7 @@ class Mapa(unittest.TestCase):
     def test_nao_mexa_esta_travado_na_logica(self):
         appimage = self.t + "/Downloads/app.AppImage"
         gravar(appimage, b"\x7fELF" + b"\0" * 4 + b"AI\x02" + b"\0" * 50)
-        for c in ("/etc/hosts", "/usr/bin/env", self.t + "/.config/app/conta.db", self.t + "/snap/app/x.txt", self.t + "/Documentos/.oculto", appimage):
+        for c in ("/etc/passwd", "/bin/sh", self.t + "/.config/app/conta.db", self.t + "/snap/app/x.txt", self.t + "/Documentos/.oculto", appimage):
             if c.startswith(self.t) and c != appimage:
                 gravar(c, "x")
             self.assertEqual(mapa.avaliar(c, False)[0], mapa.NAO, c)
@@ -1680,9 +1812,9 @@ class Mapa(unittest.TestCase):
 
     def test_atalho_nao_leva_para_fora(self):
         os.symlink("/etc", self.t + "/atalho")
-        self.assertRaisesRegex(f.Falha, "pasta pessoal", mapa.tirar, self.t + "/atalho/hosts")
+        self.assertRaisesRegex(f.Falha, "pasta pessoal", mapa.tirar, self.t + "/atalho/passwd")
         self.assertRaisesRegex(f.Falha, "arquivo por arquivo", mapa.tirar, self.t + "/atalho")
-        self.assertTrue(os.path.exists("/etc/hosts"))
+        self.assertTrue(os.path.exists("/etc/passwd"))
 
     def test_na_duvida_nunca_e_verde(self):
         for nome in ("linux.iso", "fotos.zip", "programa.deb", "senhas.kdbx", "video.mp4", "sem_final"):
@@ -1893,6 +2025,13 @@ class Atualizacoes(unittest.TestCase):
             self.assertRaises(f.Cancelado, atualizacoes.instalar, itens)
             self.assertEqual(rodar.call_count, 1)
 
+    def test_sem_autorizacao_nao_atualiza_nem_o_flatpak(self):
+        novo = atualizacoes.Atualizacao
+        itens = [novo(f.DEB, "vlc", "VLC", "1", "2"), novo(f.FLATPAK, "org.x.Y", "Ypsilon", "1", "2")]
+        with mock.patch.object(atualizacoes, "rodar_vivo", return_value=resposta(127, erro="Error executing command as another user: Not authorized\n")) as rodar:
+            self.assertRaisesRegex(f.Falha, "A senha não foi aceita. Nada foi atualizado", atualizacoes.instalar, itens)
+            self.assertEqual(rodar.call_count, 1)
+
     def test_andamento_so_vai_para_frente(self):
         novo = atualizacoes.Atualizacao
         a = atualizacoes.Andamento([novo(f.DEB, "vlc:amd64", "VLC", "1", "2"), novo(f.FLATPAK, "org.x.Y", "Ypsilon", "1", "2"),
@@ -2047,6 +2186,12 @@ class Navegadores(unittest.TestCase):
         self.banco(p + "/History", "create table urls (url text);")
         self.banco(p + "/Favicons", "create table outra (a int);")
         self.assertRaisesRegex(f.Falha, "ícones dos sites ficaram", navegadores.limpar, self.navegador(), ["historico"], [])
+
+    def test_zen_e_librewolf_nas_pastas_novas(self):
+        for pasta in (".zen/a", ".config/zen/b", ".librewolf/c", ".config/librewolf/librewolf/d"):
+            self.banco(f"{self.t}/{pasta}/places.sqlite", "create table moz_places (id integer primary key, url text);")
+        self.assertEqual([(n.nome, os.path.relpath(n.base, self.t)) for n in navegadores.listar()],
+                         [("LibreWolf", ".librewolf"), ("LibreWolf", ".config/librewolf/librewolf"), ("Zen", ".zen"), ("Zen", ".config/zen")])
 
     def test_brave_preserva_cartoes_e_favoritos(self):
         p = self.t + "/.config/BraveSoftware/Brave-Browser/Default"
@@ -2380,7 +2525,7 @@ class Triturador(ComPastaPropria):
         os.symlink(self.t + "/x", self.t + "/atalho")
         config.proteger(self.t + "/x")
         for c, motivo in ((self.t, "pasta pessoal inteira"), ("/", "pasta pessoal inteira"), (os.path.dirname(self.t), "pasta pessoal inteira"),
-                          ("/etc/hostname", "Só dá"), (self.t + "/atalho", "atalho"), (self.t + "/x/a.txt", "protegida")):
+                          ("/etc/passwd", "Só dá"), (self.t + "/atalho", "atalho"), (self.t + "/x/a.txt", "protegida")):
             with self.assertRaisesRegex(f.Falha, motivo):
                 triturador.planejar([c])
 
@@ -2512,6 +2657,38 @@ class AtalhoDoAppImage(ComPastaPropria):
         with mock.patch.dict(os.environ, FAXINA_APPIMAGE="1", APPIMAGE="/x/Faxina.AppImage"):
             appimage.tirar_do_menu()
         self.assertTrue(os.path.exists(atalho))
+
+
+class TarefasDemoradas(unittest.TestCase):
+    """O aviso comum some em segundos, e a tarefa pode levar minutos."""
+
+    def rodar(self, metodo, *args):
+        from faxina import telas
+        eu = mock.Mock()
+        eu.janela.ocupado = False
+        with mock.patch.object(telas, "em_segundo_plano") as fundo:
+            getattr(telas.Aplicativos, metodo)(eu, *args)
+        eu.janela.avisar.assert_called_once()
+        self.assertTrue(eu.janela.avisar.call_args.kwargs.get("fica"))
+        frase, aviso = eu.janela.avisar.call_args.args[0], eu.janela.avisar.return_value
+        aviso.dismiss.assert_not_called()
+        fundo.call_args.args[1](None, f.Cancelado())
+        aviso.dismiss.assert_called_once()
+        return frase
+
+    def test_restaurar(self):
+        def frase(tipo, **dados):
+            return self.rodar("restaurar", backups.Backup("/p", f.App(tipo, "x", "Bloco"), 0, "", 0, dados))
+        for tipo in (f.FLATPAK, f.SNAP):
+            self.assertEqual(frase(tipo), "Restaurando Bloco. Ele é baixado de novo e pode levar alguns minutos.")
+        self.assertEqual(frase(f.DEB), "Restaurando Bloco. Pode levar alguns minutos.")
+        # O Flatpak que veio de um arquivo volta da cópia guardada no backup.
+        self.assertEqual(frase(f.FLATPAK, arquivo=backups.SOLTO), "Restaurando Bloco. Pode levar alguns minutos.")
+
+    def test_remover(self):
+        app = f.App(f.FLATPAK, "x", "Bloco")
+        self.assertEqual(self.rodar("remover", app, False, [], True), "Fazendo backup de Bloco e removendo. Pode levar alguns minutos.")
+        self.assertEqual(self.rodar("remover", app, False, [], False), "Removendo Bloco. Pode levar alguns minutos.")
 
 
 class Icones(unittest.TestCase):
@@ -2688,7 +2865,7 @@ class NovaVersao(ComPastaPropria):
         for conteudo, quem, codigo in (("trocado", "faxina", 3), ("bom", "outro", 3), ("bom", "faxina", 0)):
             gravar(pacote, conteudo)
             r = subprocess.run(["/bin/sh", "-c", novaversao.INSTALAR, "faxina", pacote, soma],
-                               env={"PATH": programas + ":/usr/bin:/bin", "SAIU": saiu, "QUEM": quem, "TMPDIR": sobra}, check=False)
+                               env={"PATH": f"{programas}:{os.environ['PATH']}:/usr/bin:/bin", "SAIU": saiu, "QUEM": quem, "TMPDIR": sobra}, check=False)
             self.assertEqual((r.returncode, os.path.exists(saiu)), (codigo, codigo == 0))
         self.assertEqual(os.listdir(sobra), [])
 
@@ -3598,17 +3775,18 @@ class PacotesOrfaos(unittest.TestCase):
                     mock.patch.object(f, "base_arch", return_value=False), \
                     mock.patch.object(limpeza, "configs_deb", return_value={"vlc": "3.0"}), \
                     mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=sem_uso), \
-                    mock.patch.object(limpeza, "rodar", return_value=resposta(1, "", msg)) as rodar, \
+                    mock.patch.object(limpeza, "rodar", side_effect=[resposta(0), resposta(1, "", msg)]) as rodar, \
                     mock.patch.object(limpeza, "apagar") as apagar:
-                self.assertRaises(f.Cancelado, limpeza.limpar, {
-                    "configs_deb": [cfg_item],
-                    "flatpaks": [fp_item],
-                    "lixeira": [limpeza.Item("a", "", 1, ["/nada"])],
-                })
-                rodar.assert_called_once_with(
-                    ["flatpak", "uninstall", "-y", "--noninteractive", "--system", "runtime/org.gnome.Platform/x86_64/46"],
-                    tempo=None,
-                )
+                with self.assertRaisesRegex(f.Falha, "Peças do Flatpak.*ficou como estava") as ctx:
+                    limpeza.limpar({
+                        "configs_deb": [cfg_item],
+                        "flatpaks": [fp_item],
+                        "lixeira": [limpeza.Item("a", "", 1, ["/nada"])],
+                    })
+                self.assertNotIsInstance(ctx.exception, limpeza.NadaApagado)
+                self.assertEqual(rodar.call_args_list[1].args[0], [
+                    "flatpak", "uninstall", "-y", "--noninteractive", "--system", "runtime/org.gnome.Platform/x86_64/46"
+                ])
                 apagar.assert_not_called()
         with mock.patch.object(f, "base_debian", return_value=True), \
                 mock.patch.object(f, "base_arch", return_value=False), \
@@ -3617,10 +3795,7 @@ class PacotesOrfaos(unittest.TestCase):
                 mock.patch.object(limpeza, "rodar", return_value=resposta(126)) as rodar, \
                 mock.patch.object(limpeza, "apagar") as apagar:
             self.assertRaises(f.Cancelado, limpeza.limpar, {"configs_deb": [cfg_item], "flatpaks": [fp_item]})
-            rodar.assert_called_once_with(
-                ["flatpak", "uninstall", "-y", "--noninteractive", "--system", "runtime/org.gnome.Platform/x86_64/46"],
-                tempo=None,
-            )
+            self.assertEqual(rodar.call_args_list[0].args[0][0], "pkexec")
             apagar.assert_not_called()
         with mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=sem_uso), \
                 mock.patch.object(limpeza, "rodar", return_value=resposta(1, "", "Failed to lock repo")):
@@ -3735,15 +3910,17 @@ class PacotesOrfaos(unittest.TestCase):
             self.assertTrue(limpeza._flatpak_cancelado(resposta(1, "", msg)), msg)
         self.assertFalse(limpeza._flatpak_cancelado(resposta(1, "", "HTTP 401 authentication required")))
 
-        # flatpak --system conclui e pkexec retorna 126: nao pode mascarar com Cancelado silencioso.
-        seq = [resposta(0, "", ""), resposta(126, "", "dismissed")]
+        # pkexec conclui e flatpak --system nega: não deve virar NadaApagado nem apagar itens locais.
+        seq = [resposta(0, "", ""), resposta(1, "", "erro: Autorização falhou")]
         with mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=sem_uso), \
                 mock.patch.object(limpeza, "configs_deb", return_value={"vlc": "3.0"}), \
                 mock.patch.object(limpeza, "comando_raiz", return_value=["pkexec", "true"]), \
-                mock.patch.object(limpeza, "rodar", side_effect=seq):
+                mock.patch.object(limpeza, "rodar", side_effect=seq), \
+                mock.patch.object(limpeza, "apagar") as apagar:
             with self.assertRaises(f.Falha) as ctx:
                 limpeza.limpar({"flatpaks": [fp_item], "configs_deb": [cfg_item]})
-            self.assertNotIsInstance(ctx.exception, f.Cancelado)
+            self.assertNotIsInstance(ctx.exception, limpeza.NadaApagado)
+            apagar.assert_not_called()
 
         # filtrar_escolhidos() resiliente a None / nao-iteravel.
         c = next(x for x in limpeza.CATEGORIAS if x.id == "dev_cache")
@@ -3930,6 +4107,227 @@ class PacotesOrfaos(unittest.TestCase):
                     mock.patch.object(limpeza.os, "lstat", side_effect=lstat_sumiu):
                 self.assertTrue(limpeza._apagar_dev_cache(rot_dir, real_home))
             self.assertFalse(os.path.exists(rot_dir))
+
+
+class NixOS(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.t = os.path.realpath(t.name)
+        troca = mock.patch.object(nix, "base", return_value=True)
+        troca.start()
+        self.addCleanup(troca.stop)
+
+    def test_ter_o_nix_nao_faz_um_nixos(self):
+        for existe, texto, certo in ((True, "", True), (False, 'ID=nixos\n', True), (False, 'ID="nixos"\n', True), (False, "ID=ubuntu\nID_LIKE=debian\n", False),
+                                     (False, "ID=outro\nNAME=parecido com nixos\n", False)):
+            e_nixos.cache_clear()
+            with mock.patch.object(nix.os.path, "exists", return_value=existe), mock.patch("builtins.open", mock.mock_open(read_data=texto)):
+                self.assertEqual(e_nixos(), certo, texto)
+        e_nixos.cache_clear()
+
+    def test_apt_instalado_pelo_nix_nao_manda_no_sistema(self):
+        with mock.patch.object(f.shutil, "which", side_effect=lambda n: "/run/current-system/sw/bin/" + n):
+            self.assertEqual((f.base_debian(), f.base_fedora(), f.suportado()), (False, False, True))
+            self.assertEqual(f.listar_sistema(), [])
+
+    def test_nada_chama_o_apt(self):
+        with mock.patch.object(atualizacoes, "rodar") as rodar:
+            atualizacoes.buscar_de_novo()
+        rodar.assert_not_called()
+
+    def test_nao_diz_que_esta_tudo_atualizado(self):
+        r = verificacao.de_atualizacoes(atualizacoes.Busca())
+        self.assertEqual(r.estado, verificacao.INFO)
+        self.assertIn("configuração", r.titulo)
+
+    def test_limpeza_so_com_o_que_existe(self):
+        ids = {c.id for c in limpeza.categorias()}
+        self.assertFalse(ids & {"pacotes", "sobras", "snaps"})
+        self.assertLessEqual({"lixeira", "falhas", "registros"}, ids)
+        texto = limpeza.comando_raiz({c.id for c in limpeza.CATEGORIAS})[3]
+        self.assertNotIn("/usr/bin", texto)
+        self.assertNotIn("apt", texto)
+        self.assertIn("/run/current-system/sw/bin/find /var/log/journal", texto)
+        self.assertEqual(limpeza.comando_raiz({"pacotes", "sobras", "snaps"}), [])
+
+    def test_servico_so_pela_configuracao(self):
+        s = servicos.Servico("cups.service", "CUPS", True, True, False)
+        with mock.patch.object(servicos, "rodar") as rodar:
+            self.assertRaisesRegex(f.Falha, "configuração", servicos.alternar, s, False)
+        rodar.assert_not_called()
+
+    def test_na_loja_o_faxina_nao_se_troca(self):
+        with mock.patch.object(novaversao, "RAIZ", "/nix/store/abc-faxina-0.20.0/share/faxina"), mock.patch.object(novaversao.appimage, "caminho", return_value=""):
+            self.assertEqual(novaversao.forma(), novaversao.NIX)
+            with mock.patch.object(novaversao, "procurar", return_value=novaversao.Lancamento("99.0.0", {})), mock.patch.object(novaversao, "rodar") as rodar:
+                self.assertRaisesRegex(f.Falha, "por onde você instalou", novaversao.atualizar)
+            rodar.assert_not_called()
+
+    def test_lembrete_so_com_endereco_fixo(self):
+        for achado, certo in ((None, []), ("/nix/store/abc-faxina/bin/faxina", []), ("/run/current-system/sw/bin/faxina", ["/run/current-system/sw/bin/faxina"])):
+            with mock.patch.object(lembrete.shutil, "which", side_effect=lambda n, achado=achado: achado if n == "faxina" else "/bin/" + n):
+                self.assertEqual((lembrete.programa(), lembrete.disponivel()), (certo, bool(certo)))
+                if not certo:
+                    self.assertRaises(f.Falha, lembrete.definir, "mes")
+
+    def test_reiniciar_so_quando_o_kernel_muda(self):
+        for onde, kernel in (("ligado", "k1"), ("igual", "k1"), ("novo", "k2")):
+            gravar(f"{self.t}/{kernel}", "x")
+            os.makedirs(f"{self.t}/{onde}")
+            os.symlink(f"{self.t}/{kernel}", f"{self.t}/{onde}/kernel")
+        self.assertFalse(nix.falta_reiniciar(self.t + "/ligado", self.t + "/igual"))
+        self.assertTrue(nix.falta_reiniciar(self.t + "/ligado", self.t + "/novo"))
+        self.assertFalse(nix.falta_reiniciar(self.t + "/ligado", self.t + "/nada"))
+
+    def test_programa_embrulhado(self):
+        for nome, certo in ((".firefox-wrapped", "firefox"), (".zen-beta-wrapped_", "zen-beta"), ("firefox", "firefox"), (".oculto", ".oculto")):
+            self.assertEqual(processos.sem_embrulho(nome), certo)
+        self.assertTrue(processos.protegido(processos.sem_embrulho(".Hyprland-wrapped")))
+
+    def test_programa_embrulhado_conta_como_aberto(self):
+        """O sistema corta o nome do processo em 15 letras, e o embrulho do Nix ocupa parte delas."""
+        for comm, certo in ((".vlc-wrapped", "vlc"), (".firefox-wrappe", "firefox"), (".zen-beta-wrapp", "zen-beta"), (".librewolf-wrap", "librewolf"),
+                            (".oculto", ".oculto"), ("soffice.bin", "soffice.bin"), ("microsoft-edge-", "microsoft-edge-")):
+            self.assertEqual(processos.nome_do_processo(comm), certo)
+        gravar(self.t + "/proc/7/comm", ".vlc-wrapped\n")
+        self.assertTrue(limpeza.rodando(("vlc",), self.t + "/proc"))
+        self.assertFalse(limpeza.rodando(("soffice.bin",), self.t + "/proc"))
+        gravar(self.t + "/proc/8/stat", "8 (.zen-beta-wrapp) S 1 " + " ".join(["0"] * 17) + " 55 0 0\n")
+        os.makedirs(self.t + "/proc/8/fd")
+        zen = next(processos_ for nome, _, processos_, _ in navegadores.MOZILLA if nome == "Zen")
+        nav = navegadores.Navegador("Zen", (), True, self.t, [], zen)
+        self.assertEqual(navegadores.donos(nav, self.t + "/proc"), [(8, 55)])
+
+    def test_sem_permissao_para_pedir_a_senha(self):
+        """A partir do NixOS 26.11, o pkexec só funciona se a configuração ligar."""
+        frase = f.resumo_erro(resposta(127, erro="pkexec must be setuid root\n"))
+        self.assertIn("security.polkit.enablePkexecWrapper", frase)
+        self.assertNotIn("setuid", frase)
+
+    def test_programa_aberto_direto_da_loja(self):
+        """O NixOS abre a sessão gráfica por um arquivo solto na loja, e o endereço dele aparecia na tela de Processos."""
+        ident = "ma2v42ziw97kw7c66msq2h30zickaphr"
+        gravar(self.t + "/proc/7/cmdline", f"/bin/sh\0/nix/store/{ident}-xsession-wrapper\0")
+        gravar(self.t + "/proc/8/cmdline", f"/nix/store/{ident}-meu-programa\0")
+        leitor = processos.Leitor(self.t + "/proc", object())
+        self.assertEqual([leitor.nome_de(p, "x") for p in ("7", "8")], ["xsession-wrapper", "meu-programa"])
+        self.assertTrue(processos.protegido("xsession-wrapper") and processos.protegido("xsession"))
+
+    def test_inicializacao_nao_guarda_endereco_da_loja(self):
+        origem = self.t + "/sistema/a.desktop"
+        gravar(origem, "[Desktop Entry]\nType=Application\nName=A\nExec=/nix/store/abc-a-1.0/bin/a --oi\n")
+        with mock.patch.object(inicio.shutil, "which", side_effect=lambda n: "/run/current-system/sw/bin/a" if n == "a" else None), \
+                mock.patch.object(inicio, "pastas_do_sistema", return_value=[self.t + "/sistema"]):
+            inicio.alternar(inicio.listar(self.t + "/meu")[0], False, self.t + "/meu")
+            with open(self.t + "/meu/a.desktop", encoding="utf-8") as arq:
+                self.assertIn("\nExec=a --oi\n", arq.read())
+            item = inicio.listar(self.t + "/meu")[0]
+            self.assertFalse(item.ativo)
+            inicio.alternar(item, True, self.t + "/meu")
+            self.assertFalse(os.path.exists(self.t + "/meu/a.desktop"))
+            self.assertTrue(inicio.listar(self.t + "/meu")[0].ativo)
+
+    def test_ligar_de_novo_nao_apaga_o_que_a_pessoa_mudou(self):
+        sistema, meu = self.t + "/sistema/a.desktop", self.t + "/meu/a.desktop"
+        original = "[Desktop Entry]\nType=Application\nName=A\nExec=/nix/store/novo-a-2.0/bin/a --oi\n"
+        gravar(sistema, original)
+        desligado = inicio.CHAVE + "=false\nHidden=true\n"
+        with mock.patch.object(inicio.shutil, "which", return_value=None), mock.patch.object(inicio, "pastas_do_sistema", return_value=[self.t + "/sistema"]):
+            for copia, mudou in ((original.replace("novo-a-2.0", "velho-a-1.0") + desligado, ""),  # só o endereço envelheceu
+                                (original.replace("--oi", "--escondido") + desligado, "--escondido"),
+                                 (original + "X-GNOME-Autostart-Delay=30\n" + desligado, "Delay=30")):
+                gravar(meu, copia)
+                inicio.alternar(inicio.listar(self.t + "/meu")[0], True, self.t + "/meu")
+                self.assertEqual(os.path.exists(meu), bool(mudou), copia)
+                self.assertTrue(inicio.listar(self.t + "/meu")[0].ativo)
+                if mudou:
+                    with open(meu, encoding="utf-8") as arq:
+                        self.assertIn(mudou, arq.read())
+
+    def test_atalho_do_home_manager_fica_como_esta(self):
+        gravar(self.t + "/loja/a.desktop", "[Desktop Entry]\nType=Application\nName=A\nExec=/sumiu/a\n")
+        os.makedirs(self.t + "/meu")
+        os.symlink(self.t + "/loja/a.desktop", self.t + "/meu/a.desktop")
+        with mock.patch.object(nix, "LOJA", self.t + "/loja"):
+            item = inicio.listar(self.t + "/meu", self.t + "/nada")[0]
+            self.assertRaisesRegex(ValueError, "Home Manager", inicio.alternar, item, False, self.t + "/meu")
+            self.assertEqual(f.listar_local(self.t + "/meu"), [])
+        self.assertTrue(os.path.islink(self.t + "/meu/a.desktop"))
+
+    def programa_do_nix(self, nome, atalho):
+        """Um perfil do Nix com um programa, como o do sistema ou o do Home Manager."""
+        gravar(f"{self.t}/perfil/bin/{nome}", "")
+        gravar(f"{self.t}/perfil/share/applications/{atalho}.desktop", f"[Desktop Entry]\nType=Application\nName=X\nExec=/nix/store/abc-x/bin/{nome} %U\n")
+        return mock.patch.object(nix, "perfis", return_value=[self.t + "/perfil", self.t + "/nada"])
+
+    def test_pasta_de_programa_da_configuracao_nao_e_sobra(self):
+        """O NixOS não anota o que saiu, então a pasta de um programa do sistema nunca pode ser chamada de sobra."""
+        for c in (".config/vlc", ".config/obsidian", ".var/app/org.exemplo.Saiu/config"):
+            gravar(f"{self.t}/{c}/a", "x")
+        saiu = historico.Entrada(time.time(), historico.REMOCAO, "Removeu vlc")
+        with mock.patch.dict(os.environ, {"HOME": self.t}), mock.patch.object(orfas.historico, "ler", return_value=[saiu]), \
+                mock.patch.object(f, "listar_tudo", return_value=([], [])), mock.patch.object(orfas, "flatpaks_instalados", return_value=set()), \
+                mock.patch.object(orfas, "snaps_instalados", return_value=set()), \
+                mock.patch.object(f.shutil, "which", side_effect=lambda n, **_: "/run/current-system/sw/bin/" + n if n != "vlc" else None):
+            self.assertIsNone(orfas.do_gerenciador())
+            self.assertEqual([o.id for o in orfas.procurar()], ["org.exemplo.Saiu"])
+
+    def test_programa_do_nix_ainda_usa_a_pasta(self):
+        """Tirar um AppImage não oferece a pasta que o mesmo programa, vindo da configuração, continua usando."""
+        gravar(self.t + "/.config/obsidian/a", "x")
+        app = f.App(f.APPIMAGE, self.t + "/Obsidian.AppImage", "Obsidian", nomes=["Obsidian"])
+        with mock.patch.dict(os.environ, {"HOME": self.t}):
+            with mock.patch.object(nix, "perfis", return_value=[]):
+                self.assertEqual([s.caminho for s in sobras.procurar(app)], [self.t + "/.config/obsidian"])
+            for nome, atalho in (("obsidian", "a"), ("b", "Obsidian")):
+                with self.programa_do_nix(nome, atalho):
+                    self.assertEqual(sobras.procurar(app), [], nome)
+                shutil.rmtree(self.t + "/perfil")
+
+    def test_programa_trocado_pelo_do_nix_em_outra_distribuicao(self):
+        """No Ubuntu, o apt anota que o programa saiu, e o Home Manager pode ter trazido o mesmo."""
+        gravar(self.t + "/.config/vlc/a", "x")
+        with mock.patch.dict(os.environ, {"HOME": self.t, "PATH": "/nada"}), mock.patch.object(nix, "base", return_value=False), \
+                mock.patch.object(f, "listar_tudo", return_value=([], [])), mock.patch.object(orfas, "flatpaks_instalados", return_value=set()), \
+                mock.patch.object(orfas, "snaps_instalados", return_value=set()), mock.patch.object(orfas, "removidos_faxina", return_value={}), \
+                mock.patch.object(orfas, "do_gerenciador", return_value=({"vlc": time.time()}, {"bash"})), \
+                mock.patch.object(orfas.shutil, "which", return_value=None):
+            with mock.patch.object(nix, "perfis", return_value=[]):
+                self.assertEqual([o.id for o in orfas.procurar()], ["vlc"])
+            with self.programa_do_nix("vlc", "vlc"):
+                self.assertEqual(orfas.procurar(), [])
+
+    def test_flatpak_de_arquivo_acha_os_programas(self):
+        """O roteiro com senha chamava /usr/bin/flatpak, que no NixOS não existe. Vale para instalar e para o backup que volta."""
+        arquivo = instalador.Arquivo(self.t + "/a.flatpak", f.FLATPAK, "Arte", soma="s0", pacote="org.x.Arte")
+        app = f.App(f.FLATPAK, "org.x.Arte", "Arte", escopo="system")
+        roteiros = []
+        for comeco in (b"flatpak", b"[Flatpak Ref]"):
+            gravar(arquivo.caminho, comeco.decode())
+            respostas = [resposta(1, erro="error: Flatpak system operation Deploy not allowed for user")] * (comeco != b"flatpak") + [resposta()]
+            with mock.patch.object(instalador, "rodar", side_effect=respostas) as rodar, mock.patch.object(f, "listar_flatpak", side_effect=[[], [app]]):
+                instalador.instalar_flatpak(arquivo)
+            roteiros.append(rodar.call_args.args[0][3])
+        copia = backups.Backup("/p", app, 0, "", 0, {"arquivo": backups.SOLTO, "somas": {backups.SOLTO: "s0"}})
+        with mock.patch.object(backups, "executar") as executar, mock.patch.object(f, "ainda_instalado", return_value=True):
+            backups.reinstalar(copia, ["pkexec"])
+        roteiros.append(executar.call_args.args[0][3])
+        for r in roteiros:
+            self.assertNotIn("/usr/bin", r)
+            self.assertIn("/run/current-system/sw/bin/flatpak install", r)
+
+    def test_instalador_explica_o_nixos(self):
+        gravar(self.t + "/p.deb", b"!<arch>\ndebian-binary   ")
+        gravar(self.t + "/p.AppImage", b"\x7fELF" + b"\0" * 4 + b"AI\x02" + b"\0" * 50)
+        with mock.patch.object(nix, "abre_appimage", return_value=False), mock.patch.object(instalador, "tem_apoio", return_value=False):
+            self.assertIn("Ubuntu", instalador.olhar(self.t + "/p.deb").impede)
+            self.assertIn("programs.appimage", instalador.olhar(self.t + "/p.AppImage").impede)
+            self.assertIn("services.flatpak", instalador.sem_apoio(f.FLATPAK))
+            self.assertIn("Snap", instalador.sem_apoio(f.SNAP))
+            self.assertTrue(instalador.procure_por())
+        with mock.patch.object(nix, "abre_appimage", return_value=True):
+            self.assertTrue(instalador.serve_aqui(f.APPIMAGE))
 
 
 if __name__ == "__main__":
