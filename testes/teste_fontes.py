@@ -5367,6 +5367,55 @@ class NixOS(unittest.TestCase):
                     with open(meu, encoding="utf-8") as arq:
                         self.assertIn(mudou, arq.read())
 
+    def ligar_de_novo(self, sistema, copia, no_path=()):
+        """Liga um item desligado e devolve a cópia que ficou, sem as linhas de ligar e desligar. Vazio: ela saiu, e vale a do sistema."""
+        inicio_, meu = "[Desktop Entry]\nType=Application\nName=A\n", self.t + "/meu/a.desktop"
+        gravar(self.t + "/sistema/a.desktop", inicio_ + sistema + "\n")
+        gravar(meu, inicio_ + copia + "\n" + inicio.CHAVE + "=false\nHidden=true\n")
+        with mock.patch.object(inicio.shutil, "which", side_effect=lambda n: "/bin/" + n if n in no_path else None), \
+                mock.patch.object(inicio, "pastas_do_sistema", return_value=[self.t + "/sistema"]):
+            inicio.alternar(inicio.listar(self.t + "/meu")[0], True, self.t + "/meu")
+            self.assertTrue(inicio.listar(self.t + "/meu")[0].ativo)
+        if not os.path.exists(meu):
+            return ""
+        with open(meu, encoding="utf-8") as arq:
+            return arq.read().removeprefix(inicio_).removesuffix("\n" + inicio.CHAVE + "=true\nHidden=false\n")
+
+    def test_ligar_de_novo_so_o_endereco_envelheceu(self):
+        """O programa pode estar em libexec, vir como argumento ou ser um arquivo solto na loja. A cópia sai, e vale a do sistema."""
+        for linhas in ("Exec=/nix/store/{}-a-{}/libexec/a --oi", "Exec=/nix/store/{}-a-{}/bin/a\nTryExec=/nix/store/{}-a-{}/libexec/a",
+                       "Exec=gio launch /nix/store/{}-a-{}/share/applications/b.desktop",
+                       'Exec=sh -c "systemctl --user start a.service 2>/dev/null || exec /nix/store/{}-a-{}/lib/a/a"',  # o xfce4-notifyd
+                       'Exec="/nix/store/{}-a-{}/libexec/a" --oi',
+                       "Exec=a\nIcon=/nix/store/{}-a-{}/share/a.png", "Exec=/nix/store/{}-a.sh --oi"):
+            self.assertEqual(self.ligar_de_novo(linhas.format(*["novo", "2.0"] * 2), linhas.format(*["velho", "1.0"] * 2)), "", linhas)
+
+    def test_ligar_de_novo_atualiza_o_endereco_da_copia_que_fica(self):
+        """A cópia velha abriria a versão antiga, e nada depois que o Nix a apagasse. O que a pessoa escreveu em volta fica."""
+        novo, velho = "/nix/store/novo-a-2.0/libexec/a", "/nix/store/velho-a-1.0/libexec/a"
+        for sistema, copia, certo in (
+                (f"Exec={novo} --oi", f"Exec={velho} --escondido", f"Exec={novo} --escondido"),
+                (f"Exec={novo} --oi", f"Exec=env LANG=C {velho} --oi\nX-GNOME-Autostart-Delay=30", f"Exec=env LANG=C {novo} --oi\nX-GNOME-Autostart-Delay=30"),
+                (f"Comment=Novo\nTryExec={novo}\nExec={novo}", f"Comment=Velho\nTryExec={velho}\nExec={velho}", f"Comment=Velho\nTryExec={novo}\nExec={novo}"),
+                ("Exec=/nix/store/novo-a.sh", "Exec=/nix/store/velho-a.sh --meu", "Exec=/nix/store/novo-a.sh --meu")):
+            self.assertEqual(self.ligar_de_novo(sistema, copia), certo)
+        self.assertEqual(self.ligar_de_novo("Exec=/nix/store/novo-a-2.0/bin/a", "Exec=/nix/store/velho-a-1.0/bin/a --meu", ("a",)), "Exec=a --meu")
+
+    def test_ligar_de_novo_nao_troca_outro_endereco(self):
+        """Só muda o endereço da loja que o item do sistema também tem, e só quando dá para saber qual é o novo."""
+        novo = "Exec=/nix/store/novo-a-2.0/libexec/a --oi"
+        for copia in ("Exec=/home/ana/libexec/a --oi", "Exec=/usr/libexec/a --oi", "Exec=/run/current-system/sw/libexec/a --oi", "Exec=/nix/store/xyz-b-1.0/libexec/b --oi",
+                      "Exec=/home/ana/nix/store/velho-a-1.0/libexec/a --oi", "Exec=a --oi"):
+            self.assertEqual(self.ligar_de_novo(novo, copia), copia)
+        dois = "Exec=a /nix/store/novo-a-2.0/share:/nix/store/novo-b-2.0/share"
+        copia = "Exec=a /nix/store/velho-a-1.0/share --meu"
+        self.assertEqual(self.ligar_de_novo(dois, copia), copia)
+
+    def test_fora_do_nixos_ligar_de_novo_so_muda_a_chave(self):
+        copia = "Exec=/nix/store/velho-a-1.0/libexec/a --oi"
+        with mock.patch.object(nix, "base", return_value=False):
+            self.assertEqual(self.ligar_de_novo("Exec=/nix/store/novo-a-2.0/libexec/a --oi", copia), copia)
+
     def test_atalho_do_home_manager_fica_como_esta(self):
         gravar(self.t + "/loja/a.desktop", "[Desktop Entry]\nType=Application\nName=A\nExec=/sumiu/a\n")
         os.makedirs(self.t + "/meu")

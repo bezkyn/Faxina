@@ -91,14 +91,18 @@ def definir(texto, valores):
     return "\n".join(linhas) + "\n"
 
 
-def gravar(origem, nome, ativo, usuario=None):
+def gravar(origem, nome, ativo, usuario=None, do_sistema=None):
     pasta = usuario or pasta_usuario()
     if nix.da_loja(os.path.join(pasta, nome)):
         raise ValueError("Este item vem da configuração do Home Manager. Mude por lá, senão ele volta sozinho.")
     with open(origem, encoding="utf-8") as arq:
         # Hidden é o que todos entendem. A outra chave é do GNOME, e o systemd, que abre estes itens em várias áreas de trabalho, não a lê.
         valores = {CHAVE: "true" if ativo else "false", "Hidden": "false" if ativo else "true"}
-        texto = nix.sem_endereco(definir(arq.read(), valores), shutil.which)
+        texto = definir(arq.read(), valores)
+    if do_sistema:  # a cópia pode ser de antes de uma atualização, e a versão antiga some da loja
+        with open(do_sistema, encoding="utf-8", errors="replace") as arq:
+            texto = nix.com_endereco_novo(texto, arq.read())
+    texto = nix.sem_endereco(texto, shutil.which)
     os.makedirs(pasta, exist_ok=True)
     fd, temporario = tempfile.mkstemp(dir=pasta, prefix=".faxina-")
     try:
@@ -116,7 +120,7 @@ def so_muda_a_chave(copia, original):
     """A cópia é a do Faxina? Ela só difere do original nas linhas de ligar e desligar, e no endereço dentro da loja do Nix."""
     def resto(caminho):
         with open(caminho, encoding="utf-8") as arq:
-            texto = nix.sem_endereco(arq.read(), lambda _: True)
+            texto = nix.sem_pacote(arq.read())
         return [x.strip() for x in texto.splitlines() if x.strip() and x.split("=", 1)[0].strip() not in (CHAVE, "Hidden")]
     try:
         return resto(copia) == resto(original)
@@ -131,7 +135,7 @@ def alternar(item, ativo, usuario=None):
             and ligado(ler_desktop(do_sistema[-1])) and so_muda_a_chave(copia, do_sistema[-1]):
         os.unlink(copia)  # o do sistema acompanha as atualizações, e a cópia guardaria um endereço velho
         return
-    gravar(item.origem, item.arquivo, ativo, usuario)
+    gravar(item.origem, item.arquivo, ativo, usuario, do_sistema[-1] if nix.base() and do_sistema else None)
 
 
 def disponiveis():
