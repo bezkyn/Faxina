@@ -672,6 +672,9 @@ class CacheEmUso(unittest.TestCase):
             gravar(f"{self.t}/.cache/{nome}", "x" * 5000)
         os.makedirs(self.t + "/.local/bin")
         os.makedirs(self.t + "/vazio")
+        p = mock.patch.object(nix, "base", return_value=False)  # em um NixOS de verdade, ele leria a configuração do computador
+        p.start()
+        self.addCleanup(p.stop)
 
     def em_uso(self):
         return {os.path.basename(c): quem for c, quem in limpeza.cache_em_uso(self.t + "/vazio").items()}
@@ -714,6 +717,34 @@ class CacheEmUso(unittest.TestCase):
         os.symlink(self.t + "/.cache/orca/appimage/AppRun", self.t + "/.local/bin/orca-ide")  # chegou com a revisão aberta
         self.assertEqual(limpeza.limpar({"cache": vistos}), 1)
         self.assertEqual(os.listdir(self.t + "/.cache"), ["orca"])
+
+    def test_o_que_a_configuracao_do_nixos_declara(self):
+        """No NixOS, o atalho, o serviço e o arquivo do cache podem vir da configuração, sem passar pelas pastas da pessoa."""
+        perfil = self.t + "/perfil"
+        gravar(perfil + "/share/applications/o.desktop", "[Desktop Entry]\nType=Application\nName=Orca\nExec=/home/ana/.cache/orca/AppRun\n")
+        gravar(perfil + "/etc/xdg/autostart/o.desktop", "[Desktop Entry]\nType=Application\nName=Outro\nExec=sh -c ~/.cache/outro/b\n")
+        declarados = self.t + "/.local/state/home-manager/gcroots/current-home/home-files/.cache"
+        for nome in ("indice/files", ".keep"):
+            gravar(f"{declarados}/{nome}", "x")
+            gravar(f"{self.t}/.cache/{nome}", "x")
+        with mock.patch.object(nix, "perfis", return_value=[perfil, self.t + "/nada"]):
+            with mock.patch.object(nix, "base", return_value=False):  # nos outros sistemas, nada muda
+                self.assertEqual(self.em_uso(), {})
+            with mock.patch.object(nix, "base", return_value=True):
+                self.assertEqual(self.em_uso(), {"orca": "Orca", "outro": "Outro", "indice": limpeza.HOME_MANAGER})
+                self.assertEqual({i.nome for i in limpeza.itens("cache")}, {"comum", ".keep"})
+                fica = {i.nome: i.detalhe for i in limpeza.cache_que_fica()}
+        self.assertIn("“Orca” precisa", fica["orca"])
+        self.assertNotIn("programa", fica["indice"])
+
+    def test_servico_que_a_configuracao_do_nixos_declara(self):
+        servico, dentro = self.t + "/servicos/orca.service", limpeza.dentro
+        gravar(servico, "[Service]\nExecStart=%h/.cache/orca/appimage/AppRun\n")
+        with mock.patch.object(nix, "perfis", return_value=[]), \
+                mock.patch.object(limpeza, "dentro", side_effect=lambda pasta: [servico] if pasta == "/etc/systemd/user" else dentro(pasta)):
+            for nixos, certo in ((False, {}), (True, {"orca": "orca.service"})):
+                with mock.patch.object(nix, "base", return_value=nixos):
+                    self.assertEqual(self.em_uso(), certo)
 
 
 class Orfas(unittest.TestCase):

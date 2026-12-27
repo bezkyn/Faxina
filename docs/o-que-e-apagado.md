@@ -39,7 +39,7 @@ Categorias que não se aplicam ao sistema ou às ferramentas instaladas ficam oc
 - Modelos de inteligência artificial: huggingface, torch, whisper, ollama, lm-studio, gpt4all e kagglehub. São grandes e demoram para baixar.
 - A pasta do rclone, que pode ter arquivos seus ainda a caminho da nuvem.
 - Os navegadores de teste do Playwright.
-- **Pastas com um programa dentro.** Alguns programas se instalam no cache. Se um atalho, um comando, algo que abre junto com o computador ou um programa aberto depende da pasta, ela fica, e a revisão mostra qual programa precisa dela.
+- **Pastas com um programa dentro.** Alguns programas se instalam no cache. Se um atalho, um comando, algo que abre junto com o computador ou um programa aberto depende da pasta, ela fica, e a revisão mostra qual programa precisa dela. No NixOS, valem também os atalhos, os serviços e os arquivos que vêm da configuração.
 - Qualquer pasta que você colocar em **Preferências > Pastas protegidas**.
 
 ### Sobras de programas removidos

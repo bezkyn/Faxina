@@ -615,6 +615,7 @@ def mantivel(caminho, montagens=None):
 # Onde ficam os comandos, os atalhos e o que abre sozinho. Alguns programas moram no cache, e só isto aponta para eles.
 APONTAM = (".local/bin", "bin", ".local/share/applications", ".config/autostart", ".config/systemd/user", ".config/systemd/user/*.wants",
            "Applications", "AppImages", "Aplicativos", ".local/opt", "opt", "")
+HOME_MANAGER = "Home Manager"
 
 
 def _donos_do_cache(texto):
@@ -652,6 +653,8 @@ def cache_em_uso(raiz="/proc"):
 
     pastas = [p for a in APONTAM for p in glob.glob(casa(a) if a else casa())]
     pastas += [*espaco.pastas_do_usuario({"DESKTOP": "Área de trabalho"}).values(), "/usr/local/bin"]
+    if nix.base():  # o que a configuração declara não passa pelas pastas da pessoa
+        pastas += [p + c for p in nix.perfis() for c in ("/share/applications", "/etc/xdg/autostart")] + ["/etc/xdg/autostart", "/etc/systemd/user"]
     for pasta in dict.fromkeys(pastas):
         if _e_remoto_em(pasta, montagens):
             continue
@@ -679,13 +682,19 @@ def cache_em_uso(raiz="/proc"):
         except OSError:
             continue  # de outra pessoa, ou já fechou
         anotar(alvo.removesuffix(" (deleted)"), os.path.basename(alvo))
+    if nix.base():  # o que o Home Manager pôs no próprio cache, segundo a lista dele. O .keep só marca a pasta.
+        lista = os.path.join(_pasta_xdg("XDG_STATE_HOME", ".local", "state"), "home-manager/gcroots/current-home/home-files")
+        for c in dentro(os.path.join(lista, os.path.relpath(base, casa()))):
+            if os.path.basename(c) != ".keep":
+                anotar(os.path.join(os.path.abspath(base), os.path.basename(c)), HOME_MANAGER)
     return {c: quem for c, quem in achadas.items() if not _e_remoto_em(c, montagens) and os.path.lexists(c)}
 
 
 def cache_que_fica():
     """O que a revisão mostra que não vai sair."""
-    return sorted((Item(os.path.basename(c), f"O programa “{quem}” precisa desta pasta para abrir", ocupado(c), [c]) for c, quem in cache_em_uso().items() if mantivel(c)),
-                  key=lambda i: -i.tamanho)
+    def motivo(quem):
+        return "Tem arquivos que vieram da sua configuração do Home Manager" if quem == HOME_MANAGER else f"O programa “{quem}” precisa desta pasta para abrir"
+    return sorted((Item(os.path.basename(c), motivo(quem), ocupado(c), [c]) for c, quem in cache_em_uso().items() if mantivel(c)), key=lambda i: -i.tamanho)
 
 
 def sempre_protegidas():
