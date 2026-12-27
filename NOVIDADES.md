@@ -2,6 +2,15 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.22.2
+
+Um conserto para quem usa Arch. Quem achou e corrigiu foi o [@meursault03](https://github.com/meursault03).
+
+- **Pacotes baixados: a lista mostra tudo o que vai sair.** Quem configurou mais de uma pasta para o pacman guardar os pacotes via só a padrão, mas a limpeza passava por todas.
+- Se uma das pastas não puder ser lida, como a de um disco desconectado, o Faxina nem oferece essa limpeza.
+- Se a lista mudar depois que você revisou, ele para sem apagar nada.
+- **O backup procura nas mesmas pastas**, sem baixar de novo o que você já tem.
+
 ## 0.22.1
 
 Um conserto importante na Limpeza. Obrigado ao MatFerrari, que avisou no Reddit. 💙
