@@ -283,9 +283,13 @@ class Espaco(Adw.Bin):
         self.pilha.add_named(self.montar_inicio(), "inicio")
         self.pilha.add_named(self.montar_dentro(), "dentro")
         self.pilha.add_named(self.montar_sair(), "sair")
+        self.parar_disco = threading.Event()
+        self.discos = coluna(16)
+        self.pilha.add_named(pagina(self.discos, 850), "discos")
         self.set_child(self.pilha)
         self.connect("map", lambda *_: self.ao_abrir())
         self.connect("unmap", lambda *_: self.parar_busca.set())
+        self.connect("unmap", lambda *_: self.parar_disco.set())
 
     # ----- montagem -----
 
@@ -297,6 +301,9 @@ class Espaco(Adw.Bin):
         self.idade = texto("", "apoio", "menor", xalign=1, wrap=True, justify=Gtk.Justification.RIGHT)
         topo.append(self.titulo)
         topo.append(self.idade)
+        outros = Gtk.Button(label="Outros discos", valign=Gtk.Align.CENTER)
+        outros.connect("clicked", lambda *_: self.ver_discos())
+        topo.append(outros)
         cartao.append(topo)
         self.barra = Barra(14, 3)
         cartao.append(self.barra)
@@ -334,6 +341,66 @@ class Espaco(Adw.Bin):
         self.rodape = texto("", "apoio", "menor", wrap=True, justify=Gtk.Justification.CENTER)
         tudo.append(self.rodape)
         return pagina(tudo, 850)
+
+    def ver_discos(self, disco=None):
+        self.parar_disco.set()
+        self.parar_disco = parar = threading.Event()
+        self.pilha.set_visible_child_name("discos")
+        if disco:
+            self.janela.subtela(disco.pasta, "Outros discos", self.ver_discos)
+        else:
+            self.janela.subtela("Outros discos", "Espaço", self.ao_inicio)
+        while filho := self.discos.get_first_child():
+            self.discos.remove(filho)
+        estado = texto("Calculando…" if disco else "Procurando discos…", "apoio", xalign=0, wrap=True)
+        self.discos.append(estado)
+
+        def pronto(resultado, erro):
+            if parar.is_set():
+                return
+            if erro:
+                estado.set_label("Não deu para ler o disco. Confira se ele ainda está conectado e se você tem acesso.")
+            elif disco:
+                estado.set_label("Só para consulta. A análise ignora pastas sem acesso, itens ocultos na raiz e outros discos.")
+                self.mostrar_disco(resultado)
+            elif resultado:
+                estado.set_label("Escolha um disco para ver quais pastas e arquivos ocupam mais espaço.")
+                discos = lista()
+                self.discos.append(discos)
+                for d in resultado:
+                    detalhe = f"{tamanho(d.usado)} usados de {tamanho(d.total)} · {tamanho(d.livre)} livres"
+                    if d.leitura:
+                        detalhe += " · Somente leitura"
+                    linha = Adw.ActionRow(title=esc(d.pasta), subtitle=detalhe, activatable=True)
+                    linha.add_prefix(Gtk.Image(icon_name="ph-hard-drive-symbolic", pixel_size=24))
+                    linha.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+                    linha.connect("activated", lambda _, d=d: self.ver_discos(d))
+                    discos.append(linha)
+            else:
+                estado.set_label("Nenhum outro disco disponível. Depois de conectar um disco, abra esta tela de novo.")
+
+        em_segundo_plano(lambda: espaco.analisar_disco(disco, parar.is_set) if disco else espaco.discos(), pronto)
+
+    def mostrar_disco(self, r):
+        pastas = [(nome, c, n) for nome, c, n in r.pastas if n]
+        if pastas:
+            self.discos.append(texto("Pastas que ocupam mais espaço", "chamada", xalign=0, wrap=True))
+            blocos = Mapa(220)
+            blocos.definir([(nome, n, "parte-folder", "folder", "", lambda c=c: self.abrir(c, False))
+                            for nome, c, n in pastas[:8]])
+            self.discos.append(blocos)
+            linhas = lista()
+            for nome, c, n in pastas[:30]:
+                linhas.append(self.criar(nome, "", n, c, None))
+            self.discos.append(linhas)
+        self.discos.append(texto("Arquivos grandes", "chamada", xalign=0))
+        if not r.grandes:
+            self.discos.append(texto("Nenhum arquivo com mais de 100 MB nas pastas analisadas.", "apoio", xalign=0, wrap=True))
+            return
+        linhas = lista()
+        for a in r.grandes:
+            linhas.append(self.criar(os.path.basename(a.caminho), a.detalhe, a.tamanho, os.path.dirname(a.caminho), None))
+        self.discos.append(linhas)
 
     def montar_dentro(self):
         tudo = coluna(16)
@@ -548,6 +615,7 @@ class Espaco(Adw.Bin):
     # ----- entrar e voltar -----
 
     def ao_inicio(self):
+        self.parar_disco.set()
         self.trilha = []
         self.pilha.set_visible_child_name("inicio")
         self.janela.subtela(None)

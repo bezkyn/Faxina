@@ -474,8 +474,8 @@ def origem_na_lixeira(info):
 
 # ---------- lixeira de outros discos ----------
 
-def discos_externos(montados="/proc/self/mounts"):
-    """Onde pendrives e outros discos da pessoa estão montados, se der para escrever neles."""
+def montagens(montados="/proc/self/mounts"):
+    """Origem, pasta e indicação de somente leitura, inclusive para montagens de rede."""
     achados = []
     try:
         with open(montados, encoding="utf-8", errors="replace") as arq:
@@ -487,9 +487,17 @@ def discos_externos(montados="/proc/self/mounts"):
         if len(c) < 4:
             continue
         ponto = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), c[1])  # espaços vêm como \040
-        if ponto.startswith(("/media/", "/run/media/", "/mnt/")) and c[0].startswith("/dev/") and "ro" not in c[3].split(","):
-            achados.append(ponto)
-    return sorted(set(achados))
+        achados.append((c[0], ponto, "ro" in c[3].split(",")))
+    return achados
+
+
+def disco_local(origem, ponto):
+    return ponto.startswith(("/media/", "/run/media/", "/mnt/")) and origem.startswith("/dev/")
+
+
+def discos_externos(montados="/proc/self/mounts"):
+    """A lixeira só pode usar discos que aceitam escrita."""
+    return sorted({p for origem, p, leitura in montagens(montados) if disco_local(origem, p) and not leitura})
 
 
 def lixeiras_externas():
