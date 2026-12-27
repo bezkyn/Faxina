@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass
 from urllib.parse import quote
 
-from . import arch, fontes
+from . import arch, fontes, nix
 from .fontes import APPIMAGE, DEB, FLATPAK, LOCAL, PACMAN, RPM, SNAP, App, Cancelado, Falha, resumo_erro, rodar
 from .sobras import CACHE, SERVICO
 
@@ -42,6 +42,11 @@ class Backup:
     versao: str
     tamanho: int
     dados: dict
+
+    @property
+    def baixa_de_novo(self):
+        """Vem da loja ao restaurar? O Flatpak que veio de um arquivo não: a cópia inteira está no backup."""
+        return self.app.tipo in (FLATPAK, SNAP) and not self.dados.get("arquivo")
 
 
 def raiz():
@@ -435,7 +440,7 @@ def reinstalar(backup, elevar):
         if app.escopo == "user":
             executar(["flatpak", "install", "-y", "--noninteractive", "--user", "--bundle", arquivo], False)
         else:
-            executar([*elevar, "/bin/sh", "-c", instalador.INSTALAR_FLATPAK, "faxina", arquivo, dados["somas"][SOLTO]], True)
+            executar([*elevar, "/bin/sh", "-c", nix.aqui(instalador.INSTALAR_FLATPAK), "faxina", arquivo, dados["somas"][SOLTO]], True)
     elif app.tipo == FLATPAK:
         executar(["flatpak", "install", "-y", "--noninteractive", escopo_flatpak(app.escopo), dados["origem"], dados["ref"]], False)
     elif app.tipo == SNAP:

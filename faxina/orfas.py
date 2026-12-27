@@ -101,7 +101,8 @@ def serve(caminho, protegidas):
 def flatpaks_instalados():
     """Tudo o que o Flatpak tem, inclusive as peças. None quando ele não respondeu: aí nada pode ser chamado de sobra."""
     if not shutil.which("flatpak"):
-        return set()
+        # Dá para tirar só o comando, e no NixOS basta mudar a configuração. Os programas ficam no disco e voltam com ele.
+        return {os.path.basename(c) for base in ("/var/lib/flatpak", casa(".local/share/flatpak")) for c in glob.glob(glob.escape(base) + "/app/*")}
     r = rodar(["flatpak", "list", "--columns=application"])
     return {x.strip() for x in r.stdout.splitlines() if x.strip()} if r.returncode == 0 else None
 
@@ -253,7 +254,7 @@ def do_sistema(protegidas, apps, erros, flats, snaps):
     removidos, pacotes = sabe
     pacotes = {p.casefold() for p in pacotes}
     de_apps = {n for a in apps for n in (*sobras.nomes(a), a.nome.casefold())} | {s.casefold() for s in snaps}
-    de_apps |= {p.casefold() for f in flats for p in f.split(".")}
+    de_apps |= {p.casefold() for f in flats for p in f.split(".")} | fontes.nomes_do_nix()
     candidatos = {}
     for origem in (removidos, removidos_faxina()):
         for nome, quando in origem.items():
