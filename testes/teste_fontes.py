@@ -459,17 +459,18 @@ class Limpeza(unittest.TestCase):
                 gravar(f"{t}/cache/{c}", "x")
             gravar(t + "/.var/app/org.x.Y/cache/c", "x")
             gravar(t + "/.var/app/org.x.Y/cache/tmp/uso", "x")
-            os.symlink(t + "/cache/app", t + "/atalho")
+            os.makedirs(t + "/lado")
+            os.symlink(t + "/cache/app", t + "/lado/atalho")
             with mock.patch.dict(os.environ, HOME=t, XDG_CACHE_HOME=t + "/cache", XDG_CONFIG_HOME=t + "/conf"):
                 antes = limpeza.itens("cache")
                 self.assertEqual({i.nome for i in antes}, {"app", "outro", "org.x.Y"})
-                config.proteger(t + "/atalho/sub")  # por um link, e dentro do item
+                config.proteger(t + "/lado/atalho/sub")  # por um link, e dentro do item
                 self.assertEqual({i.nome for i in limpeza.itens("cache")}, {"outro", "org.x.Y"})
                 self.assertEqual(limpeza.limpar({"cache": antes}), 1)
                 self.assertTrue(os.path.exists(t + "/cache/app/sub/a"))
                 self.assertEqual(os.listdir(t + "/.var/app/org.x.Y/cache"), ["tmp"])
                 self.assertRaises(ValueError, config.proteger, t)
-                config.desproteger(t + "/atalho/sub")
+                config.desproteger(t + "/lado/atalho/sub")
                 self.assertEqual(config.protegidas(), [])
                 gravar(config.arquivo(), "{estragado")
                 self.assertRaises(ValueError, limpeza.limpar, {"cache": antes})
@@ -653,6 +654,66 @@ class FlatpakDeArquivo(unittest.TestCase):
     def test_snap_de_arquivo_nao_promete_backup(self):
         with mock.patch.object(backups, "rodar", return_value=resposta(saida="Name Version Rev Tracking Publisher Notes\nx 1 x1 - - -\n")):
             self.assertRaisesRegex(f.Falha, "veio de um arquivo", backups.criar_snap, f.App(f.SNAP, "x", "X"), "/p")
+
+
+class CacheEmUso(unittest.TestCase):
+    """O Orca mora em ~/.cache/orca, e só um link em ~/.local/bin conta isso. A Limpeza apagava, e ele parava de abrir."""
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.t = t.name
+        p = mock.patch.dict(os.environ, {"HOME": self.t})
+        p.start()
+        self.addCleanup(p.stop)
+        for v in ("XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"):
+            os.environ.pop(v, None)
+        for nome in ("orca/appimage/AppRun", "comum/a", "outro/b"):
+            gravar(f"{self.t}/.cache/{nome}", "x" * 5000)
+        os.makedirs(self.t + "/.local/bin")
+        os.makedirs(self.t + "/vazio")
+
+    def em_uso(self):
+        return {os.path.basename(c): quem for c, quem in limpeza.cache_em_uso(self.t + "/vazio").items()}
+
+    def test_link_protege_o_programa(self):
+        self.assertEqual(self.em_uso(), {})
+        os.symlink(self.t + "/.cache/orca/appimage/AppRun", self.t + "/.local/bin/orca-ide")
+        self.assertEqual(self.em_uso(), {"orca": "orca-ide"})
+        self.assertEqual({i.nome for i in limpeza.itens("cache")}, {"comum", "outro"})
+        fica, = limpeza.cache_que_fica()
+        self.assertIn("orca-ide", fica.detalhe)
+
+    def test_link_relativo_e_link_de_link(self):
+        os.makedirs(self.t + "/opt")
+        os.symlink("../.cache/orca/appimage", self.t + "/opt/orca")
+        os.symlink("../../opt/orca/AppRun", self.t + "/.local/bin/orca")
+        self.assertIn("orca", self.em_uso())
+        os.symlink("volta", self.t + "/.local/bin/volta")  # um link que aponta para si mesmo não pode travar
+        self.assertEqual(set(self.em_uso()), {"orca"})
+
+    def test_atalho_e_roteiro(self):
+        for texto in ('exec "$HOME/.cache/orca/appimage/AppRun" "$@"', 'exec "${XDG_CACHE_HOME:-$HOME/.cache}/orca/appimage/AppRun"', 'D="$XDG_CACHE_HOME/orca"',
+                      "~/.cache/orca/x", f"{self.t}/.cache/orca/x", '"$HOME/.cache"/orca/x', "ExecStart=%h/.cache/orca/x"):
+            gravar(self.t + "/.local/bin/abrir", texto)
+            self.assertEqual(self.em_uso(), {"orca": "abrir"}, texto)
+        os.remove(self.t + "/.local/bin/abrir")
+        gravar(self.t + "/.local/share/applications/o.desktop", f"[Desktop Entry]\nType=Application\nName=Orca\nExec={self.t}/.cache/orca/appimage/AppRun %U\n")
+        self.assertEqual(self.em_uso(), {"orca": "Orca"})
+        gravar(self.t + "/.local/bin/abrir", "ls ~/.cache/../ ; ls ~/.cache/nao-existe")
+        self.assertEqual(self.em_uso(), {"orca": "Orca"})
+
+    def test_programa_aberto(self):
+        os.makedirs(self.t + "/vazio/123")
+        os.symlink(self.t + "/.cache/outro/b", self.t + "/vazio/123/exe")
+        self.assertEqual(self.em_uso(), {"outro": "b"})
+
+    def test_limpar_confere_de_novo(self):
+        vistos = limpeza.itens("cache")
+        self.assertEqual(len(vistos), 3)
+        os.symlink(self.t + "/.cache/orca/appimage/AppRun", self.t + "/.local/bin/orca-ide")  # chegou com a revisão aberta
+        self.assertEqual(limpeza.limpar({"cache": vistos}), 1)
+        self.assertEqual(os.listdir(self.t + "/.cache"), ["orca"])
 
 
 class Orfas(unittest.TestCase):
@@ -2926,6 +2987,23 @@ class NixOS(unittest.TestCase):
             inicio.alternar(item, True, self.t + "/meu")
             self.assertFalse(os.path.exists(self.t + "/meu/a.desktop"))
             self.assertTrue(inicio.listar(self.t + "/meu")[0].ativo)
+
+    def test_ligar_de_novo_nao_apaga_o_que_a_pessoa_mudou(self):
+        sistema, meu = self.t + "/sistema/a.desktop", self.t + "/meu/a.desktop"
+        original = "[Desktop Entry]\nType=Application\nName=A\nExec=/nix/store/novo-a-2.0/bin/a --oi\n"
+        gravar(sistema, original)
+        desligado = inicio.CHAVE + "=false\nHidden=true\n"
+        with mock.patch.object(inicio.shutil, "which", return_value=None), mock.patch.object(inicio, "pastas_do_sistema", return_value=[self.t + "/sistema"]):
+            for copia, mudou in ((original.replace("novo-a-2.0", "velho-a-1.0") + desligado, ""),  # só o endereço envelheceu
+                                (original.replace("--oi", "--escondido") + desligado, "--escondido"),
+                                 (original + "X-GNOME-Autostart-Delay=30\n" + desligado, "Delay=30")):
+                gravar(meu, copia)
+                inicio.alternar(inicio.listar(self.t + "/meu")[0], True, self.t + "/meu")
+                self.assertEqual(os.path.exists(meu), bool(mudou), copia)
+                self.assertTrue(inicio.listar(self.t + "/meu")[0].ativo)
+                if mudou:
+                    with open(meu, encoding="utf-8") as arq:
+                        self.assertIn(mudou, arq.read())
 
     def test_atalho_do_home_manager_fica_como_esta(self):
         gravar(self.t + "/loja/a.desktop", "[Desktop Entry]\nType=Application\nName=A\nExec=/sumiu/a\n")

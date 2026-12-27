@@ -171,6 +171,71 @@ def mantivel(caminho):
 
 # ---------- pastas protegidas ----------
 
+# Onde ficam os comandos, os atalhos e o que abre sozinho. Alguns programas moram no cache, e só isto aponta para eles.
+APONTAM = (".local/bin", "bin", ".local/share/applications", ".config/autostart", ".config/systemd/user", ".config/systemd/user/*.wants",
+           "Applications", "AppImages", "Aplicativos", ".local/opt", "opt", "")
+
+
+def _donos_do_cache(texto):
+    """Nomes das pastas do cache que um atalho ou roteiro cita, escritas de qualquer jeito: ~, $HOME, $XDG_CACHE_HOME ou por extenso."""
+    return set(re.findall(r"(?:\.cache\}?|XDG_CACHE_HOME\}?|" + re.escape(pasta_cache()) + r")[\"']?/+[\"']?([\w.@+-]+)", texto))
+
+
+def _saltos(link):
+    """Todos os lugares por onde um link passa até o destino."""
+    vistos = []
+    while os.path.islink(link) and link not in vistos and len(vistos) < 40:
+        vistos.append(link)
+        link = os.path.normpath(os.path.join(os.path.realpath(os.path.dirname(link)), os.readlink(link)))
+    return [*vistos[1:], link, os.path.realpath(link)]
+
+
+def cache_em_uso(raiz="/proc"):
+    """{pasta do cache: quem precisa dela}. São pastas que parecem cache, mas têm um programa dentro."""
+    from . import espaco  # ele usa coisas daqui
+    base = pasta_cache()
+    bases = {os.path.abspath(base), os.path.realpath(base)}
+    achadas = {}
+
+    def anotar(caminho, quem):
+        for b in bases:
+            if caminho.startswith(b + os.sep):
+                achadas.setdefault(os.path.join(base, os.path.relpath(caminho, b).split(os.sep)[0]), quem)
+
+    pastas = [p for a in APONTAM for p in glob.glob(casa(a) if a else casa())]
+    pastas += [*espaco.pastas_do_usuario({"DESKTOP": "Área de trabalho"}).values(), "/usr/local/bin"]
+    for pasta in dict.fromkeys(pastas):
+        for c in dentro(pasta):
+            nome = os.path.basename(c)
+            try:
+                if os.path.islink(c):
+                    for salto in _saltos(c):
+                        anotar(salto, nome)
+                if pasta == casa() or not os.path.isfile(c) or os.path.getsize(c) > 256 * 1024:
+                    continue
+                with open(c, encoding="utf-8", errors="replace") as arq:
+                    texto = arq.read()
+            except OSError:
+                continue
+            if citadas := _donos_do_cache(texto):
+                quem = ler_desktop(c).get("Name") or nome if c.endswith(".desktop") else nome
+                for x in citadas - {".", ".."}:
+                    anotar(os.path.join(os.path.abspath(base), x), quem)
+    for exe in glob.glob(f"{raiz}/[0-9]*/exe"):
+        try:
+            alvo = os.readlink(exe)
+        except OSError:
+            continue  # de outra pessoa, ou já fechou
+        anotar(alvo.removesuffix(" (deleted)"), os.path.basename(alvo))
+    return {c: quem for c, quem in achadas.items() if os.path.lexists(c)}
+
+
+def cache_que_fica():
+    """O que a revisão mostra que não vai sair."""
+    return sorted((Item(os.path.basename(c), f"O programa “{quem}” precisa desta pasta para abrir", ocupado(c), [c]) for c, quem in cache_em_uso().items() if mantivel(c)),
+                  key=lambda i: -i.tamanho)
+
+
 def sempre_protegidas():
     return [os.path.join(pasta_cache(), n) for n in (*MODELOS, *NAO_VOLTAM)]
 
@@ -589,7 +654,7 @@ def itens(cat):
                 partes = [c for c in dentro(pasta) if mantivel(c) and os.path.basename(c) not in ("tmp", *MODELOS)]
                 if partes:
                     achados.append(Item(pasta.split(os.sep)[-2], "Cache do Flatpak", sum(map(ocupado, partes)), partes, curto(pasta)))
-    pastas = [*sempre_protegidas(), *config.protegidas()]
+    pastas = [*sempre_protegidas(), *config.protegidas(), *(cache_em_uso() if cat == "cache" else ())]
     if cat not in RAIZ:
         achados = [i for i in achados if not any(e_protegido(c, pastas) for c in i.caminhos)]
     return sorted(achados, key=lambda i: (-i.tamanho, i.nome.casefold()))
@@ -674,6 +739,8 @@ def limpar(escolhidos):
             raise NadaApagado(resumo_erro(r) + " Nada foi apagado.")
         if r.returncode != 0:
             falha = resumo_erro(r)  # o resto da limpeza não depende disto
+    if escolhidos.get("cache"):
+        pastas += cache_em_uso()  # pode ter mudado desde a revisão
     restaram = 0
     if escolhidos.get("flatpaks"):
         try:

@@ -224,6 +224,7 @@ def ativar(telas_sistema=None):
     vistos.marcar = lambda apps, erros: (apps, erros)
     orfas.procurar = _orfas
     limpeza.itens = lambda cat: list(ITENS[cat])
+    limpeza.cache_que_fica = lambda: [_item("editor", "O programa “Editor” precisa desta pasta para abrir", 412 * MB, "~/.cache/editor")]
     atualizacoes.procurar = _atualizacoes
     novaversao.lembrada, novaversao.esta_na_hora, novaversao.sozinho = lambda: (VERSAO, time.time() - 3600), lambda: False, lambda: True
     espaco.retratar = _retrato

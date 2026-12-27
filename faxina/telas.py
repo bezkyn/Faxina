@@ -50,10 +50,10 @@ def icone_app(widget, icone, lado):
 MOSTRAR = 200  # itens por grupo na revisão
 
 
-def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True):
+def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, ficam=()):
     """Mostra o que vai ser apagado antes de apagar.
 
-    Cada grupo é (ícone, nome, descrição, valor, [(título, detalhe, valor)]).
+    Cada grupo é (ícone, nome, descrição, valor, [(título, detalhe, valor)]). `ficam` é o que não vai ser apagado, no mesmo formato dos itens.
     """
     dialogo = Adw.Dialog(title="O que vai ser apagado", content_width=560, content_height=620)
     tela = Adw.ToolbarView()
@@ -73,6 +73,15 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True):
             grupo.add_row(Adw.ActionRow(title=f"E mais {len(itens) - MOSTRAR} menores"))
         corpo.append(grupo)
     tudo.append(corpo)
+    if ficam:
+        tudo.append(texto("Não vai ser apagado", "secao", xalign=0))
+        corpo = lista()
+        for titulo, detalhe, quanto in ficam[:MOSTRAR]:
+            linha = Adw.ActionRow(title=esc(titulo), subtitle=esc(detalhe), subtitle_selectable=True)
+            linha.add_prefix(Gtk.Image(icon_name="ph-lock-simple-symbolic", pixel_size=20, css_classes=["bom"]))
+            linha.add_suffix(texto(quanto, "apoio", "numero"))
+            corpo.append(linha)
+        tudo.append(corpo)
     tela.set_content(pagina(tudo, 512))
 
     pe = coluna(12, margin_top=12, margin_bottom=16, margin_start=24, margin_end=24)
@@ -227,9 +236,15 @@ class Limpeza(Adw.Bin):
         if not escolhidas or self.janela.ocupado:
             return
         self.janela.esperar(True)
-        em_segundo_plano(lambda: [(c, limpeza.itens(c.id)) for c in escolhidas], self.revisar)
+        ficam = []
 
-    def revisar(self, grupos, erro):
+        def juntar():
+            if any(c.id == "cache" for c in escolhidas):
+                ficam.extend(limpeza.cache_que_fica())
+            return [(c, limpeza.itens(c.id)) for c in escolhidas]
+        em_segundo_plano(juntar, lambda grupos, erro: self.revisar(grupos, erro, ficam))
+
+    def revisar(self, grupos, erro, ficam=()):
         """Mostra item por item o que vai ser apagado, antes de apagar."""
         self.janela.esperar(False)
         if erro:
@@ -246,7 +261,8 @@ class Limpeza(Adw.Bin):
             partes.append((c.icone, c.nome, "1 item" if len(itens) == 1 else f"{len(itens)} itens",
                            tamanho(sum(i.tamanho for i in itens)), linhas_))
         return janela_de_revisao(self.janela, f"Libera {tamanho(soma)}. Abra cada categoria para ver os itens.", partes, aviso,
-                                 f"Apagar {tamanho(soma)}", lambda: self.limpar(grupos, soma))
+                                 f"Apagar {tamanho(soma)}", lambda: self.limpar(grupos, soma),
+                                 ficam=[(i.nome, f"{i.detalhe}\n{i.local}", fontes.tamanho_legivel(i.tamanho)) for i in ficam])
 
     def varrer(self, grupos):
         """Troca a lista pela vassoura enquanto a limpeza acontece."""

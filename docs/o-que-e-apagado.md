@@ -33,6 +33,7 @@ Entregar a limpeza do computador para um programa pede confiança. Esta página 
 - Modelos de inteligência artificial: huggingface, torch, whisper, ollama, lm-studio, gpt4all e kagglehub. São grandes e demoram para baixar.
 - A pasta do rclone, que pode ter arquivos seus ainda a caminho da nuvem.
 - Os navegadores de teste do Playwright.
+- **Pastas com um programa dentro.** Alguns programas se instalam no cache. Se um atalho, um comando, algo que abre junto com o computador ou um programa aberto depende da pasta, ela fica, e a revisão mostra qual programa precisa dela.
 - Qualquer pasta que você colocar em **Preferências > Pastas protegidas**.
 
 ### Sobras de programas removidos

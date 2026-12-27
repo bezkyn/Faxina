@@ -112,10 +112,23 @@ def gravar(origem, nome, ativo, usuario=None):
         raise
 
 
+def so_muda_a_chave(copia, original):
+    """A cópia é a do Faxina? Ela só difere do original nas linhas de ligar e desligar, e no endereço dentro da loja do Nix."""
+    def resto(caminho):
+        with open(caminho, encoding="utf-8") as arq:
+            texto = nix.sem_endereco(arq.read(), lambda _: True)
+        return [x.strip() for x in texto.splitlines() if x.strip() and x.split("=", 1)[0].strip() not in (CHAVE, "Hidden")]
+    try:
+        return resto(copia) == resto(original)
+    except (OSError, ValueError):
+        return False
+
+
 def alternar(item, ativo, usuario=None):
     copia = os.path.join(usuario or pasta_usuario(), item.arquivo)
-    if ativo and nix.base() and os.path.isfile(copia) and not nix.da_loja(copia) \
-            and any(ligado(ler_desktop(c)) for p in pastas_do_sistema() if os.path.isfile(c := os.path.join(p, item.arquivo))):
+    do_sistema = [c for p in pastas_do_sistema() if os.path.isfile(c := os.path.join(p, item.arquivo))]
+    if ativo and nix.base() and os.path.isfile(copia) and not nix.da_loja(copia) and do_sistema \
+            and ligado(ler_desktop(do_sistema[-1])) and so_muda_a_chave(copia, do_sistema[-1]):
         os.unlink(copia)  # o do sistema acompanha as atualizações, e a cópia guardaria um endereço velho
         return
     gravar(item.origem, item.arquivo, ativo, usuario)
