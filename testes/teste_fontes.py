@@ -5426,6 +5426,37 @@ class NixOS(unittest.TestCase):
             self.assertEqual(f.listar_local(self.t + "/meu"), [])
         self.assertTrue(os.path.islink(self.t + "/meu/a.desktop"))
 
+    def test_atalho_do_home_manager_que_volta_para_a_pasta_da_pessoa(self):
+        """O mkOutOfStoreSymlink passa pela loja e termina em um arquivo da pessoa. Trocar o atalho por um arquivo trava a próxima ativação."""
+        gravar(self.t + "/pontos/a.desktop", f"[Desktop Entry]\nType=Application\nName=A\nExec={self.t}/sumiu/a\n")
+        for pasta in ("loja/abc-home-manager-files", "meu", "casa/.local/share/applications"):
+            os.makedirs(f"{self.t}/{pasta}")
+        na_loja, meu = self.t + "/loja/abc-home-manager-files/a.desktop", self.t + "/meu/a.desktop"
+        os.symlink(self.t + "/pontos/a.desktop", na_loja)
+        os.symlink(na_loja, meu)
+        os.symlink(na_loja, self.t + "/casa/.local/share/applications/a.desktop")
+        with mock.patch.object(nix, "LOJA", self.t + "/loja"), mock.patch.dict(os.environ, {"HOME": self.t + "/casa", "XDG_DATA_HOME": self.t + "/casa/.local/share"}):
+            for ativo in (False, True):
+                self.assertRaisesRegex(ValueError, "Home Manager", inicio.alternar, inicio.listar(self.t + "/meu", self.t + "/nada")[0], ativo, self.t + "/meu")
+            self.assertEqual(os.readlink(meu), na_loja)
+            self.assertEqual(limpeza.itens("atalhos"), [])
+            with mock.patch.object(nix, "base", return_value=False):  # nos outros sistemas, nada muda
+                self.assertFalse(nix.da_loja(meu))
+
+    def test_atalho_da_propria_pessoa_nao_e_do_home_manager(self):
+        """Um atalho para a pasta dela, ou uma pasta inteira que o Home Manager liga para fora da loja, a pessoa pode mudar."""
+        gravar(self.t + "/pontos/a.desktop", "[Desktop Entry]\nType=Application\nName=A\nExec=a\n")
+        for pasta in ("loja", "meu"):
+            os.makedirs(f"{self.t}/{pasta}")
+        os.symlink(self.t + "/pontos/a.desktop", self.t + "/meu/a.desktop")
+        os.symlink(self.t + "/pontos", self.t + "/loja/abc-pasta")
+        os.symlink(self.t + "/loja/abc-pasta", self.t + "/ligada")
+        with mock.patch.object(nix, "LOJA", self.t + "/loja"), mock.patch.object(inicio, "pastas_do_sistema", return_value=[]):
+            for meu in (self.t + "/meu", self.t + "/ligada"):
+                self.assertFalse(nix.da_loja(meu + "/a.desktop"))
+                inicio.alternar(inicio.listar(meu)[0], False, meu)
+                self.assertFalse(inicio.listar(meu)[0].ativo)
+
     def programa_do_nix(self, nome, atalho):
         """Um perfil do Nix com um programa, como o do sistema ou o do Home Manager."""
         gravar(f"{self.t}/perfil/bin/{nome}", "")

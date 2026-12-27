@@ -7,6 +7,7 @@ O que mudou em cada versão, contado para quem usa.
 Consertos para quem usa o NixOS.
 
 - **Inicialização: ligar de novo um item abre a versão atual do programa.** Depois de uma atualização do sistema, alguns itens continuavam na versão antiga, e parariam de abrir quando ela saísse do computador. O que você personalizou continua como está.
+- **O atalho do Home Manager fica como está**, também quando ele leva a um arquivo da sua pasta pessoal. O Faxina trocava o atalho por um arquivo comum, e a próxima ativação do Home Manager falhava.
 
 ## 0.24.0
 

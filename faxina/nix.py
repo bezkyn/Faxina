@@ -25,7 +25,9 @@ def base():
 
 def da_loja(caminho):
     """Está em /nix/store, direto ou por um atalho? Lá é só leitura, e quem troca é a configuração."""
-    return os.path.realpath(caminho).startswith(LOJA + "/")
+    # O mkOutOfStoreSymlink do Home Manager passa pela loja e volta para a pasta da pessoa. O atalho continua sendo dele.
+    passa = base() and os.path.islink(caminho) and os.readlink(caminho).startswith(LOJA + "/")
+    return passa or os.path.realpath(caminho).startswith(LOJA + "/")
 
 
 def aqui(roteiro):
