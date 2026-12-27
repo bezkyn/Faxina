@@ -2,4 +2,8 @@ VERSAO = "0.22.1"
 
 IDEALIZADOR = "bezkyn"  # usuário do GitHub
 # Quem contribuiu: (usuário do GitHub, o que trouxe). Aparece em Sobre, Créditos.
-CONTRIBUIDORES = [("jesga06", "suporte ao Fedora e ordem dos aplicativos"), ("v1cferr", "suporte ao NixOS")]
+CONTRIBUIDORES = [
+    ("jesga06", "suporte ao Fedora e ordem dos aplicativos"),
+    ("v1cferr", "suporte ao NixOS"),
+    ("meursault03", "limpeza e backup em várias pastas de cache do pacman"),
+]

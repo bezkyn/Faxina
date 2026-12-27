@@ -1252,6 +1252,10 @@ def limpar(escolhidos):
             raise NadaApagado("A lista de configurações residuais mudou desde a revisão. Tente de novo.")
         nomes_configs = [n for n in nomes_configs if n in atuais_configs]
     flatpaks_escolhidos = escolhidos.get("flatpaks") or []
+    if "pacotes" in escolhidos and fontes.base_arch():
+        vistos = {c for item in escolhidos["pacotes"] for c in item.caminhos}
+        if not vistos or vistos != set(arch.baixados_velhos()):
+            raise NadaApagado("A lista de pacotes baixados mudou ou não pôde ser conferida. Tente de novo.")
     # A senha vem primeiro: se ela não vier, nada é apagado.
     falha = ""
     restaram = 0
