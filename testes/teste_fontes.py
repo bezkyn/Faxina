@@ -1602,7 +1602,7 @@ class Arch(unittest.TestCase):
         pasta = tempfile.TemporaryDirectory()
         self.addCleanup(pasta.cleanup)
         self.t = pasta.name
-        for troca in (mock.patch.object(f, "base_arch", return_value=True), mock.patch.object(arch, "BANCO", self.t + "/local"), mock.patch.object(arch, "CACHE", self.t + "/pkg")):
+        for troca in (mock.patch.object(f, "base_arch", return_value=True), mock.patch.object(arch, "BANCO", self.t + "/local")):
             troca.start()
             self.addCleanup(troca.stop)
         os.makedirs(self.t + "/pkg")
@@ -1678,16 +1678,46 @@ class Arch(unittest.TestCase):
         self.assertEqual(sobrou("solto\n", "solto\nlinux\n"), {})
         for n in ("solto-2.0-1-x86_64.pkg.tar.zst", "solto-1.0-1-x86_64.pkg.tar.zst", "solto-1.0-1-x86_64.pkg.tar.zst.sig"):
             gravar(f"{self.t}/pkg/{n}", "x")
-        self.assertEqual([(i.nome, i.detalhe) for i in limpeza.itens("pacotes")], [("solto", "Versão 1.0-1")])
+        with mock.patch.object(f, "rodar", return_value=resposta(saida=self.t + "/pkg")):
+            self.assertEqual([(i.nome, i.detalhe) for i in limpeza.itens("pacotes")], [("solto", "Versão 1.0-1")])
         c = limpeza.comando_raiz({"pacotes", "sobras"})[3]
         self.assertIn("pacman -Sc --noconfirm", c)
         self.assertNotIn("apt-get", c)
+
+    def test_cache_do_pacman_em_varias_pastas(self):
+        self.pacote("solto", "2.0-1", 3000)
+        outra = self.t + "/disco[2]"
+        velho = "/solto-1.0-1-x86_64.pkg.tar.zst"
+        atual = "/solto-2.0-1-x86_64.pkg.tar.zst"
+        gravar(self.t + "/pkg" + velho, "x")
+        gravar(outra + velho, "x")
+        gravar(outra + atual, "x")
+        conf = f"{self.t}/pkg/\n{outra}/\n{outra}\n"
+        with mock.patch.object(f, "rodar", return_value=resposta(saida=conf)):
+            self.assertCountEqual(arch.baixados_velhos(), [self.t + "/pkg" + velho, outra + velho])
+            os.mkdir(self.t + "/copia")
+            with mock.patch.object(arch, "baixar", side_effect=AssertionError):
+                arch.guardar(f.App(f.PACMAN, "solto", "Solto"), [], self.t + "/copia")
+            self.assertTrue(os.path.isfile(self.t + "/copia" + atual))
+
+    def test_cache_mudou_ou_nao_deu_para_conferir(self):
+        pasta = self.t + "/pkg"
+        gravar(pasta + "/solto-1.0-1-any.pkg.tar.zst", "x")
+        with mock.patch.object(f, "rodar", return_value=resposta(saida=pasta)):
+            vistos = limpeza.itens("pacotes")
+        self.assertEqual(len(vistos), 1)
+        gravar(pasta + "/outro-1.0-1-any.pkg.tar.zst", "x")
+        for r in (resposta(saida=pasta), resposta(1), resposta(saida=pasta + "\n" + self.t + "/ausente")):
+            with mock.patch.object(f, "rodar", return_value=r), mock.patch.object(limpeza, "rodar") as executar:
+                self.assertRaises(limpeza.NadaApagado, limpeza.limpar, {"pacotes": vistos})
+                executar.assert_not_called()
 
     def test_backup_acha_o_do_yay_e_recusa_sem_copia(self):
         self.pacote("spotify")
         app = f.App(f.PACMAN, "spotify", "Spotify", escopo="aur")
         os.makedirs(self.t + "/copia")
-        with mock.patch.dict(os.environ, HOME=self.t), mock.patch.object(arch, "baixar", side_effect=OSError):
+        with mock.patch.dict(os.environ, HOME=self.t), mock.patch.object(arch, "baixar", side_effect=OSError), \
+                mock.patch.object(arch, "pastas_do_pacman", return_value=[]):
             self.assertRaisesRegex(f.Falha, "Não achei uma cópia de: spotify", arch.guardar, app, [], self.t + "/copia")
             self.assertEqual(os.listdir(self.t + "/copia"), [])
             gravar(self.t + "/.cache/yay/spotify/spotify-1.0-1-x86_64.pkg.tar.zst", "x")

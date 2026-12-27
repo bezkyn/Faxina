@@ -125,6 +125,7 @@ Se quiser mexer no código, comece pelo [guia de desenvolvimento](docs/desenvolv
 - [@bezkyn](https://github.com/bezkyn) idealizou o Faxina e cuida do projeto
 - [@jesga06](https://github.com/jesga06) trouxe o suporte ao Fedora e a ordem dos aplicativos
 - [@v1cferr](https://github.com/v1cferr) trouxe o suporte ao NixOS
+- [@meursault03](https://github.com/meursault03) ajustou a limpeza e o backup para usar as pastas de cache configuradas no pacman
 
 Ajudou com alguma coisa? O seu @ entra aqui e nos créditos do aplicativo.
 
