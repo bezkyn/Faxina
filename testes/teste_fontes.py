@@ -4364,6 +4364,20 @@ class SelecaoRevisao(unittest.TestCase):
         self.assertEqual(limpeza.filtrar_escolhidos(grupos, {"sobras": [True, 1], "cache": [False, 1]}),
                          [(cat_sobras, [i1, i2]), (cat_cache, [i2])])
 
+    def test_revisao_abre_excedentes_e_permite_desmarcar_um(self):
+        telas = _carregar_telas_com_stubs()
+        itens = [(str(i), "", "1 KB") for i in range(telas.MOSTRAR + 2)]
+        sel = []
+        dialogo = telas.janela_de_revisao(object(), "", [("icone", "Lixeira", "", "", itens)],
+                                          "", "", lambda: None, selecionavel=True, ao_confirmar=sel.append)
+        grupo = dialogo.child.content.children[1].children[0]
+        grupo.remove = grupo.rows.remove
+        grupo.rows[-1].suffixes[-1].emit("clicked")
+        self.assertEqual(grupo.rows[-1].props["title"], str(telas.MOSTRAR + 1))
+        grupo.rows[-1].suffixes[-1].set_active(False)
+        dialogo.child.bottom_bar.children[1].children[-1].emit("clicked")
+        self.assertEqual(sel, [{0: set(range(telas.MOSTRAR + 1))}])
+
     def test_janela_revisao_excedentes_inconsistent_e_totais(self):
         telas = _carregar_telas_com_stubs()
         itens = [(f"item {i}", "", "1 MB") for i in range(205)]

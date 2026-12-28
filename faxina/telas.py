@@ -101,7 +101,7 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
             apagar.set_label("Nada selecionado")
             apagar.set_sensitive(False)
         else:
-            resumo_txt = (f"Libera {tamanho(total_bytes)}. Abra cada categoria para ajustar os itens."
+            resumo_txt = (f"Pode liberar até {tamanho(total_bytes)}. Abra cada categoria para ajustar os itens."
                           if total_bytes else "Abra cada categoria para ajustar os itens.")
             resumo_lbl.set_label(resumo_txt)
             apagar.set_label(f"Apagar {tamanho(total_bytes)}" if total_bytes else "Apagar selecionados")
@@ -138,29 +138,32 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
             caixa_g.connect("toggled", ao_alternar_grupo)
             grupo.add_suffix(caixa_g)
             caixas_grupo.append(caixa_g)
-        for i_idx, (titulo, detalhe, quanto) in enumerate(itens[:MOSTRAR]):
-            linha = Adw.ActionRow(title=esc(titulo), subtitle=esc(detalhe), subtitle_selectable=True)
-            linha.add_suffix(texto(quanto, "apoio", "numero"))
-            if selecionavel and not e_atomico:
-                caixa_i = Gtk.CheckButton(active=True, valign=Gtk.Align.CENTER)
+        def mostrar_itens(inicio, fim, g_idx=n, itens=itens, grupo=grupo, e_atomico=e_atomico, checks=grupo_caixas_itens):
+            for i_idx in range(inicio, fim):
+                titulo, detalhe, quanto = itens[i_idx]
+                linha = Adw.ActionRow(title=esc(titulo), subtitle=esc(detalhe), subtitle_selectable=True)
+                linha.add_suffix(texto(quanto, "apoio", "numero"))
+                if selecionavel and not e_atomico:
+                    caixa_i = Gtk.CheckButton(active=estados[g_idx][i_idx], valign=Gtk.Align.CENTER)
 
-                def ao_alternar_item(botao, g_idx=n, idx=i_idx):
-                    if atualizando[0]:
-                        return
-                    estados[g_idx][idx] = botao.get_active()
-                    atualizar_totais()
-                caixa_i.connect("toggled", ao_alternar_item)
-                linha.add_suffix(caixa_i)
-                linha.set_activatable_widget(caixa_i)
-                grupo_caixas_itens.append(caixa_i)
-            grupo.add_row(linha)
+                    def ao_alternar_item(botao, g_idx=g_idx, idx=i_idx):
+                        if atualizando[0]:
+                            return
+                        estados[g_idx][idx] = botao.get_active()
+                        atualizar_totais()
+                    caixa_i.connect("toggled", ao_alternar_item)
+                    linha.add_suffix(caixa_i)
+                    linha.set_activatable_widget(caixa_i)
+                    checks.append(caixa_i)
+                grupo.add_row(linha)
+        mostrar_itens(0, min(MOSTRAR, len(itens)))
         caixas_itens.append(grupo_caixas_itens)
         if len(itens) > MOSTRAR:
             extra_qtd = len(itens) - MOSTRAR
             if selecionavel and not e_atomico:
                 linha_extra = Adw.ActionRow(
                     title=f"E mais {extra_qtd} menores",
-                    subtitle="Inclui ou retira estes itens juntos",
+                    subtitle="Abra os itens para conferir um por um",
                 )
                 caixa_extra = Gtk.CheckButton(
                     active=True,
@@ -168,21 +171,37 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
                     tooltip_text="Incluir ou retirar os itens excedentes desta categoria",
                 )
 
-                def ao_alternar_extra(botao, g_idx=n):
+                def ao_alternar_extra(botao, g_idx=n, grupo_checks=grupo_caixas_itens):
                     if atualizando[0]:
                         return
                     ativo = botao.get_active()
-                    for idx in range(MOSTRAR, len(estados[g_idx])):
+                    for idx in range(len(grupo_checks), len(estados[g_idx])):
                         estados[g_idx][idx] = ativo
                     atualizar_totais()
                 caixa_extra.connect("toggled", ao_alternar_extra)
                 linha_extra.add_suffix(caixa_extra)
-                linha_extra.set_activatable_widget(caixa_extra)
                 grupo.add_row(linha_extra)
                 caixas_extra.append(caixa_extra)
             else:
-                grupo.add_row(Adw.ActionRow(title=f"E mais {extra_qtd} menores"))
+                linha_extra = Adw.ActionRow(title=f"E mais {extra_qtd} menores")
+                grupo.add_row(linha_extra)
                 caixas_extra.append(None)
+            ver = Gtk.Button(label="Ver mais", valign=Gtk.Align.CENTER, css_classes=["flat"])
+            linha_extra.add_suffix(ver)
+
+            def ver_mais(_, g_idx=n, grupo=grupo, linha=linha_extra, mostrar=mostrar_itens, cursor=[MOSTRAR], total=len(itens)):
+                grupo.remove(linha)
+                fim = min(cursor[0] + MOSTRAR, total)
+                mostrar(cursor[0], fim)
+                cursor[0] = fim
+                if fim < total:
+                    linha.set_title(f"E mais {total - fim} menores")
+                    grupo.add_row(linha)
+                else:
+                    caixas_extra[g_idx] = None
+                atualizar_totais()
+
+            ver.connect("clicked", ver_mais)
         else:
             caixas_extra.append(None)
         corpo.append(grupo)
@@ -470,7 +489,7 @@ class Limpeza(Adw.Bin):
                 c.id: sel.get(idx, ()) if isinstance(sel, dict) else ()
                 for idx, (c, _) in enumerate(grupos)
             }) if isinstance(sel, dict) else []
-        resumo_inicial = (f"Libera {tamanho(soma)}. Abra cada categoria para ajustar os itens."
+        resumo_inicial = (f"Pode liberar até {tamanho(soma)}. Abra cada categoria para ajustar os itens."
                           if soma else "Abra cada categoria para ajustar os itens.")
         rotulo_inicial = f"Apagar {tamanho(soma)}" if soma else "Apagar selecionados"
 
