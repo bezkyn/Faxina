@@ -6,9 +6,10 @@ Entre a conferência e a instalação o arquivo é comparado de novo, já em uma
 """
 
 import configparser
+import ctypes
+import errno
 import fnmatch
 import glob
-import errno
 import hashlib
 import os
 import re
@@ -19,6 +20,7 @@ import subprocess
 import tarfile
 import tempfile
 import zipfile
+from contextlib import suppress
 from dataclasses import dataclass, field
 
 from . import appimage, arch, espaco, fontes, limpeza, nix, orfas
@@ -518,7 +520,7 @@ def simular(a, pasta=None):
                 pai = os.path.dirname(pai)
             uso = os.statvfs(pai)
             plano.livre = uso.f_bavail * uso.f_frsize
-            if uso.f_flag & (os.ST_RDONLY | os.ST_NOEXEC):
+            if uso.f_flag & (os.ST_RDONLY | os.ST_NOEXEC) or not os.access(pai, os.W_OK | os.X_OK):
                 plano.bloqueio = "Escolha um disco que permita gravar e abrir programas."
             elif plano.livre < a.tamanho:
                 plano.bloqueio = "Falta espaço para guardar o aplicativo nesta pasta."
@@ -744,6 +746,38 @@ def pasta_dos_icones():
     return appimage.da_conta("faxina", "icones")
 
 
+_AT_FDCWD = -100
+_RENAME_NOREPLACE = 1
+_LIBC = None
+
+
+def _renameat2_sem_trocar(origem, destino):
+    """Move sem sobrescrever nem duplicar espaço em volumes sem link físico (ex.: exFAT/vfat)."""
+    global _LIBC
+    if _LIBC is None:
+        _LIBC = ctypes.CDLL("libc.so.6", use_errno=True)
+        _LIBC.renameat2.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+        _LIBC.renameat2.restype = ctypes.c_int
+    if _LIBC.renameat2(_AT_FDCWD, os.fsencode(origem), _AT_FDCWD, os.fsencode(destino), _RENAME_NOREPLACE) != 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err), origem, None, destino)
+
+
+def _garantir_executavel(caminho):
+    try:
+        os.chmod(caminho, 0o755)
+    except OSError as e:
+        if e.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS) or not os.access(caminho, os.X_OK):
+            raise
+
+
+def _mesmo_volume(destino, volume):
+    try:
+        return limpeza.referencia_volume(destino) == volume and os.path.isfile(destino)
+    except OSError:
+        return False
+
+
 def guardar_appimage(a, plano=None):
     plano = plano or simular(a)
     if plano.bloqueio:
@@ -763,7 +797,7 @@ def guardar_appimage(a, plano=None):
                 shutil.copyfile(a.caminho, novo)
                 if somar(novo) != a.soma:
                     raise Falha("O arquivo mudou no meio do caminho, então não foi guardado.")
-                os.chmod(novo, 0o755)
+                _garantir_executavel(novo)
                 if limpeza.referencia_volume(destino) != plano.volume:
                     raise Falha("O disco mudou. Conecte o disco original e tente de novo.")
                 anterior = somar(alvo) if os.path.isfile(alvo) and not os.path.islink(alvo) else None
@@ -777,24 +811,30 @@ def guardar_appimage(a, plano=None):
                     except OSError as e:
                         if e.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS):
                             raise
-                        # Alguns volumes removíveis não suportam links físicos.
-                        with open(novo, "rb") as origem, open(alvo, "xb") as saida:
-                            try:
-                                shutil.copyfileobj(origem, saida)
-                                os.chmod(alvo, 0o755)
-                            except OSError:
-                                os.unlink(alvo)
+                        # Alguns volumes removíveis (exFAT/vfat) não suportam links físicos.
+                        try:
+                            _renameat2_sem_trocar(novo, alvo)
+                        except FileExistsError as existe:
+                            raise Falha("Já existe outro arquivo no destino. Confira a pasta de novo.") from existe
+                        except OSError as e2:
+                            if e2.errno not in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
                                 raise
+                            with open(novo, "rb") as origem, open(alvo, "xb") as saida:
+                                try:
+                                    shutil.copyfileobj(origem, saida)
+                                    _garantir_executavel(alvo)
+                                except OSError:
+                                    with suppress(OSError):
+                                        os.unlink(alvo)
+                                    raise
     except OSError as e:
         raise Falha(f"Não deu para guardar em {os.path.dirname(destino)}. Confira o disco e o espaço livre.") from e
-    try:
-        mesmo_volume = limpeza.referencia_volume(destino) == plano.volume
-    except OSError:
-        mesmo_volume = False
-    if not mesmo_volume:
+    if not _mesmo_volume(destino, plano.volume):
         raise Falha("O disco saiu antes de criar o atalho. Conecte o disco e tente de novo.")
     with tempfile.TemporaryDirectory(prefix="faxina-") as pasta:
         d, icone = _de_dentro_do_appimage(destino, pasta)
+        if not _mesmo_volume(destino, plano.volume):
+            raise Falha("O disco saiu antes de criar o atalho. Conecte o disco e tente de novo.")
         apelido = "faxina-" + re.sub(r"[^A-Za-z0-9]+", "-", os.path.basename(destino).removesuffix(".AppImage")).strip("-").lower()
         if os.path.dirname(destino) != os.path.realpath(os.path.expanduser("~/AppImages")):
             apelido += "-" + hashlib.sha256(os.fsencode(destino)).hexdigest()[:12]
