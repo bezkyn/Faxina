@@ -595,7 +595,7 @@ def instalar(a, plano):
         raise Falha(resumo_erro(r))
     encontrada = versao_instalada(a)
     if encontrada != a.versao:
-        registro.aviso("instalador", "instalacao_pos_divergente", tipo=a.tipo, pacote=a.pacote,
+        registro.aviso("instalador", "instalacao_pos_divergente", incluir_passos=True, tipo=a.tipo, pacote=a.pacote,
                        esperada=a.versao, encontrada=encontrada)
         raise Falha("A instalação terminou, mas o programa não apareceu no sistema.")
     if a.tipo == SNAP:
@@ -756,6 +756,13 @@ def guardar_appimage(a):
             raise Falha("O arquivo mudou no meio do caminho, então não foi guardado.")
         os.chmod(novo, 0o755)
         os.replace(novo, destino)
+        est_dest = registro.resumo_arquivo(destino)
+        registro.marcar("instalador:appimage")
+        registro.info("instalador", "appimage_guardado", soma=soma_curta, modo=est_dest.get("modo"),
+                      executavel=est_dest.get("exec"), bytes=est_dest.get("bytes"))
+        if est_dest.get("exec") is False:
+            registro.aviso("instalador", "appimage_sem_exec", incluir_passos=True,
+                           soma=soma_curta, modo=est_dest.get("modo"))
     except OSError as e:
         registro.aviso("instalador", "appimage_copia_falha", soma=soma_curta, errno=e.errno)
         raise Falha(f"Não deu para guardar em {os.path.dirname(destino)}.") from e

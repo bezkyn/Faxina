@@ -211,8 +211,9 @@ def _trocar_pacote(lancamento, tipo, script, ao_andar, parar):
         raise Falha(resumo_erro(r))
     obtida = versao_do_pacote()
     if obtida != lancamento.versao:
-        registro.erro("novaversao", "trocar_versao_inalterada", tipo=tipo, esperada=lancamento.versao, obtida=obtida)
+        registro.erro("novaversao", "trocar_versao_inalterada", tipo=tipo, de=VERSAO, para=lancamento.versao, obtida=obtida)
         raise Falha("A instalação terminou, mas a versão continua a mesma.")
+    registro.info("novaversao", "trocar_ok", tipo=tipo, de=VERSAO, para=obtida)
 
 
 def trocar_deb(lancamento, ao_andar, parar):
@@ -241,8 +242,17 @@ def trocar_appimage(lancamento, ao_andar, parar):
         with os.fdopen(descritor, "wb") as arq:
             baixar(lancamento, ARQUIVOS[APPIMAGE], arq, ao_andar, parar)
         ao_andar(None)
+        est_antes = registro.resumo_arquivo(atual)
         os.chmod(novo, (antes.st_mode & 0o777) | 0o100)
         os.replace(novo, atual)
+        est_depois = registro.resumo_arquivo(atual)
+        registro.marcar("novaversao:trocar_appimage")
+        registro.info("novaversao", "appimage_trocado", modo_antes=est_antes.get("modo"),
+                      modo_depois=est_depois.get("modo"), executavel=est_depois.get("exec"),
+                      bytes=est_depois.get("bytes"))
+        if est_depois.get("exec") is False:
+            registro.aviso("novaversao", "appimage_sem_exec", incluir_passos=True,
+                           modo_antes=est_antes.get("modo"), modo_depois=est_depois.get("modo"))
     except OSError as e:
         registro.erro("novaversao", "appimage_trocar_falhou", errno=e.errno, caminho=registro.sanitizar_texto(atual))
         raise Falha("Não deu para gravar a versão nova. Veja se há espaço no disco. O Faxina que você tem continua no lugar.") from e

@@ -441,6 +441,7 @@ def desfazer(volta):
     if os.path.lexists(caminho):
         registro.aviso("espaco", "desfazer_recusado", motivo="destino_existe")
         raise Falha("Já existe outro arquivo com o mesmo nome naquela pasta. O seu continua na lixeira.")
+    registro.marcar("espaco:desfazer")
     try:
         os.makedirs(os.path.dirname(caminho), exist_ok=True)
         os.rename(guardado, caminho)
@@ -448,7 +449,8 @@ def desfazer(volta):
     except OSError as e:
         registro.erro("espaco", "desfazer_falhou", errno=e.errno)
         raise Falha("Não deu para trazer de volta por aqui. Abra a lixeira e restaure por lá.") from e
-    registro.info("espaco", "desfazer_ok")
+    est = registro.resumo_arquivo(caminho)
+    registro.info("espaco", "desfazer_ok", modo=est.get("modo"), executavel=est.get("exec"), bytes=est.get("bytes"))
 
 
 def para_lixeira(caminho):
@@ -456,6 +458,7 @@ def para_lixeira(caminho):
     if limpeza.e_remoto(caminho):
         registro.aviso("espaco", "lixeira_recusado", motivo="remoto")
         raise Falha("Este arquivo está em uma pasta remota ou na nuvem. O Faxina não apaga arquivos remotos.")
+    registro.marcar("espaco:lixeira")
     if not (os.path.realpath(os.path.dirname(caminho)) + os.sep).startswith(os.path.realpath(casa()) + os.sep):
         registro.aviso("espaco", "lixeira_recusado", motivo="fora_home")
         raise Falha("Só dá para apagar arquivos da sua pasta pessoal.")

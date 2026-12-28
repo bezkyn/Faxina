@@ -170,19 +170,22 @@ def alternar(servico, ligar):
     if fontes.base_nixos():
         registro.aviso("servicos", "alternar_nixos", servico=servico.id)
         raise Falha("No NixOS, os serviços se ligam e desligam na configuração do sistema.")
-    registro.info("servicos", "alternar_inicio", servico=servico.id, ligar=bool(ligar))
+    antes = getattr(servico, "ativado", None)
+    registro.marcar(f"servicos:alternar:{'ligar' if ligar else 'desligar'}")
+    registro.info("servicos", "alternar_inicio", servico=servico.id, de=antes, para=bool(ligar))
     r = rodar(["pkexec", "/usr/bin/systemctl", "enable" if ligar else "disable", "--now", "--", servico.id], tempo=120, ok=(0, 126))
     if r.returncode == 126:
-        registro.info("servicos", "alternar_cancelado", servico=servico.id, ligar=bool(ligar))
+        registro.info("servicos", "alternar_cancelado", servico=servico.id, de=antes, para=bool(ligar))
         raise Cancelado()
     if r.returncode != 0:
-        registro.erro("servicos", "alternar_falhou", servico=servico.id, ligar=bool(ligar), rc=r.returncode,
+        registro.erro("servicos", "alternar_falhou", servico=servico.id, de=antes, para=bool(ligar), rc=r.returncode,
                       err=registro.extrair_erro(r.stderr, r.stdout))
         raise Falha(resumo_erro(r))
     novo = next(iter(detalhes([servico.id])), None)
     if novo is None or novo.ativado != ligar:
-        registro.erro("servicos", "alternar_estado_inalterado", servico=servico.id, ligar=bool(ligar),
+        registro.erro("servicos", "alternar_estado_inalterado", servico=servico.id, de=antes, para=bool(ligar),
                       encontrado=novo is not None, ativado=novo.ativado if novo is not None else None)
         raise Falha("O sistema não aceitou a mudança.")
+    registro.info("servicos", "alternar_ok", servico=servico.id, de=antes, para=novo.ativado)
     registro.info("servicos", "alternar_ok", servico=servico.id, ligar=bool(ligar))
     return novo

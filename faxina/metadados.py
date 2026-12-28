@@ -590,7 +590,10 @@ def limpar(caminho):
         registro.aviso("metadados", "limpar_remoto", ext=ext)
         raise Falha("Este arquivo está em uma pasta remota ou na nuvem. O Faxina não mexe em arquivos remotos.")
     achados, avisos, limpo = tratar(caminho)
-    registro.info("metadados", "limpar_inicio", ext=ext, achados=len(achados), avisos=len(avisos))
+    est_orig = registro.resumo_arquivo(caminho)
+    registro.marcar("metadados:limpar")
+    registro.info("metadados", "limpar_inicio", ext=ext, achados=len(achados), avisos=len(avisos),
+                  bytes_orig=est_orig.get("bytes"), modo_orig=est_orig.get("modo"))
     destino = nome_livre(caminho)
     # Só aparece na pasta depois de pronta e conferida.
     fd, provisorio = tempfile.mkstemp(prefix=".faxina-", suffix=ext, dir=os.path.dirname(caminho))
@@ -603,13 +606,17 @@ def limpar(caminho):
                 arq.write(limpo)
         sobrou = olhar(provisorio)
         if sobrou.erro or sobrou.achados:
-            registro.aviso("metadados", "limpar_sobra", ext=ext, erro=bool(sobrou.erro), sobras=len(sobrou.achados))
+            registro.aviso("metadados", "limpar_sobra", incluir_passos=True,
+                           ext=ext, erro=bool(sobrou.erro), sobras=len(sobrou.achados))
             raise Falha("A cópia ainda tinha dados escondidos, então foi descartada.")
         os.chmod(provisorio, 0o644 & os.stat(caminho).st_mode | 0o600)
         if os.path.lexists(destino):
             destino = nome_livre(caminho)
         os.replace(provisorio, destino)
-        registro.info("metadados", "limpar_ok", ext=ext, achados=len(achados), avisos=len(avisos))
+        est_dest = registro.resumo_arquivo(destino)
+        registro.info("metadados", "limpar_ok", ext=ext, achados=len(achados), avisos=len(avisos),
+                      bytes_orig=est_orig.get("bytes"), bytes_limpo=est_dest.get("bytes"),
+                      modo_dest=est_dest.get("modo"))
         return destino
     finally:
         if os.path.lexists(provisorio):

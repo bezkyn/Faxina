@@ -845,6 +845,7 @@ def remover(app, apagar_dados=False, esperados=None):
         if set(agora.outros) - set(esperados or []):
             registro.aviso("fontes", "remover_drift", tipo=app.tipo, app_id=alvo)
             raise Falha("Os pacotes mudaram desde a confirmação. Tente de novo.")
+    registro.marcar(f"fontes:remover:{app.tipo}")
     registro.info("fontes", "remover_inicio", tipo=app.tipo, app_id=alvo, apagar_dados=bool(apagar_dados))
     r = rodar(comando(app, apagar_dados, agora.manter if agora else ()), tempo=None, ok=(0, 126) if app.tipo in (*SISTEMA, SNAP) else (0,))
     if app.tipo in (*SISTEMA, SNAP) and r.returncode == 126:
@@ -853,6 +854,8 @@ def remover(app, apagar_dados=False, esperados=None):
     if r.returncode != 0:
         raise Falha(resumo_erro(r))
     if ainda_instalado(app):
-        registro.erro("fontes", "remover_ainda_instalado", tipo=app.tipo, app_id=alvo)
+        extra = registro.resumo_arquivo(app.id) if app.tipo in (APPIMAGE, LOCAL) else {}
+        registro.erro("fontes", "remover_ainda_instalado", tipo=app.tipo, app_id=alvo,
+                      modo=extra.get("modo"), nlink=extra.get("nlink"))
         raise Falha("O comando terminou, mas o aplicativo continua instalado.")
     registro.info("fontes", "remover_ok", tipo=app.tipo, app_id=alvo)

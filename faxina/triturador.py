@@ -202,6 +202,7 @@ def triturar(plano, andar=lambda f: None, parar=lambda: False):
     recusas = {}
     parou = False
     rmdir_falhos = 0
+    registro.marcar("triturador:triturar")
     registro.info("triturador", "triturar_inicio", planejados=planejados, pastas=len(plano.pastas),
                   total=plano.total, garantia=plano.garantia)
 
@@ -211,7 +212,8 @@ def triturar(plano, andar=lambda f: None, parar=lambda: False):
     def finalizar():
         if recusas:
             motivos_txt = ",".join(f"{k}:{v}" for k, v in sorted(recusas.items()))
-            registro.aviso("triturador", "triturar_recusas", total=sum(recusas.values()), motivos=motivos_txt)
+            registro.aviso("triturador", "triturar_recusas", incluir_passos=True,
+                           total=sum(recusas.values()), motivos=motivos_txt)
         if rmdir_falhos and registro.depurando():
             registro.depurar("triturador", "rmdir_falhos", qtd=rmdir_falhos)
         registro.info("triturador", "triturar_fim", planejados=planejados, sumiram=sumiram,

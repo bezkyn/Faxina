@@ -131,14 +131,16 @@ def so_muda_a_chave(copia, original):
 
 def alternar(item, ativo, usuario=None):
     copia = os.path.join(usuario or pasta_usuario(), item.arquivo)
+    antes = getattr(item, "ativo", None)
+    registro.marcar("inicio:alternar")
     do_sistema = [c for p in pastas_do_sistema() if os.path.isfile(c := os.path.join(p, item.arquivo))]
     if ativo and nix.base() and os.path.isfile(copia) and not nix.da_loja(copia) and do_sistema \
             and ligado(ler_desktop(do_sistema[-1])) and so_muda_a_chave(copia, do_sistema[-1]):
         os.unlink(copia)  # o do sistema acompanha as atualizações, e a cópia guardaria um endereço velho
-        registro.info("inicio", "alternar", arquivo=item.arquivo, ativo=ativo)
+        registro.info("inicio", "alternar", arquivo=item.arquivo, de=antes, para=bool(ativo), via="removeu_copia_nix")
         return
     gravar(item.origem, item.arquivo, ativo, usuario)
-    registro.info("inicio", "alternar", arquivo=item.arquivo, ativo=ativo)
+    registro.info("inicio", "alternar", arquivo=item.arquivo, de=antes, para=bool(ativo), via="gravar")
 
 
 def disponiveis():

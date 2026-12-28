@@ -732,11 +732,34 @@ def caminho_atual():
 
 
 def marcar(acao):
-    """Registra breadcrumb leve em memória (0 I/O), despejado apenas em `ERRO`/`CRITICO`."""
+    """Registra breadcrumb leve em memória (0 I/O), despejado em `ERRO`/`CRITICO` ou `AVISO(incluir_passos=True)`.
+
+    Evita repetir o mesmo rótulo consecutivo para que loops em lote não expulsem eventos anteriores.
+    """
     if not acao:
+        return
+    if _passos and _passos[-1].endswith(":" + acao):
         return
     dt_ms = int((time.monotonic() - _inicio_mono) * 1000)
     _passos.append(f"{dt_ms}:{acao}")
+
+
+def resumo_arquivo(caminho):
+    """Impressão digital segura de um arquivo (modo, nlink, exec, link, bytes) sem vazar caminho nem nome."""
+    try:
+        st = os.lstat(caminho)
+    except OSError as e:
+        return {"erro": e.errno}
+    import stat as _stat
+    eh_link = _stat.S_ISLNK(st.st_mode)
+    modo = _stat.S_IMODE(st.st_mode)
+    return {
+        "modo": f"0o{modo:03o}",
+        "nlink": st.st_nlink,
+        "exec": bool(modo & 0o111) if not eh_link else False,
+        "link": eh_link,
+        "bytes": st.st_size,
+    }
 
 
 def _flush_suprimidos_item_travado(chave, info_item):
@@ -755,7 +778,7 @@ def _flush_suprimidos_item_travado(chave, info_item):
 
 
 def _registrar_interno(nivel, origem, evento, *, exc=None, dedup="", rc=None,
-                       bloqueante=True, **campos):
+                       bloqueante=True, incluir_passos=False, **campos):
     if nivel < _nivel:
         return
     if _suspenso and not _espelhar_stderr:
@@ -783,7 +806,7 @@ def _registrar_interno(nivel, origem, evento, *, exc=None, dedup="", rc=None,
             campos["errno"] = err_no
         if rc is not None and "rc" not in campos:
             campos["rc"] = rc
-        if nivel >= ERRO and _passos and "passos" not in campos:
+        if (nivel >= ERRO or incluir_passos) and _passos and "passos" not in campos:
             campos["passos"] = ",".join(_passos)
         if nivel >= ERRO and tb_str and "tb" not in campos:
             campos["tb"] = tb_str
@@ -831,8 +854,8 @@ def _registrar_interno(nivel, origem, evento, *, exc=None, dedup="", rc=None,
         _tls.em_log = False
 
 
-def registrar(nivel, origem, evento, *, exc=None, dedup="", rc=None, **campos):
-    _registrar_interno(nivel, origem, evento, exc=exc, dedup=dedup, rc=rc, **campos)
+def registrar(nivel, origem, evento, *, exc=None, dedup="", rc=None, incluir_passos=False, **campos):
+    _registrar_interno(nivel, origem, evento, exc=exc, dedup=dedup, rc=rc, incluir_passos=incluir_passos, **campos)
 
 
 def depurar(origem, evento, **campos):
@@ -845,9 +868,9 @@ def info(origem, evento, **campos):
         _registrar_interno(INFO, origem, evento, **campos)
 
 
-def aviso(origem, evento, *, exc=None, dedup="", rc=None, **campos):
+def aviso(origem, evento, *, exc=None, dedup="", rc=None, incluir_passos=False, **campos):
     if _nivel <= AVISO:
-        _registrar_interno(AVISO, origem, evento, exc=exc, dedup=dedup, rc=rc, **campos)
+        _registrar_interno(AVISO, origem, evento, exc=exc, dedup=dedup, rc=rc, incluir_passos=incluir_passos, **campos)
 
 
 def erro(origem, evento, *, exc=None, dedup="", rc=None, **campos):

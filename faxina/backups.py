@@ -88,13 +88,15 @@ def conferir_espaco(pasta, preciso):
 # ---------- criar ----------
 
 def copiar(origem, destino):
-    """Usa um link físico quando dá, que não ocupa espaço a mais."""
+    """Usa um link físico quando dá, que não ocupa espaço a mais. Devolve 'hardlink' ou 'copia'."""
     try:
         if os.path.islink(origem):
             raise OSError
         os.link(origem, destino)
+        return "hardlink"
     except OSError:
         shutil.copy2(origem, destino)
+        return "copia"
 
 
 def _ler_regular_seguro(caminho):
@@ -309,10 +311,31 @@ def criar_snap(app, pasta):
 def criar_appimage(app, pasta):
     conferir_espaco(pasta, app.tamanho)
     arquivos = []
+    vias = set()
+    est_bin = {}
     for n, origem in enumerate([app.id, *app.atalhos]):
         nome = f"{n}-{os.path.basename(origem)}"
-        copiar(origem, os.path.join(pasta, nome))
+        destino = os.path.join(pasta, nome)
+        via = copiar(origem, destino)
+        vias.add(via)
+        if n == 0:
+            est_bin = registro.resumo_arquivo(destino)
         arquivos.append([nome, origem])
+    registro.info(
+        "backups", "appimage_guardado",
+        app_id=_id_seguro(app),
+        via=",".join(sorted(vias)) or "nenhuma",
+        arquivos=len(arquivos),
+        modo=est_bin.get("modo"),
+        nlink=est_bin.get("nlink"),
+        executavel=est_bin.get("exec"),
+    )
+    if app.tipo == APPIMAGE and est_bin.get("exec") is False:
+        registro.aviso(
+            "backups", "appimage_backup_sem_exec",
+            incluir_passos=True, app_id=_id_seguro(app),
+            modo=est_bin.get("modo"), nlink=est_bin.get("nlink"),
+        )
     return {"arquivos": arquivos}
 
 
@@ -388,6 +411,7 @@ def guardar_sobras(sobras, pasta):
 def criar(app, outros=(), apagar_dados=False, sobras=()):
     """Faz o backup inteiro ou nenhum: se algo faltar, não sobra pasta pela metade."""
     app_id = _id_seguro(app)
+    registro.marcar(f"backups:criar:{app.tipo}")
     registro.info("backups", "criar_inicio", tipo=app.tipo, app_id=app_id,
                   outros=len(outros), sobras=len(sobras), apagar_dados=bool(apagar_dados))
     base = raiz()
@@ -552,10 +576,38 @@ def reinstalar(backup, elevar):
         executar([*elevar, shutil.which("snap") or "/usr/bin/snap", "install", f"--channel={dados['canal'] or 'stable'}",
                   *(["--classic"] if dados["classico"] else []), app.id], True)
     elif app.tipo in (APPIMAGE, LOCAL):
+        restaurados, pulados = 0, 0
         for nome, destino in dados["arquivos"]:
             if not os.path.lexists(destino):
                 os.makedirs(os.path.dirname(destino), exist_ok=True)
-                shutil.copy2(os.path.join(backup.pasta, nome), destino)
+                origem_bk = os.path.join(backup.pasta, nome)
+                est_bk = registro.resumo_arquivo(origem_bk) if destino == app.id else {}
+                shutil.copy2(origem_bk, destino)
+                restaurados += 1
+                if destino == app.id:
+                    est_dest = registro.resumo_arquivo(destino)
+                    registro.info(
+                        "backups", "appimage_restaurado",
+                        app_id=_id_seguro(app),
+                        modo_backup=est_bk.get("modo"),
+                        nlink_backup=est_bk.get("nlink"),
+                        modo_dest=est_dest.get("modo"),
+                        executavel=est_dest.get("exec"),
+                    )
+                    if app.tipo == APPIMAGE and est_dest.get("exec") is False:
+                        registro.aviso(
+                            "backups", "appimage_sem_exec",
+                            incluir_passos=True,
+                            app_id=_id_seguro(app),
+                            modo_backup=est_bk.get("modo"),
+                            nlink_backup=est_bk.get("nlink"),
+                            modo_dest=est_dest.get("modo"),
+                            executavel=False,
+                        )
+            else:
+                pulados += 1
+        registro.info("backups", "reinstalar_arquivos", tipo=app.tipo, app_id=_id_seguro(app),
+                      restaurados=restaurados, pulados=pulados)
     if not fontes.ainda_instalado(app):
         raise Falha("O comando terminou, mas o aplicativo não apareceu instalado.")
 
@@ -567,6 +619,7 @@ def restaurar(backup, elevar=("pkexec",)):
     """
     app, marca = backup.app, os.path.join(backup.pasta, VOLTOU)
     app_id, retomada = _id_seguro(app), os.path.exists(marca)
+    registro.marcar(f"backups:restaurar:{app.tipo}")
     registro.info("backups", "restaurar_inicio", tipo=app.tipo, app_id=app_id, retomada=retomada)
     conferir(backup)
     if not fontes.ainda_instalado(app):

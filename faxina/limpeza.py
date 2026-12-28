@@ -1647,6 +1647,7 @@ def _apagar_dev_cache(caminho, base):
 
 def apagar(caminho):
     """Apaga um item sem seguir links nem mexer em montagens. Devolve False se sobrou algo."""
+    registro.marcar("limpeza:apagar")
     caminho = caminho.rstrip("/") or "/"
     if caminho == "/":
         registro.aviso("limpeza", "apagar_recusado", motivo="raiz")
@@ -1773,6 +1774,9 @@ def limpar(escolhidos):
     # A senha vem primeiro: se ela não vier, nada é apagado.
     falha = ""
     restaram = 0
+    itens_qtd = sum(len(escolhidos.get(c.id, ())) for c in CATEGORIAS if not c.raiz and c.id != "flatpaks")
+    pulados_protegidos = 0
+    registro.marcar("limpeza:limpar")
     comando = comando_raiz(set(escolhidos), [i.dados for i in escolhidos.get("snaps", [])])
     if comando:
         r = rodar(comando, tempo=None, ok=(0, 126))
@@ -1808,13 +1812,18 @@ def limpar(escolhidos):
             # Só o que a pessoa viu: o que chegou depois à lixeira fica.
             for item in escolhidos.get(cat.id, []):
                 if item.dados[:1] == ("editar",):
+                    prot = e_protegido(item.caminhos[0], pastas)
+                    if prot:
+                        pulados_protegidos += 1
                     restaram += (e_remoto(item.caminhos[0])
-                                 or e_protegido(item.caminhos[0], pastas)
+                                 or prot
                                  or not editar(item.dados[1], item.caminhos[0]))
                     continue
                 if cat.id == "dev_cache":
                     def _apagar_um_dev(c):
+                        nonlocal pulados_protegidos
                         if e_protegido(c, pastas):
+                            pulados_protegidos += 1
                             return False
                         base_dev = _dev_cache_base_permitida(c)
                         if base_dev is None or not _dev_cache_seguro(c, base_dev):
@@ -1822,10 +1831,17 @@ def limpar(escolhidos):
                         return _apagar_dev_cache(c, base_dev)
                     saiu = (_apagar_um_dev(c) for c in item.caminhos)
                 else:
-                    saiu = (not e_protegido(c, pastas) and apagar(c) for c in item.caminhos)
+                    def _apagar_um(c):
+                        nonlocal pulados_protegidos
+                        if e_protegido(c, pastas):
+                            pulados_protegidos += 1
+                            return False
+                        return apagar(c)
+                    saiu = (_apagar_um(c) for c in item.caminhos)
                 # Na lixeira, a anotação de onde o arquivo estava só sai se ele saiu.
                 restaram += not all(saiu if cat.id in ("lixeira", "externa") and item.nome != "Restos da lixeira" else list(saiu))
-    registro.info("limpeza", "limpeza_fim", restaram=restaram, falha_raiz=bool(falha))
+    registro.info("limpeza", "limpeza_fim", itens_qtd=itens_qtd, removidos_qtd=max(0, itens_qtd - restaram),
+                  restaram=restaram, pulados_protegidos=pulados_protegidos, falha_raiz=bool(falha))
     if falha:
         raise Falha("Os itens do sistema não foram todos limpos. " + falha)
     return restaram

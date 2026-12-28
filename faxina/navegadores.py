@@ -374,6 +374,7 @@ def limpar(nav, tipos, mantidos=None):
     """`mantidos` são os sites que a revisão mostrou como mantidos."""
     mantidos = config.cookies_mantidos() if mantidos is None else mantidos
     tipos_str = ",".join(tipos)
+    registro.marcar("navegadores:limpar")
     registro.info("navegadores", "limpar_inicio", nav=nav.nome, tipos=tipos_str, perfis=len(nav.perfis), mantidos_qtd=len(mantidos))
     if aberto(nav):
         registro.aviso("navegadores", "limpar_aberto", nav=nav.nome)
@@ -382,19 +383,27 @@ def limpar(nav, tipos, mantidos=None):
     if any(limpeza.e_protegido(p, protegidas) for p in nav.perfis):
         registro.aviso("navegadores", "limpar_protegida", nav=nav.nome)
         raise Falha(f"Os dados do {nav.nome} estão em uma pasta protegida nas Preferências.")
+    pulados_ausentes, alterados, apagados = 0, 0, 0
+    bytes_antes, bytes_depois = 0, 0
     for perfil in nav.perfis:
         for tipo in tipos:
             caminho = banco(nav, perfil, tipo)
             if not os.path.isfile(caminho):
+                pulados_ausentes += 1
                 continue
+            antes_b = registro.resumo_arquivo(caminho).get("bytes") or 0
+            bytes_antes += antes_b
             try:
                 if nav.mozilla and tipo == HISTORICO:
                     executar(caminho, historico_mozilla)
+                    alterados += 1
                 elif not nav.mozilla and tipo == FORMULARIOS:
                     # O mesmo arquivo guarda cartões e endereços, então não pode ser apagado.
                     executar(caminho, formularios_chromium)
+                    alterados += 1
                 elif tipo == COOKIES and mantidos:
                     executar(caminho, cookies_menos(nav.mozilla, mantidos))
+                    alterados += 1
                 else:
                     # Arquivos só desse tipo de dado: o navegador cria outros vazios.
                     extras = ["Visited Links", "Top Sites", "Shortcuts", "Network Action Predictor", "DIPS"] if tipo == HISTORICO else []
@@ -402,10 +411,17 @@ def limpar(nav, tipos, mantidos=None):
                         if not all([limpeza.apagar(x) for x in com_auxiliares(c)]):
                             registro.erro("navegadores", "limpar_falha_apagar", nav=nav.nome, tipo=tipo, arq=os.path.basename(c))
                             raise Falha(f"Não consegui apagar {limpeza.curto(c)}.")
+                    apagados += 1
                 if tipo == HISTORICO:
                     limpar_icones(nav, perfil)
             except sqlite3.Error as e:
                 registro.erro("navegadores", "limpar_sqlite_erro", nav=nav.nome, tipo=tipo, erro=type(e).__name__,
                               codigo=getattr(e, "sqlite_errorcode", None))
                 raise Falha(f"O {nav.nome} não deixou alterar os dados: {e}") from e
-    registro.info("navegadores", "limpar_ok", nav=nav.nome, tipos=tipos_str, perfis=len(nav.perfis), mantidos_qtd=len(mantidos))
+            if os.path.isfile(caminho):
+                bytes_depois += registro.resumo_arquivo(caminho).get("bytes") or 0
+    registro.info(
+        "navegadores", "limpar_ok", nav=nav.nome, tipos=tipos_str, perfis=len(nav.perfis),
+        mantidos_qtd=len(mantidos), alterados=alterados, apagados=apagados,
+        pulados_ausentes=pulados_ausentes, bytes_antes=bytes_antes, bytes_depois=bytes_depois,
+    )
