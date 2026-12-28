@@ -5661,6 +5661,47 @@ class TestesRegistro(unittest.TestCase):
         registro.encerrar(0)
         self.assertNotIn("cmd_falhou", self._ler_ativo())
 
+    def test_resumo_arquivo_breadcrumbs_e_appimage_sem_exec(self):
+        home = os.path.join(self.t, "home")
+        data = os.path.join(home, ".local", "share")
+        apps_dir = os.path.join(home, "Apps")
+        os.makedirs(apps_dir)
+        os.makedirs(data)
+        app_bin = os.path.join(apps_dir, "Segredo.AppImage")
+        gravar(app_bin, "#!/bin/sh\necho ok\n")
+        os.chmod(app_bin, 0o755)
+        res = registro.resumo_arquivo(app_bin)
+        self.assertEqual(res["modo"], "0o755")
+        self.assertTrue(res["exec"])
+        self.assertNotIn("Segredo", str(res))
+        self.assertIn("erro", registro.resumo_arquivo(os.path.join(apps_dir, "nao_existe")))
+
+        with mock.patch.dict(os.environ, {"HOME": home, "XDG_DATA_HOME": data}):
+            registro._mods = None
+            registro.desligar()
+            c = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+            app = f.App(tipo=f.APPIMAGE, id=app_bin, nome="Segredo", tamanho=os.path.getsize(app_bin), atalhos=[])
+            bk = backups.criar(app, outros=(), apagar_dados=False, sobras=())
+            # 50 breadcrumbs consecutivos não expulsam `backups:criar:appimage`.
+            for _ in range(50):
+                registro.marcar("limpeza:apagar")
+            # Simula perda de +x no inode compartilhado antes de restaurar.
+            os.chmod(app_bin, 0o600)
+            os.unlink(app_bin)
+            backups.restaurar(bk)
+            registro.encerrar(0)
+            with open(c, encoding="utf-8") as arq:
+                txt = arq.read()
+            self.assertNotIn("Segredo", txt)
+            self.assertIn("appimage_guardado", txt)
+            self.assertIn("via=hardlink", txt)
+            self.assertIn("appimage_sem_exec", txt)
+            self.assertIn("modo_dest=0o600", txt)
+            self.assertIn("backups:criar:appimage", txt)
+            self.assertIn("limpeza:apagar", txt)
+            self.assertIn("backups:restaurar:appimage", txt)
+            registro._mods = None
+
 
 if __name__ == "__main__":
     unittest.main()
