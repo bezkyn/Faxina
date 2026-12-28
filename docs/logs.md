@@ -33,11 +33,11 @@ O caminho `$XDG_STATE_HOME` foi escolhido conforme a especificação XDG:
   - Os diretórios `faxina/` e `logs/` são abertos com `O_DIRECTORY | O_NOFOLLOW`, modo `0o700`, validando `st_uid == os.getuid()`.
   - O arquivo folha é criado **diretamente** em modo `0o600` usando `dir_fd` + `O_NOFOLLOW` — não existe janela de `chmod` depois da criação (o `RotatingFileHandler` da stdlib do Python 3.12–3.15 nem aceita parâmetro `opener=`).
 - **Poda segura contra relógio regressivo (NTP)**: ao abrir uma sessão nova, o arquivo ativo é **explicitamente excluído** da lista de poda. Os demais arquivos com o mesmo prefixo são ordenados por `(nome, mtime)` e apenas os `limite - 1` mais recentes ficam. Assim, mesmo que o relógio do sistema volte atrás, a sessão recém-aberta nunca é apagada.
-- **Separação do `--lembrete`**: o timer opcional do `systemd --user` grava em `lembrete-*.log` (limite `2`). Disparos automáticos em segundo plano nunca expulsam as últimas 5 sessões abertas pelo usuário.
+- **Separação do `--lembrete` e do `--autoteste`**: o timer opcional do `systemd --user` grava em `lembrete-*.log` (limite `2`) e `--autoteste` grava em `autoteste-*.log` (limite `2`, nível `DEPURAR`). Nenhum dos dois expulsa as últimas 5 sessões abertas pelo usuário.
 - **Abertura via `.desktop` e instância única**:
   - Quando o usuário clica no ícone do menu (`.deb`, `.rpm`, AppImage ou `instalar.sh`), não há terminal e `stderr` costuma ir para lugar nenhum. `Aplicativo.do_startup()` abre o arquivo de sessão automaticamente e ativa `faulthandler.enable(fd, all_threads=True)` para registrar até mesmo crashes nativos (`SIGSEGV`/`SIGABRT`).
   - Se o Faxina já estiver aberto e uma segunda chamada (ex.: `--limpeza` vinda do lembrete ou segundo clique) repassar o comando via D-Bus para a janela primária, a segunda instância **não** cria um novo arquivo de sessão.
-- **CLIs rápidos e testes não sujam o disco**: `--versao`, `--nova-versao`, `--olhar`, `--autoteste` e `testes/teste_fontes.py` não criam arquivos em `~/.local/state/faxina/logs/` (salvo quando `--depurar` ou `FAXINA_LOG` são passados explicitamente).
+- **CLIs rápidos e testes unitários não sujam o disco**: `--versao`, `--nova-versao`, `--olhar` e `testes/teste_fontes.py` não criam arquivos em `~/.local/state/faxina/logs/` (salvo quando `--depurar` ou `FAXINA_LOG` são passados explicitamente).
 
 ### Como ativar mais detalhes ao investigar um bug
 
@@ -235,7 +235,7 @@ Teste **invariantes mecânicos que, se quebrarem, causam vazamento, perda de log
 6. **Fail-safe e teto**: `ENOSPC` / `EACCES` suspendem o arquivo sem exceção; `EPIPE` no `stderr` não desliga o arquivo; `st_size` nunca ultrapassa `MAX_BYTES`.
 7. **Concorrência e anti-spam**: múltiplas threads gravando + `encerrar()` sem deadlock nem linha corrompida; deduplicação suprime repetições, permite escalonamento de nível/mudança de `errno` e despeja `suprimidos=N` no `encerrar()`.
 8. **Classificação `pkexec` e contratos de borda**: `126` = `cancelado`, `127` sintético ≠ `127` do Polkit, `127` com `Not authorized` / `No authentication agent` / `setuid root`, `rodar(..., ok=(0, 1))` silencioso, `em_segundo_plano()` loga exceção inesperada com traceback mas não `Cancelado`.
-9. **Sem efeito colateral**: `XDG_STATE_HOME` relativo é ignorado; `--autoteste` e `testes/teste_fontes.py` criam 0 arquivos em `~/.local/state/faxina/logs/`.
+9. **Sem efeito colateral**: `XDG_STATE_HOME` relativo é ignorado; `testes/teste_fontes.py` cria 0 arquivos em `~/.local/state/faxina/logs/`; `--autoteste` usa prefixo `autoteste` (limite `2`, nível `DEPURAR`) sem expulsar sessões do usuário.
 
 ### O que NÃO justifica teste
 

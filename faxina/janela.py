@@ -315,11 +315,11 @@ class Aplicativo(Adw.Application):
 
     def do_startup(self):
         Adw.Application.do_startup(self)
-        if not self.autoteste and not registro.ativo():
+        if not registro.ativo():
             registro.iniciar_sessao(
-                prefixo="sessao",
-                limite=registro.LIMITE_SESSOES,
-                nivel=registro.DEPURAR if getattr(self, "depurar", False) else None,
+                prefixo="autoteste" if self.autoteste else "sessao",
+                limite=2 if self.autoteste else registro.LIMITE_SESSOES,
+                nivel=registro.DEPURAR if (self.autoteste or getattr(self, "depurar", False)) else None,
                 espelhar_stderr=bool(getattr(self, "depurar", False)),
                 contexto={"versao": VERSAO, "empacotado": RAIZ == "/usr/share/faxina"},
                 usar_faulthandler=True,
