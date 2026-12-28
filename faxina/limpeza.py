@@ -237,7 +237,10 @@ def cache_que_fica():
 
 
 def sempre_protegidas():
-    return [os.path.join(pasta_cache(), n) for n in (*MODELOS, *NAO_VOLTAM)]
+    pastas = [os.path.join(pasta_cache(), n) for n in (*MODELOS, *NAO_VOLTAM)]
+    if fontes.base_arch():
+        pastas.extend(os.path.join(pasta_cache(), n) for n in arch.CACHES_AUR if os.path.isdir(os.path.join(pasta_cache(), n)))
+    return pastas
 
 
 def e_protegido(caminho, pastas):

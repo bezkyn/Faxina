@@ -1602,7 +1602,8 @@ class Arch(unittest.TestCase):
         pasta = tempfile.TemporaryDirectory()
         self.addCleanup(pasta.cleanup)
         self.t = pasta.name
-        for troca in (mock.patch.object(f, "base_arch", return_value=True), mock.patch.object(arch, "BANCO", self.t + "/local")):
+        for troca in (mock.patch.object(f, "base_arch", return_value=True), mock.patch.object(arch, "banco_do_pacman", return_value=self.t),
+                      mock.patch.object(arch, "metodos_de_limpeza", return_value={"KeepInstalled"})):
             troca.start()
             self.addCleanup(troca.stop)
         os.makedirs(self.t + "/pkg")
@@ -1700,7 +1701,40 @@ class Arch(unittest.TestCase):
                 arch.guardar(f.App(f.PACMAN, "solto", "Solto"), [], self.t + "/copia")
             self.assertTrue(os.path.isfile(self.t + "/copia" + atual))
 
+    def test_banco_fora_do_padrao(self):
+        self.pacote("editor")
+        with mock.patch.object(arch, "banco_do_pacman", return_value=""):
+            self.assertEqual(arch.instalados(), {})
+        with mock.patch.object(arch, "banco_do_pacman", return_value=self.t + "/[banco]"):
+            os.mkdir(self.t + "/[banco]")
+            os.rename(self.t + "/local", self.t + "/[banco]/local")
+            self.assertIn("editor", arch.instalados())
+
+    def test_metodos_de_limpeza(self):
+        self.pacote("editor")
+        pasta = self.t + "/pkg"
+        for v in ("0.5", "1.0", "2.0"):
+            gravar(f"{pasta}/editor-{v}-1-x86_64.pkg.tar.zst", "x")
+        with mock.patch.object(arch, "pastas_do_pacman", return_value=[pasta]):
+            arch.metodos_de_limpeza.return_value = {"KeepCurrent"}
+            self.assertEqual(arch.baixados_velhos(), [])
+            arch.metodos_de_limpeza.return_value.add("KeepInstalled")
+            with mock.patch.object(f, "rodar", return_value=resposta(saida="extra editor 2.0-1 [installed: 1.0-1]")):
+                self.assertEqual(arch.baixados_velhos(), [pasta + "/editor-0.5-1-x86_64.pkg.tar.zst"])
+            with mock.patch.object(f, "rodar", return_value=resposta(1)):
+                self.assertEqual(arch.baixados_velhos(), [])
+
+    def test_cache_da_aur_fica_para_o_backup(self):
+        self.pacote("editor")
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=self.t + "/cache"):
+            pacote = self.t + "/cache/paru/clone/editor/editor-1.0-1-x86_64.pkg.tar.zst"
+            gravar(pacote, "x")
+            gravar(self.t + "/cache/outro/dado", "ok")
+            self.assertEqual(arch.achar_guardado(arch.instalados()["editor"], []), pacote)
+            self.assertEqual([i.nome for i in limpeza.itens("cache")], ["outro"])
+
     def test_cache_mudou_ou_nao_deu_para_conferir(self):
+        self.pacote("editor")
         pasta = self.t + "/pkg"
         gravar(pasta + "/solto-1.0-1-any.pkg.tar.zst", "x")
         with mock.patch.object(f, "rodar", return_value=resposta(saida=pasta)):
@@ -1716,7 +1750,7 @@ class Arch(unittest.TestCase):
         self.pacote("spotify")
         app = f.App(f.PACMAN, "spotify", "Spotify", escopo="aur")
         os.makedirs(self.t + "/copia")
-        with mock.patch.dict(os.environ, HOME=self.t), mock.patch.object(arch, "baixar", side_effect=OSError), \
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=""), mock.patch.object(arch, "baixar", side_effect=OSError), \
                 mock.patch.object(arch, "pastas_do_pacman", return_value=[]):
             self.assertRaisesRegex(f.Falha, "Não achei uma cópia de: spotify", arch.guardar, app, [], self.t + "/copia")
             self.assertEqual(os.listdir(self.t + "/copia"), [])
