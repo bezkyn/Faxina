@@ -39,8 +39,6 @@ CATEGORIAS = [
     Categoria("pacotes", "ph-package-symbolic", "Pacotes baixados", "Instaladores que o sistema já usou", True, True, "Sistema"),
     Categoria("sobras", "ph-puzzle-piece-symbolic", "Pacotes que sobraram (órfãos)",
               "Vieram junto com programas que não usam mais eles", False, True, "Sistema"),
-    Categoria("configs_deb", "ph-package-symbolic", "Configurações de pacotes removidos",
-              "Restos de programas .deb que já foram desinstalados", False, True, "Sistema"),
     Categoria("flatpaks", "ph-stack-symbolic", "Peças do Flatpak sem uso",
               "Vieram com Flatpaks que você já removeu. Se precisar, o Flatpak baixa de novo", False, False, "Sistema"),
     Categoria("snaps", "ph-clock-counter-clockwise-symbolic", "Versões antigas de Snap",
@@ -68,16 +66,14 @@ CACHE_MANTIDO = ("thumbnails", "tracker", "localsearch", "keyring", "ibus", "gvf
 # Pela última anotação, como na lista. O journalctl --vacuum-time conta pela primeira, e levaria registros de ontem.
 TIRAR_REGISTROS = "find /var/log/journal -xdev -mindepth 2 -maxdepth 2 -type f -name '*@*.journal*' -mtime +6 -delete || r=1"
 
-# Textos fixos. Argumentos validados (revisões de Snap e pacotes .deb) entram sempre fora do texto.
+# Textos fixos. Só as versões de Snap entram como argumentos, já conferidas, e nunca dentro do texto.
 COMANDOS_RAIZ = {
     "sobras": "/usr/bin/apt-get -o DPkg::Lock::Timeout=30 autoremove -y || r=1",
-    "snaps": 'while [ $# -ge 2 ] && [ "$1" != "--" ]; do /usr/bin/snap remove "$1" --revision="$2" || r=1; shift 2; done; if [ "${1:-}" = "--" ]; then shift; fi',
-    "configs_deb": 'for p in "$@"; do s=$(/usr/bin/dpkg-query -W -f=\'${db:Status-Abbrev}\' -- "$p" 2>/dev/null) || continue; case "$s" in rc|rc\\ *) /usr/bin/dpkg --purge -- "$p" || r=1;; esac; done',
+    "snaps": 'while [ $# -ge 2 ]; do /usr/bin/snap remove "$1" --revision="$2" || r=1; shift 2; done',
     "pacotes": "/usr/bin/apt-get -o DPkg::Lock::Timeout=30 clean || r=1",
     "falhas": "/usr/bin/find /var/crash -xdev -mindepth 1 -maxdepth 1 -type f -delete || r=1",
     "registros": "/usr/bin/" + TIRAR_REGISTROS,
 }
-NOME_DEB = re.compile(r"^[a-z0-9][a-z0-9+.-]*(?::[a-z0-9]+(?:-[a-z0-9]+)*)?$")
 NOME_SNAP = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 REV_SNAP = re.compile(r"^x?\d+$")
 MARCAS_CANCELADO_FLATPAK = (
@@ -124,9 +120,9 @@ FORA_DO_NIXOS = ("pacotes", "sobras", "snaps")
 
 RAIZ = {c.id for c in CATEGORIAS if c.raiz}
 # Categorias limpas em bloco único (sem desmarcar itens individuais).
-ATOMICAS = {"configs_deb", "falhas", "pacotes", "recentes", "registros", "sobras"}
+ATOMICAS = {"falhas", "pacotes", "recentes", "registros", "sobras"}
 # Categorias que só aparecem quando há algo aplicável no computador.
-DINAMICAS = {"dev_cache", "configs_deb", "snaps", "flatpaks"}
+DINAMICAS = {"dev_cache", "snaps", "flatpaks"}
 
 
 def filtrar_escolhidos(grupos, selecao):
@@ -467,8 +463,6 @@ def _expandir_cache(caminho, dev_caminhos):
 
 
 def _disponivel_estatico(cat_id):
-    if cat_id == "configs_deb":
-        return fontes.base_debian() and not fontes.base_arch()
     if cat_id == "snaps":
         return fontes.snap_responde()
     if cat_id == "flatpaks":
@@ -480,8 +474,6 @@ def disponivel(cat_id):
     """Indica se a categoria se aplica ao sistema e tem itens disponíveis."""
     if cat_id == "dev_cache":
         return any(_dev_cache_itens())
-    if cat_id == "configs_deb":
-        return _disponivel_estatico(cat_id) and bool(configs_deb())
     if cat_id == "snaps":
         return _disponivel_estatico(cat_id) and bool(snaps_antigos())
     if cat_id == "flatpaks":
@@ -565,7 +557,10 @@ def cache_que_fica():
 
 def sempre_protegidas():
     bases = list(dict.fromkeys((pasta_cache(), casa(".cache"))))
-    return [os.path.join(b, n) for b in bases for n in (*MODELOS, *NAO_VOLTAM)]
+    pastas = [os.path.join(b, n) for b in bases for n in (*MODELOS, *NAO_VOLTAM)]
+    if fontes.base_arch():
+        pastas.extend(os.path.join(b, n) for b in bases for n in arch.CACHES_AUR if os.path.isdir(os.path.join(b, n)))
+    return pastas
 
 
 def e_protegido(caminho, pastas):
@@ -663,26 +658,6 @@ def interpretar_snaps(saida):
         if len(c) >= 6 and "disabled" in c[-1].split(",") and NOME_SNAP.fullmatch(c[0]) \
                 and REV_SNAP.fullmatch(c[2]):
             achados.append((c[0], c[1], c[2]))
-    return achados
-
-
-def configs_deb(levantar=False):
-    """{pacote: versão} em estado `rc` (removido com arquivos de configuração)."""
-    if not (fontes.base_debian() and not fontes.base_arch()):
-        return {}
-    if not shutil.which("dpkg-query"):
-        return {}
-    r = rodar(["dpkg-query", "-W", "-f=${db:Status-Abbrev}\t${binary:Package}\t${Version}\n"])
-    if r.returncode != 0:
-        if levantar:
-            raise Falha("Não deu para conferir as configurações residuais. " + resumo_erro(r))
-        return {}
-    achados = {}
-    for linha in r.stdout.splitlines():
-        partes = linha.split("\t")
-        if len(partes) >= 3 and len(partes[0]) >= 2 and partes[0][:2] == "rc" \
-                and (len(partes[0]) == 2 or partes[0][2] == " ") and NOME_DEB.fullmatch(partes[1]):
-            achados[partes[1]] = partes[2]
     return achados
 
 
@@ -834,8 +809,8 @@ def origem_na_lixeira(info):
 
 # ---------- lixeira de outros discos ----------
 
-def discos_externos(montados="/proc/self/mounts"):
-    """Onde pendrives e outros discos da pessoa estão montados, se der para escrever neles."""
+def montagens(montados="/proc/self/mounts"):
+    """Origem, pasta e indicação de somente leitura, inclusive para montagens de rede."""
     achados = []
     try:
         with open(montados, encoding="utf-8", errors="replace") as arq:
@@ -847,9 +822,17 @@ def discos_externos(montados="/proc/self/mounts"):
         if len(c) < 4:
             continue
         ponto = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), c[1])  # espaços vêm como \040
-        if ponto.startswith(("/media/", "/run/media/", "/mnt/")) and c[0].startswith("/dev/") and "ro" not in c[3].split(","):
-            achados.append(ponto)
-    return sorted(set(achados))
+        achados.append((c[0], ponto, "ro" in c[3].split(",")))
+    return achados
+
+
+def disco_local(origem, ponto):
+    return ponto.startswith(("/media/", "/run/media/", "/mnt/")) and origem.startswith("/dev/")
+
+
+def discos_externos(montados="/proc/self/mounts"):
+    """A lixeira só pode usar discos que aceitam escrita."""
+    return sorted({p for origem, p, leitura in montagens(montados) if disco_local(origem, p) and not leitura})
 
 
 def lixeiras_externas():
@@ -966,8 +949,6 @@ def itens(cat):
     achados = []
     if cat == "sobras":
         achados = [Item(n, f"Versão {v}", t) for n, (v, t) in sobras().items()]
-    elif cat == "configs_deb":
-        achados = [Item(n, f"Versão {v}", 0, onde="/var/lib/dpkg/info") for n, v in configs_deb().items()]
     elif cat == "dev_cache":
         achados = list(_dev_cache_itens())
     elif cat == "snaps":
@@ -1198,36 +1179,23 @@ def medir():
     return medir_com_contagens()[0]
 
 
-def comando_raiz(ids, snaps=(), configs=()):
+def comando_raiz(ids, snaps=()):
     """Junta o que precisa de senha em um pedido só."""
     fedora = fontes.base_fedora() and not fontes.base_debian()
     tabela = {**COMANDOS_RAIZ, **(COMANDOS_RAIZ_ARCH if fontes.base_arch() else COMANDOS_RAIZ_FEDORA if fedora else {})}
     if fontes.base_nixos():
         tabela = COMANDOS_RAIZ_NIXOS
-    if fedora or fontes.base_arch() or fontes.base_nixos():
-        tabela.pop("configs_deb", None)
     snaps_validos = [
         (par[0], par[1]) for par in snaps
         if isinstance(par, (tuple, list)) and len(par) == 2
         and isinstance(par[0], str) and isinstance(par[1], str)
         and NOME_SNAP.fullmatch(par[0]) and REV_SNAP.fullmatch(par[1])
     ] if "snaps" in ids and "snaps" in tabela else []
-    configs_validos = [
-        p for p in configs if isinstance(p, str) and NOME_DEB.fullmatch(p)
-    ] if "configs_deb" in ids and "configs_deb" in tabela else []
     ativas = set(ids)
     if not snaps_validos:
         ativas.discard("snaps")
-    if not configs_validos:
-        ativas.discard("configs_deb")
     partes = [tabela[i] for i in COMANDOS_RAIZ if i in ativas and i in tabela]
-    argumentos = []
-    if "snaps" in ativas and "snaps" in tabela:
-        argumentos += [x for par in snaps_validos for x in par]
-    if "configs_deb" in ativas and "configs_deb" in tabela:
-        if "snaps" in ativas and "snaps" in tabela:
-            argumentos.append("--")
-        argumentos += configs_validos
+    argumentos = [x for par in snaps_validos for x in par] if "snaps" in ativas and "snaps" in tabela else []
     preparo = "trap '' PIPE; r=0; " if fedora or fontes.base_arch() or fontes.base_nixos() else "trap '' PIPE; export DEBIAN_FRONTEND=noninteractive; r=0; "
     return ["pkexec", "/bin/sh", "-c", preparo + "; ".join(partes) + "; exit $r", "faxina", *argumentos] if partes else []
 
@@ -1243,14 +1211,6 @@ def limpar(escolhidos):
     pastas = [*sempre_protegidas(), *config.protegidas()]
     if "sobras" in escolhidos and set(sobras(levantar=True)) - {i.nome for i in escolhidos["sobras"]}:
         raise NadaApagado("A lista de pacotes mudou desde a revisão. Tente de novo.")
-    nomes_configs = [i.nome for i in escolhidos.get("configs_deb", [])]
-    if "configs_deb" in escolhidos:
-        if not nomes_configs or any(not NOME_DEB.fullmatch(n) for n in nomes_configs):
-            raise NadaApagado("A lista de configurações residuais é inválida. Tente de novo.")
-        atuais_configs = set(configs_deb(levantar=True))
-        if atuais_configs - set(nomes_configs):
-            raise NadaApagado("A lista de configurações residuais mudou desde a revisão. Tente de novo.")
-        nomes_configs = [n for n in nomes_configs if n in atuais_configs]
     flatpaks_escolhidos = escolhidos.get("flatpaks") or []
     if "pacotes" in escolhidos and fontes.base_arch():
         vistos = {c for item in escolhidos["pacotes"] for c in item.caminhos}
@@ -1259,7 +1219,7 @@ def limpar(escolhidos):
     # A senha vem primeiro: se ela não vier, nada é apagado.
     falha = ""
     restaram = 0
-    comando = comando_raiz(set(escolhidos), [i.dados for i in escolhidos.get("snaps", [])], nomes_configs)
+    comando = comando_raiz(set(escolhidos), [i.dados for i in escolhidos.get("snaps", [])])
     if comando:
         r = rodar(comando, tempo=None)
         if r.returncode == 126:

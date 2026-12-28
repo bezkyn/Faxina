@@ -4,7 +4,7 @@
 import os
 import time
 
-from . import backups, config, fontes, historico, inicio, lembrete, limpeza, novaversao, orfas, sobras, vassoura, vistos
+from . import arch, backups, config, fontes, historico, inicio, lembrete, limpeza, novaversao, orfas, sobras, vassoura, vistos
 from .animacao import Animacao
 from .base import Adw, Gio, GLib, Gtk, Pango, coluna, em_segundo_plano, esc, linhas, lista, pagina, texto
 from .tela_instalar import Instalar
@@ -338,8 +338,6 @@ class Limpeza(Adw.Bin):
         self.valor_orfas.set_label("" if erro else tamanho(sum(o.tamanho for o in achadas)) if achadas else "Nada por aqui")
 
     def _tem_itens(self, cat_id):
-        if cat_id == "configs_deb":
-            return self.contagens.get(cat_id, 0) > 0
         return self.tamanhos.get(cat_id, 0) > 0
 
     def _atualizar_disponibilidade(self, disponiveis=None):
@@ -374,11 +372,7 @@ class Limpeza(Adw.Bin):
             finally:
                 self._ajustando_selecao = False
             for c in limpeza.categorias():
-                if c.id == "configs_deb":
-                    n = contagens.get(c.id, 0)
-                    self.valores[c.id].set_label("1 pacote" if n == 1 else f"{n} pacotes")
-                else:
-                    self.valores[c.id].set_label(tamanho(tamanhos[c.id]))
+                self.valores[c.id].set_label(tamanho(tamanhos[c.id]))
             self.somar()
             self.janela.telas["visao"].mostrar_limpeza(tamanhos)
             if depois:
@@ -449,11 +443,7 @@ class Limpeza(Adw.Bin):
         rotulos_grupo = {}
         for n, (c, itens) in enumerate(grupos):
             linhas_ = [(i.nome, "\n".join(x for x in (i.detalhe, i.local) if x), fontes.tamanho_legivel(i.tamanho)) for i in itens]
-            if c.id == "configs_deb":
-                rotulos_grupo[n] = lambda k: "0 pacotes" if k == 0 else "1 pacote" if k == 1 else f"{k} pacotes"
-                valor_grupo = rotulos_grupo[n](len(itens))
-            else:
-                valor_grupo = tamanho(sum(i.tamanho for i in itens))
+            valor_grupo = tamanho(sum(i.tamanho for i in itens))
             partes.append((c.icone, c.nome, "1 item" if len(itens) == 1 else f"{len(itens)} itens",
                            valor_grupo, linhas_))
             tamanhos_grupos.append([i.tamanho for i in itens])
@@ -523,15 +513,11 @@ class Limpeza(Adw.Bin):
                 else:
                     livre = max(0, antes - sum(tamanhos[c.id] for c, _ in grupos))
                 sobra = " Alguns itens em uso ficaram." if restaram else ""
-                so_configs_zero = (not livre and not restaram
-                                   and len(grupos) == 1 and grupos[0][0].id == "configs_deb")
-                resumo_fim = "Configurações removidas" if so_configs_zero else f"{tamanho(livre)} liberados"
+                resumo_fim = f"{tamanho(livre)} liberados"
                 self.fazendo.set_label(resumo_fim)
                 self.oque.set_label("Tudo limpinho!" if not restaram else "Quase tudo limpo. Alguns itens em uso ficaram.")
                 if livre:
                     self.janela.registrar(historico.LIMPEZA, f"Liberou {tamanho(livre)}", ", ".join(c.nome for c, _ in grupos))
-                elif so_configs_zero:
-                    self.janela.registrar(historico.LIMPEZA, "Removeu configurações residuais", ", ".join(c.nome for c, _ in grupos))
 
                 def depois():
                     self.janela.avisar(f"{resumo_fim}.{sobra}")
@@ -1102,6 +1088,8 @@ class Preferencias:
             self.lista.append(linha)
         for pasta in limpeza.sempre_protegidas():
             porque = {"rclone": "Pode ter arquivos que ainda não subiram para a nuvem", "ms-playwright": "Navegadores de teste"}.get(os.path.basename(pasta), "Modelos de IA")
+            if os.path.basename(pasta) in arch.CACHES_AUR:
+                porque = "Instaladores usados para recuperar programas no Arch"
             linha = Adw.ActionRow(title=esc(os.path.basename(pasta)), subtitle=esc(f"{limpeza.curto(pasta)} · {porque}"))
             linha.add_prefix(Gtk.Image(icon_name="ph-folder-symbolic", pixel_size=22))
             linha.add_suffix(Gtk.Image(icon_name="ph-lock-simple-symbolic", pixel_size=18, tooltip_text="Sempre protegida"))

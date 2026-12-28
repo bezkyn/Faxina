@@ -1602,7 +1602,8 @@ class Arch(unittest.TestCase):
         pasta = tempfile.TemporaryDirectory()
         self.addCleanup(pasta.cleanup)
         self.t = pasta.name
-        for troca in (mock.patch.object(f, "base_arch", return_value=True), mock.patch.object(arch, "BANCO", self.t + "/local")):
+        for troca in (mock.patch.object(f, "base_arch", return_value=True), mock.patch.object(arch, "banco_do_pacman", return_value=self.t),
+                      mock.patch.object(arch, "metodos_de_limpeza", return_value={"KeepInstalled"})):
             troca.start()
             self.addCleanup(troca.stop)
         os.makedirs(self.t + "/pkg")
@@ -1700,7 +1701,40 @@ class Arch(unittest.TestCase):
                 arch.guardar(f.App(f.PACMAN, "solto", "Solto"), [], self.t + "/copia")
             self.assertTrue(os.path.isfile(self.t + "/copia" + atual))
 
+    def test_banco_fora_do_padrao(self):
+        self.pacote("editor")
+        with mock.patch.object(arch, "banco_do_pacman", return_value=""):
+            self.assertEqual(arch.instalados(), {})
+        with mock.patch.object(arch, "banco_do_pacman", return_value=self.t + "/[banco]"):
+            os.mkdir(self.t + "/[banco]")
+            os.rename(self.t + "/local", self.t + "/[banco]/local")
+            self.assertIn("editor", arch.instalados())
+
+    def test_metodos_de_limpeza(self):
+        self.pacote("editor")
+        pasta = self.t + "/pkg"
+        for v in ("0.5", "1.0", "2.0"):
+            gravar(f"{pasta}/editor-{v}-1-x86_64.pkg.tar.zst", "x")
+        with mock.patch.object(arch, "pastas_do_pacman", return_value=[pasta]):
+            arch.metodos_de_limpeza.return_value = {"KeepCurrent"}
+            self.assertEqual(arch.baixados_velhos(), [])
+            arch.metodos_de_limpeza.return_value.add("KeepInstalled")
+            with mock.patch.object(f, "rodar", return_value=resposta(saida="extra editor 2.0-1 [installed: 1.0-1]")):
+                self.assertEqual(arch.baixados_velhos(), [pasta + "/editor-0.5-1-x86_64.pkg.tar.zst"])
+            with mock.patch.object(f, "rodar", return_value=resposta(1)):
+                self.assertEqual(arch.baixados_velhos(), [])
+
+    def test_cache_da_aur_fica_para_o_backup(self):
+        self.pacote("editor")
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=self.t + "/cache"):
+            pacote = self.t + "/cache/paru/clone/editor/editor-1.0-1-x86_64.pkg.tar.zst"
+            gravar(pacote, "x")
+            gravar(self.t + "/cache/outro/dado", "ok")
+            self.assertEqual(arch.achar_guardado(arch.instalados()["editor"], []), pacote)
+            self.assertEqual([i.nome for i in limpeza.itens("cache")], ["outro"])
+
     def test_cache_mudou_ou_nao_deu_para_conferir(self):
+        self.pacote("editor")
         pasta = self.t + "/pkg"
         gravar(pasta + "/solto-1.0-1-any.pkg.tar.zst", "x")
         with mock.patch.object(f, "rodar", return_value=resposta(saida=pasta)):
@@ -1716,7 +1750,7 @@ class Arch(unittest.TestCase):
         self.pacote("spotify")
         app = f.App(f.PACMAN, "spotify", "Spotify", escopo="aur")
         os.makedirs(self.t + "/copia")
-        with mock.patch.dict(os.environ, HOME=self.t), mock.patch.object(arch, "baixar", side_effect=OSError), \
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=""), mock.patch.object(arch, "baixar", side_effect=OSError), \
                 mock.patch.object(arch, "pastas_do_pacman", return_value=[]):
             self.assertRaisesRegex(f.Falha, "Não achei uma cópia de: spotify", arch.guardar, app, [], self.t + "/copia")
             self.assertEqual(os.listdir(self.t + "/copia"), [])
@@ -1981,6 +2015,34 @@ class Confirmacao(unittest.TestCase):
 
 
 class Espaco(unittest.TestCase):
+    def test_discos_locais_sem_varrer_ou_repetir_subvolumes(self):
+        montados = [("/dev/sda", "/mnt/dados", False), ("/dev/sda", "/mnt/dados/fotos", False),
+                    ("/dev/sdb", "/media/dvd", True), ("servidor:/p", "/mnt/rede", False), ("/dev/sdc", "/", False)]
+        with mock.patch.object(limpeza, "montagens", return_value=montados), mock.patch.object(os, "stat") as stat, \
+                mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(total=100, used=40, free=60)), \
+                mock.patch.object(os, "scandir", side_effect=AssertionError):
+            stat.return_value.st_dev = 5
+            self.assertCountEqual(espaco.discos(), [espaco.Disco("/mnt/dados", 5, False, 100, 40, 60),
+                                                     espaco.Disco("/media/dvd", 5, True, 100, 40, 60)])
+
+    def test_analise_de_disco_isolada(self):
+        with tempfile.TemporaryDirectory() as t:
+            gravar(t + "/Jogos/jogo", os.urandom(32768))
+            gravar(t + "/.oculta/dado", os.urandom(4096))
+            gravar(t + "/Jogos/rede/midia", os.urandom(4096))
+            os.symlink(t, t + "/Jogos/link")
+            os.link(t + "/Jogos/jogo", t + "/Jogos/hardlink")
+            disco = espaco.Disco(t, os.stat(t).st_dev, True, 100000, 40000, 60000)
+            montadas = [("/dev/sda", t, True), ("servidor:/p", t + "/Jogos/rede", True)]
+            with mock.patch.object(limpeza, "montagens", return_value=montadas), mock.patch.object(espaco, "GRANDE", 1):
+                r = espaco.analisar_disco(disco)
+                self.assertEqual(len(r.grandes), 1)
+                self.assertTrue(os.path.samefile(r.grandes[0].caminho, t + "/Jogos/jogo"))
+                self.assertEqual([p[0] for p in r.pastas], ["Jogos"])
+                self.assertRaises(InterruptedError, espaco.analisar_disco, disco, lambda: True)
+                montadas.clear()
+                self.assertRaises(OSError, espaco.analisar_disco, disco)
+
     def test_retrato_e_esquecidos(self):
         with tempfile.TemporaryDirectory() as t:
             t = os.path.realpath(t)
@@ -3056,7 +3118,6 @@ class SelecaoRevisao(unittest.TestCase):
             for chave in tabela:
                 if chave != "snaps":
                     self.assertIn(chave, limpeza.ATOMICAS, chave)
-        self.assertIn("configs_deb", limpeza.ATOMICAS)
         self.assertIn("recentes", limpeza.ATOMICAS)
         self.assertIn("falhas", limpeza.ATOMICAS)
         self.assertNotIn("flatpaks", limpeza.ATOMICAS)
@@ -3218,23 +3279,6 @@ class SelecaoRevisao(unittest.TestCase):
         dialogo.child.bottom_bar.children[1].children[1].emit("clicked")
         self.assertEqual(len(limpos), 1)
         self.assertEqual(limpos[0][0], [(cat_cache, [i1, i2])])
-
-    def test_limpeza_revisar_preserva_rotulo_configs_deb(self):
-        telas = _carregar_telas_com_stubs()
-        tela = object.__new__(telas.Limpeza)
-        tela.janela = mock.Mock(esperar=lambda _v: None, avisar=lambda *_a: None, mostrar_erro=lambda *_a: None)
-        tela.limpar = lambda *_a: None
-        cat_cfg = next(c for c in limpeza.CATEGORIAS if c.id == "configs_deb")
-        itens_cfg = [limpeza.Item("vlc", "Versão 3.0", 0), limpeza.Item("gimp", "Versão 2.10", 0)]
-        dialogo = tela.revisar([(cat_cfg, itens_cfg)], None)
-        grupo_row = dialogo.child.content.children[1].children[0]
-        etiqueta = grupo_row.suffixes[0]
-        caixa_g = grupo_row.suffixes[1]
-        self.assertEqual(etiqueta.get_label(), "2 pacotes")
-        caixa_g.set_active(False)
-        self.assertEqual(etiqueta.get_label(), "0 pacotes")
-        caixa_g.set_active(True)
-        self.assertEqual(etiqueta.get_label(), "2 pacotes")
 
     def test_limpeza_limpar_limita_espaco_liberado_ao_selecionado(self):
         telas = _carregar_telas_com_stubs()
@@ -3499,7 +3543,6 @@ class DevCache(unittest.TestCase):
 from faxina import demonstracao as d, limpeza
 d.ativar()
 assert limpeza.disponivel("dev_cache") is True
-assert limpeza.disponivel("configs_deb") is True
 assert limpeza.disponivel("flatpaks") is True
 assert limpeza.disponivel("inexistente") is False
 assert all(limpeza.disponivel(c.id) for c in limpeza.CATEGORIAS)
@@ -3675,24 +3718,6 @@ assert all(limpeza.disponivel(c.id) for c in limpeza.CATEGORIAS)
 
 
 class PacotesOrfaos(unittest.TestCase):
-    def test_configs_deb_rc_e_validacao(self):
-        saida = "rc \tvlc:amd64\t3.0.21\nii \tcoreutils\t9.4\nrc \t../ruim\t1.0\nrc \tlibfoo\t1.2-3\n"
-        with mock.patch.object(f, "base_debian", return_value=True), \
-                mock.patch.object(f, "base_arch", return_value=False), \
-                mock.patch.object(limpeza.shutil, "which", return_value="/usr/bin/dpkg-query"), \
-                mock.patch.object(limpeza, "rodar", return_value=resposta(0, saida)):
-            self.assertEqual(limpeza.configs_deb(), {"vlc:amd64": "3.0.21", "libfoo": "1.2-3"})
-            self.assertTrue(limpeza.disponivel("configs_deb"))
-        with mock.patch.object(f, "base_debian", return_value=True), \
-                mock.patch.object(f, "base_arch", return_value=False), \
-                mock.patch.object(limpeza.shutil, "which", return_value="/usr/bin/dpkg-query"), \
-                mock.patch.object(limpeza, "rodar", return_value=resposta(0, "ii \tcoreutils\t9.4\n")):
-            self.assertEqual(limpeza.configs_deb(), {})
-            self.assertFalse(limpeza.disponivel("configs_deb"))
-        with mock.patch.object(f, "base_debian", return_value=False), mock.patch.object(f, "base_arch", return_value=False):
-            self.assertEqual(limpeza.configs_deb(), {})
-            self.assertFalse(limpeza.disponivel("configs_deb"))
-
     def test_disponivel_snaps_e_flatpaks(self):
         with mock.patch.object(f, "snap_responde", return_value=False):
             self.assertFalse(limpeza.disponivel("snaps"))
@@ -3711,39 +3736,7 @@ class PacotesOrfaos(unittest.TestCase):
                 mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=[("system", "org.gnome.Platform/x86_64/46", "GNOME", "46", 10)]):
             self.assertTrue(limpeza.disponivel("flatpaks"))
 
-    def test_comandos_raiz_separam_snaps_e_configs_deb(self):
-        with mock.patch.object(f, "base_fedora", return_value=False), \
-                mock.patch.object(f, "base_debian", return_value=True), \
-                mock.patch.object(f, "base_arch", return_value=False):
-            c_deb = limpeza.comando_raiz({"configs_deb"}, configs=["vlc:amd64", "; rm -rf /"])
-            self.assertEqual(c_deb[-1], "vlc:amd64")
-            self.assertNotIn("; rm -rf /", c_deb)
-            self.assertEqual(subprocess.run(["sh", "-n", "-c", c_deb[3]], check=False).returncode, 0)
-            c_ambos = limpeza.comando_raiz({"snaps", "configs_deb"}, snaps=[("core22", "9")], configs=["libfoo"])
-            self.assertEqual(c_ambos[-4:], ["core22", "9", "--", "libfoo"])
-            self.assertEqual(subprocess.run(["sh", "-n", "-c", c_ambos[3]], check=False).returncode, 0)
-            with mock.patch.object(limpeza, "configs_deb", return_value={"libfoo": "1", "novo": "2"}), \
-                    mock.patch.object(limpeza, "rodar") as rodar:
-                self.assertRaisesRegex(f.Falha, "mudou", limpeza.limpar, {"configs_deb": [limpeza.Item("libfoo", "", 0)]})
-                rodar.assert_not_called()
-
-    def test_m9_configs_deb_status_e_regex(self):
-        saida = (
-            "rc \tvlc:amd64\t3.0.21\n"
-            "rc\tlibbar\t2.0\n"
-            "rcR\tquebrado\t1.0\n"
-            "rc \tbad:-arch\t1.0\n"
-            "rc \tbad:amd64-\t1.0\n"
-            "rc \tbad:--\t1.0\n"
-            "rc \tgood:arm-linux\t1.0\n"
-        )
-        with mock.patch.object(f, "base_debian", return_value=True), \
-                mock.patch.object(f, "base_arch", return_value=False), \
-                mock.patch.object(limpeza.shutil, "which", return_value="/usr/bin/dpkg-query"), \
-                mock.patch.object(limpeza, "rodar", return_value=resposta(0, saida)):
-            self.assertEqual(limpeza.configs_deb(), {"vlc:amd64": "3.0.21", "libbar": "2.0", "good:arm-linux": "1.0"})
-
-    def test_m9_comando_raiz_snaps_e_configs_vazios(self):
+    def test_m9_comando_raiz_snaps_vazios(self):
         with mock.patch.object(f, "base_fedora", return_value=False), \
                 mock.patch.object(f, "base_debian", return_value=True), \
                 mock.patch.object(f, "base_arch", return_value=False):
@@ -3752,27 +3745,12 @@ class PacotesOrfaos(unittest.TestCase):
             c_misto = limpeza.comando_raiz({"snaps"}, snaps=[("--", "9"), ("-x", "1"), ("core22", "x12")])
             self.assertEqual(c_misto[-3:], ["faxina", "core22", "x12"])
             self.assertEqual(subprocess.run(["sh", "-n", "-c", c_misto[3]], check=False).returncode, 0)
-            self.assertEqual(limpeza.comando_raiz({"configs_deb"}, configs=[]), [])
-            self.assertEqual(limpeza.comando_raiz({"configs_deb"}, configs=["; rm -rf /"]), [])
-            c_so_snap = limpeza.comando_raiz({"snaps", "configs_deb"}, snaps=[("core22", "9")], configs=[])
-            self.assertNotIn("--", c_so_snap[4:])
-            self.assertNotIn("dpkg --purge", c_so_snap[3])
-            c_so_deb = limpeza.comando_raiz({"snaps", "configs_deb"}, snaps=[("--", "1")], configs=["libfoo"])
-            self.assertNotIn("--", c_so_deb[4:])
-            self.assertNotIn("snap remove", c_so_deb[3])
-            self.assertEqual(c_so_deb[-2:], ["faxina", "libfoo"])
-            with mock.patch.object(limpeza, "configs_deb", return_value={}), \
-                    mock.patch.object(limpeza, "rodar") as rodar:
-                self.assertEqual(limpeza.limpar({"configs_deb": [limpeza.Item("libfoo", "", 0)]}), 0)
-                rodar.assert_not_called()
 
-    def test_m9_medir_pula_indisponivel_e_conta_configs_deb(self):
+    def test_m9_medir_pula_indisponivel(self):
         chamadas = []
 
         def falso_itens(cat_id):
             chamadas.append(cat_id)
-            if cat_id == "configs_deb":
-                return [limpeza.Item("vlc", "Versão 3.0", 0)]
             return []
 
         def falso_disponivel(cat_id):
@@ -3785,15 +3763,13 @@ class PacotesOrfaos(unittest.TestCase):
         self.assertNotIn("snaps", chamadas)
         self.assertEqual(tamanhos["snaps"], 0)
         self.assertEqual(contagens["snaps"], 0)
-        self.assertEqual((tamanhos["configs_deb"], contagens["configs_deb"]), (0, 1))
         from faxina import demonstracao
-        self.assertIn("configs_deb", demonstracao.ITENS)
+        self.assertNotIn("configs_deb", demonstracao.ITENS)
         self.assertIn("flatpaks", demonstracao.ITENS)
         self.assertIn("dev_cache", demonstracao.ITENS)
 
-    def test_flatpak_polkit_rc1_e_ordem_com_configs_deb(self):
+    def test_flatpak_polkit_rc1_e_ordem_com_raiz(self):
         fp_item = limpeza.Item("GNOME 46", "", 10, onde="org.gnome.Platform", dados=("system", "org.gnome.Platform/x86_64/46"))
-        cfg_item = limpeza.Item("vlc", "Versão 3.0", 0, onde="/var/lib/dpkg/info")
         sem_uso = [("system", "org.gnome.Platform/x86_64/46", "GNOME 46", "46", 10)]
         for msg in (
             "error: Flatpak system operation Uninstall not allowed for user",
@@ -3803,13 +3779,12 @@ class PacotesOrfaos(unittest.TestCase):
         ):
             with mock.patch.object(f, "base_debian", return_value=True), \
                     mock.patch.object(f, "base_arch", return_value=False), \
-                    mock.patch.object(limpeza, "configs_deb", return_value={"vlc": "3.0"}), \
                     mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=sem_uso), \
                     mock.patch.object(limpeza, "rodar", side_effect=[resposta(0), resposta(1, "", msg)]) as rodar, \
                     mock.patch.object(limpeza, "apagar") as apagar:
                 with self.assertRaisesRegex(f.Falha, "Peças do Flatpak.*ficou como estava") as ctx:
                     limpeza.limpar({
-                        "configs_deb": [cfg_item],
+                        "falhas": [limpeza.Item("crash", "", 1, ["/var/crash/a"])],
                         "flatpaks": [fp_item],
                         "lixeira": [limpeza.Item("a", "", 1, ["/nada"])],
                     })
@@ -3820,46 +3795,15 @@ class PacotesOrfaos(unittest.TestCase):
                 apagar.assert_not_called()
         with mock.patch.object(f, "base_debian", return_value=True), \
                 mock.patch.object(f, "base_arch", return_value=False), \
-                mock.patch.object(limpeza, "configs_deb", return_value={"vlc": "3.0"}), \
                 mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=sem_uso), \
                 mock.patch.object(limpeza, "rodar", return_value=resposta(126)) as rodar, \
                 mock.patch.object(limpeza, "apagar") as apagar:
-            self.assertRaises(f.Cancelado, limpeza.limpar, {"configs_deb": [cfg_item], "flatpaks": [fp_item]})
+            self.assertRaises(f.Cancelado, limpeza.limpar, {"falhas": [limpeza.Item("crash", "", 1, ["/var/crash/a"])], "flatpaks": [fp_item]})
             self.assertEqual(rodar.call_args_list[0].args[0][0], "pkexec")
             apagar.assert_not_called()
         with mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=sem_uso), \
                 mock.patch.object(limpeza, "rodar", return_value=resposta(1, "", "Failed to lock repo")):
             self.assertRaisesRegex(f.Falha, "Failed to lock repo", limpeza.limpar, {"flatpaks": [fp_item]})
-
-    def test_mensagem_configs_deb_zero_bytes(self):
-        import types
-        from faxina import telas
-        cat = next(c for c in limpeza.CATEGORIAS if c.id == "configs_deb")
-        rotulos = {}
-        avisos = []
-        registros = []
-        tela = types.SimpleNamespace(
-            janela=mock.Mock(),
-            fazendo=mock.Mock(),
-            oque=mock.Mock(),
-            vassoura=mock.Mock(),
-            pilha=mock.Mock(),
-            somar=mock.Mock(),
-            oferecer_lembrete=mock.Mock(),
-            varrer=mock.Mock(),
-            carregar=lambda cb, falhou=None: cb({"configs_deb": 0}),
-        )
-        tela.janela.avisar.side_effect = avisos.append
-        tela.janela.registrar.side_effect = lambda *a: registros.append(a)
-        tela.fazendo.set_label.side_effect = lambda s: rotulos.__setitem__("fazendo", s)
-        tela.oque.set_label.side_effect = lambda s: rotulos.__setitem__("oque", s)
-        tela.vassoura.desligar.side_effect = lambda fn: fn()
-        with mock.patch.object(telas, "em_segundo_plano", side_effect=lambda fn, cb: cb(0, None)):
-            telas.Limpeza.limpar(tela, [(cat, [limpeza.Item("vlc", "Versão 3.0", 0)])], 0)
-        self.assertEqual(rotulos["fazendo"], "Configurações removidas")
-        self.assertEqual(avisos, ["Configurações removidas."])
-        self.assertEqual(len(registros), 1)
-        self.assertEqual(registros[0][1], "Removeu configurações residuais")
 
     def test_redteam_r1_dev_cache_home_cache_mantido_e_symlinks_externos(self):
         with tempfile.TemporaryDirectory() as t_base:
@@ -3932,7 +3876,6 @@ class PacotesOrfaos(unittest.TestCase):
 
     def test_redteam_r1_flatpak_ptbr_http401_parcial_e_filtrar(self):
         fp_item = limpeza.Item("GNOME 46", "", 10, onde="org.gnome.Platform", dados=("system", "org.gnome.Platform/x86_64/46"))
-        cfg_item = limpeza.Item("vlc", "Versão 3.0", 0, onde="/var/lib/dpkg/info")
         sem_uso = [("system", "org.gnome.Platform/x86_64/46", "GNOME 46", "46", 10)]
         for msg in ("erro: Autorização falhou", "Operação cancelada pelo usuário",
                     "erro: Autenticação é necessária para desinstalar org.gnome.Platform",
@@ -3943,12 +3886,11 @@ class PacotesOrfaos(unittest.TestCase):
         # pkexec conclui e flatpak --system nega: não deve virar NadaApagado nem apagar itens locais.
         seq = [resposta(0, "", ""), resposta(1, "", "erro: Autorização falhou")]
         with mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=sem_uso), \
-                mock.patch.object(limpeza, "configs_deb", return_value={"vlc": "3.0"}), \
                 mock.patch.object(limpeza, "comando_raiz", return_value=["pkexec", "true"]), \
                 mock.patch.object(limpeza, "rodar", side_effect=seq), \
                 mock.patch.object(limpeza, "apagar") as apagar:
             with self.assertRaises(f.Falha) as ctx:
-                limpeza.limpar({"flatpaks": [fp_item], "configs_deb": [cfg_item]})
+                limpeza.limpar({"flatpaks": [fp_item], "falhas": [limpeza.Item("crash", "", 1)]})
             self.assertNotIsInstance(ctx.exception, limpeza.NadaApagado)
             apagar.assert_not_called()
 
@@ -4075,17 +4017,7 @@ class PacotesOrfaos(unittest.TestCase):
                 self.assertEqual(limpeza.limpar({"dev_cache": [limpeza.Item("Python (pip)", "", 1, [ext_pip])]}), 0)
                 self.assertFalse(os.path.exists(ext_pip))
 
-            # 9. configs_deb re-check no comando raiz, erro dpkg-query, regex em limpar e flatpak --user conferido=False.
-            with mock.patch.object(f, "base_debian", return_value=True), \
-                    mock.patch.object(f, "base_arch", return_value=False):
-                cmd = limpeza.comando_raiz({"configs_deb"}, configs=["vlc"])
-                self.assertIn("dpkg-query", cmd[3])
-                self.assertEqual(subprocess.run(["sh", "-n", "-c", cmd[3]], check=False).returncode, 0)
-                with mock.patch.object(limpeza.shutil, "which", return_value="/usr/bin/dpkg-query"), \
-                        mock.patch.object(limpeza, "rodar", return_value=resposta(2, "", "erro dpkg")):
-                    self.assertRaises(f.Falha, limpeza.configs_deb, True)
-                self.assertRaises(f.Falha, limpeza.limpar, {"configs_deb": [limpeza.Item("vlc;id", "", 0)]})
-            # flatpak --user após pkexec deve chamar tirar_flatpaks com conferido=False.
+            # 9. flatpak --user após pkexec deve chamar tirar_flatpaks com conferido=False.
             fp_u = limpeza.Item("App", "", 10, onde="org.a.B", dados=("user", "org.a.B/x86_64/1"))
             with mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=[("user", "org.a.B/x86_64/1", "App", "1", 10)]), \
                     mock.patch.object(limpeza, "tirar_flatpaks") as tf:

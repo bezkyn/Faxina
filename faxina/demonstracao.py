@@ -34,7 +34,6 @@ ITENS = {
     "pacotes": [_item("firefox", "Versão 146.0", 96 * MB, "/var/cache/apt/archives/firefox_146.0_amd64.deb"),
                 _item("libreoffice-core", "Versão 25.8.3", 74 * MB, "/var/cache/apt/archives/libreoffice-core_25.8.3_amd64.deb")],
     "sobras": [_item("linux-image-6.8.0-79-generic", "Versão 6.8.0-79", 148 * MB, "")],
-    "configs_deb": [_item("vlc", "Versão 3.0.21-1", 0, "/var/lib/dpkg/info")],
     "flatpaks": [_item("GNOME Application Platform", "Versão 48", 1100 * MB, "org.gnome.Platform"), _item("Mesa", "Versão 24.08", 470 * MB, "org.freedesktop.Platform.GL.default")],
     "snaps": [_item("blender", "Versão 4.2, revisão 5011", 350 * MB, "/var/lib/snapd/snaps/blender_5011.snap")],
     "externa": [_item("Aula gravada.mp4", "Estava em /media/ana/PENDRIVE", 890 * MB, "/media/ana/PENDRIVE/.Trash-1000/files/Aula gravada.mp4")],
