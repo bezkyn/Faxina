@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Testes da lógica. Nenhum deles remove nada do sistema."""
 
+import errno
 import hashlib
 import http.server
 import json
@@ -1560,6 +1561,56 @@ class Instalador(unittest.TestCase):
                 self.assertTrue(os.path.isfile(plano.destino))
                 self.assertRaises(f.Falha, instalador.instalar, a, plano)
 
+    def test_appimage_em_volume_sem_link_fisico_nao_duplica_copia_e_limpa_falhas(self):
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_DATA_HOME=self.t + "/data"):
+            origem = self.t + "/Downloads/jogo.AppImage"
+            dados = b"\x7fELF" + b"\0" * 4 + b"AI\x02" + b"0" * 4096
+            gravar(origem, dados)
+            a = instalador.Arquivo(origem, tipo=f.APPIMAGE, nome="Jogo", tamanho=len(dados), soma=instalador.somar(origem))
+            pasta = self.t + "/Removivel/Apps"
+            plano = instalador.simular(a, pasta=pasta)
+            self.assertFalse(plano.bloqueio)
+
+            # Volume que recusa link físico (como exFAT/vfat) e chmod (EPERM com +x já ativo):
+            # usa renameat2(RENAME_NOREPLACE) sem copiar duas vezes.
+            with mock.patch.object(instalador.os, "link", side_effect=PermissionError(errno.EPERM, "sem link")), \
+                    mock.patch.object(instalador.os, "chmod", side_effect=PermissionError(errno.EPERM, "sem chmod")), \
+                    mock.patch.object(instalador.os, "access", return_value=True), \
+                    mock.patch.object(instalador.shutil, "copyfileobj", side_effect=AssertionError("não deve duplicar cópia")), \
+                    mock.patch.object(instalador, "_de_dentro_do_appimage", return_value=({}, "")):
+                app = instalador.instalar(a, plano)
+                self.assertEqual(app.id, plano.destino)
+                self.assertTrue(os.path.isfile(origem))
+                self.assertEqual(os.listdir(pasta), ["jogo.AppImage"])
+
+            # Se renameat2 também não existir e faltar espaço no fallback, não sobra parcial nem atalho.
+            pasta2 = self.t + "/Removivel2/Apps"
+            plano2 = instalador.simular(a, pasta=pasta2)
+            with mock.patch.object(instalador.os, "link", side_effect=OSError(errno.EOPNOTSUPP, "sem link")), \
+                    mock.patch.object(instalador, "_renameat2_sem_trocar", side_effect=OSError(errno.EINVAL, "sem noreplace")), \
+                    mock.patch.object(instalador.shutil, "copyfileobj", side_effect=OSError(errno.ENOSPC, "sem espaço")):
+                self.assertRaisesRegex(f.Falha, "Não deu para guardar", instalador.instalar, a, plano2)
+            self.assertTrue(os.path.isfile(origem))
+            self.assertEqual(os.listdir(pasta2), [])
+            atalhos_pasta2 = [c for c in os.listdir(self.t + "/data/applications") if "jogo" in c]
+            self.assertEqual(len(atalhos_pasta2), 1)  # só o da primeira instalação bem-sucedida
+
+            # Volume noexec ou somente leitura bloqueia já na simulação.
+            stat_real = os.statvfs(self.t)
+            for flag in (os.ST_NOEXEC, os.ST_RDONLY):
+                falso = mock.Mock(f_bavail=stat_real.f_bavail, f_frsize=stat_real.f_frsize, f_flag=stat_real.f_flag | flag)
+                with mock.patch.object(instalador.os, "statvfs", return_value=falso):
+                    self.assertIn("gravar e abrir programas", instalador.simular(a, pasta=pasta2).bloqueio)
+
+            # Desconexão durante a extração do ícone não deixa atalho órfão.
+            pasta3 = self.t + "/Removivel3/Apps"
+            plano3 = instalador.simular(a, pasta=pasta3)
+            with mock.patch.object(instalador, "_de_dentro_do_appimage", return_value=({"Name": "Jogo"}, "")), \
+                    mock.patch.object(instalador, "_mesmo_volume", side_effect=[True, False]):
+                self.assertRaisesRegex(f.Falha, "saiu antes de criar o atalho", instalador.instalar, a, plano3)
+            self.assertTrue(os.path.isfile(origem))
+            self.assertEqual(len([c for c in os.listdir(self.t + "/data/applications") if "jogo" in c]), 1)
+
     def test_appimage_vai_para_o_lugar_e_para_o_menu(self):
         """Um programa de mentira que sabe extrair, como os de verdade."""
         origem = self.arq("Downloads/Meu $App (1).AppImage", b"x")
@@ -2671,6 +2722,42 @@ class Rastros(ComPastaPropria):
             self.assertEqual(i.tamanho, 0)
             self.assertEqual(limpeza.limpar({"externa": [i]}), 0)
         self.assertTrue(os.path.exists(fora))
+
+    def test_lixeira_externa_apaga_dois_links_fisicos_e_preserva_terceiro_e_mudanca_externa(self):
+        topo = self.t + "/usb"
+        lixeira = f"{topo}/.Trash-{os.getuid()}/files"
+        a, b = lixeira + "/a", lixeira + "/b"
+        terceiro = topo + "/fica"
+        gravar(a, b"x" * 4096)
+        os.link(a, b)
+        os.link(a, terceiro)
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            itens = limpeza.itens_lixeira_externa(topo)
+            self.assertEqual(len(itens), 2)
+            self.assertEqual(limpeza.limpar({"externa": itens}), 0)
+        self.assertFalse(os.path.exists(a))
+        self.assertFalse(os.path.exists(b))
+        self.assertTrue(os.path.exists(terceiro))
+
+        # Sem terceiro link (st_nlink cai de 2 para 1) e dentro de pastas distintas.
+        p1, p2 = lixeira + "/p1/x", lixeira + "/p2/y"
+        gravar(p1, b"y" * 4096)
+        os.makedirs(os.path.dirname(p2), exist_ok=True)
+        os.link(p1, p2)
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            itens = limpeza.itens_lixeira_externa(topo)
+            self.assertEqual(len(itens), 2)
+            self.assertEqual(limpeza.limpar({"externa": itens}), 0)
+        self.assertEqual(os.listdir(lixeira), [])
+
+        # Alteração externa (novo link físico após a revisão) continua recusada.
+        unico = lixeira + "/unico"
+        gravar(unico, b"z" * 4096)
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            item, = limpeza.itens_lixeira_externa(topo)
+            os.link(unico, topo + "/externo")
+            self.assertEqual(limpeza.limpar({"externa": [item]}), 1)
+        self.assertTrue(os.path.exists(unico))
 
     def test_lixeira_externa_recusa_subpasta_trocada_por_link(self):
         topo = self.t + "/usb"
@@ -4567,6 +4654,40 @@ class SelecaoRevisao(unittest.TestCase):
         self.assertEqual(avisos, ["50 MB liberados."])
         tela.fazendo.set_label.assert_called_with("50 MB liberados")
         self.assertEqual(registros[0][1], "Liberou 50 MB")
+
+        # Itens sem espaço atribuível (ex.: links físicos) não dizem "0 B liberados".
+        avisos.clear()
+        registros.clear()
+        item_zero = limpeza.Item("link", "", 0)
+        tela.carregar = lambda depois=None, falhou=None: depois({"cache": 0}) if depois else None
+        with mock.patch.object(telas, "em_segundo_plano", side_effect=lambda fn, cb: cb(fn(), None)), \
+                mock.patch.object(telas.limpeza, "limpar", return_value=0):
+            tela.limpar([(cat_cache, [item_zero])], 0, {"cache": 0})
+        self.assertEqual(avisos, ["Limpeza concluída."])
+        tela.fazendo.set_label.assert_called_with("Limpeza concluída")
+        self.assertEqual(registros, [])
+
+    def test_limpeza_resumo_contribuicao(self):
+        telas = _carregar_telas_com_stubs()
+        cats = [
+            mock.Mock(id="pacotes", nome="Pacotes baixados"),
+            mock.Mock(id="lixeira", nome="Lixeira"),
+            mock.Mock(id="cache", nome="Cache"),
+            mock.Mock(id="logs", nome="Registros"),
+        ]
+        self.assertEqual(telas.Limpeza._resumo_contribuicao(cats, {"pacotes": 0, "lixeira": 0, "cache": 0, "logs": 0}), "")
+        self.assertEqual(
+            telas.Limpeza._resumo_contribuicao(cats[:1], {"pacotes": 13_000_000_000}),
+            "Pacotes baixados (13,0 GB)",
+        )
+        self.assertEqual(
+            telas.Limpeza._resumo_contribuicao(cats[:3], {"pacotes": 13_000_000_000, "lixeira": 100_000_000, "cache": 50_000_000}),
+            "Maior parte: Pacotes baixados (13,0 GB) · Lixeira (100 MB) · Cache (50 MB)",
+        )
+        self.assertEqual(
+            telas.Limpeza._resumo_contribuicao(cats, {"pacotes": 13_000_000_000, "lixeira": 100_000_000, "cache": 50_000_000, "logs": 10_000_000}),
+            "Maior parte: Pacotes baixados (13,0 GB) · Lixeira (100 MB) e mais 2",
+        )
 
     def test_css_checkbutton_indeterminate(self):
         from faxina import base
