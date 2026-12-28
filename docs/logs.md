@@ -244,3 +244,19 @@ Teste **invariantes mecânicos que, se quebrarem, causam vazamento, perda de log
 - **Testar mocks de `logging.handlers`**: `registro.py` não usa `logging.handlers`.
 - **Simular `SIGSEGV` real no meio da suíte principal** (derruba o runner de testes): validar `faulthandler` em subprocesso isolado ou como verificação manual quando necessário.
 - **Testar manualmente o que o automatizado não pode confirmar**: abertura real pelo `.desktop`, foco de segunda instância via D-Bus e inspeção real de um log gerado após usar Privacidade/Metadados/Espaço.
+
+---
+
+## 9. Pós-condições, transições (`de → para`) e breadcrumbs
+
+Um log de sucesso que só diz `*_ok` ou `*_fim` porque "não deu exceção" pode esconder bugs silenciosos e mutações cruzadas entre módulos (ex.: um arquivo que passa no SHA-256 mas perde o bit de execução por causa de um hardlink alterado em outro módulo).
+
+Por isso, siga estes quatro padrões em toda operação que altera o estado do sistema:
+
+1. **Registre pós-condições verificáveis sem vazar privacidade**: use `registro.resumo_arquivo(caminho)` para registrar `modo`, `nlink`, `exec`, `link` e `bytes` (zero nome ou caminho) em operações críticas de arquivo (`backups`, `instalador`, `novaversao`, `metadados`, `espaco`).
+2. **Registre transições `de → para` e o caminho (`via`)**:
+   - Exemplos: `de=0.24.0 para=0.25.0` (`novaversao`), `de=false para=true` (`servicos`, `repositorios`, `inicio`), `via=hardlink|copia` (`backups`), `bytes_orig` → `bytes_limpo` (`metadados`), `bytes_antes` → `bytes_depois` (`navegadores`).
+3. **Nunca esconda no-ops, pulos ou fallbacks**: conte e registre `pulados`, `pulados_protegidos`, `pulados_ausentes` e `restaurados` para diferenciar *"falhou"* de *"nem executou porque já existia/estava protegido"*.
+4. **Breadcrumbs sem spam (`registro.marcar`) + `incluir_passos=True`**:
+   - Chame `registro.marcar("modulo:acao")` na entrada de mutações relevantes (custo 0 de I/O). Repetições consecutivas do mesmo rótulo são deduplicadas automaticamente para que loops em lote (ex.: `limpeza:apagar`) nunca expulsem eventos anteriores da janela de 8 passos.
+   - Em `AVISO` de quebra de invariante pós-operação (ex.: AppImage restaurado sem `+x`, sobra de metadados, versão divergente, falha de `pkexec` em `repositorios`), passe `incluir_passos=True` para despejar `passos="..."` com a linha do tempo causal.
