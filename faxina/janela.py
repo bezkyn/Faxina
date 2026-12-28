@@ -548,8 +548,8 @@ class Aplicativo(Adw.Application):
         sobre.present(self.get_active_window())
 
 
-def principal():
-    depurar = "--depurar" in sys.argv
+def principal(depurar=False):
+    depurar = bool(depurar) or ("--depurar" in sys.argv)
     argv_limpo = [a for a in sys.argv if a != "--depurar"]
     if "--autoteste" in argv_limpo:
         falhas = []

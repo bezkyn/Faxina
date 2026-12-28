@@ -49,6 +49,6 @@ else:
     from faxina.janela import principal
 appimage.depois()
 
-codigo = principal()
+codigo = principal() if "--lembrete" in sys.argv else principal(depurar=DEPURAR)
 registro.encerrar(codigo)
 sys.exit(codigo)

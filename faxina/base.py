@@ -183,7 +183,11 @@ def em_segundo_plano(tarefa, pronto):
             resultado, erro = None, e
             tipo = type(e).__name__
             if tipo == "Falha":
-                registro.depurar("segundo_plano", "falha", tarefa=nome, msg=str(e))
+                try:
+                    msg_falha = str(e)
+                except Exception:  # noqa: BLE001
+                    msg_falha = "<str() falhou>"
+                registro.depurar("segundo_plano", "falha", tarefa=nome, msg=msg_falha)
             elif tipo != "Cancelado":
                 registro.erro("segundo_plano", "excecao", tarefa=nome, exc=e)
 

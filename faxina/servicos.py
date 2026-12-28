@@ -187,5 +187,4 @@ def alternar(servico, ligar):
                       encontrado=novo is not None, ativado=novo.ativado if novo is not None else None)
         raise Falha("O sistema não aceitou a mudança.")
     registro.info("servicos", "alternar_ok", servico=servico.id, de=antes, para=novo.ativado)
-    registro.info("servicos", "alternar_ok", servico=servico.id, ligar=bool(ligar))
     return novo
