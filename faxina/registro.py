@@ -1004,7 +1004,7 @@ def instalar_glib():
         if not hasattr(GLib, "log_set_writer_func"):
             return
 
-        def _escritor(nivel_glib, campos, _dados):
+        def _escritor(nivel_glib, campos, *_resto):
             try:
                 if nivel_glib & (GLib.LogLevelFlags.LEVEL_ERROR | GLib.LogLevelFlags.LEVEL_CRITICAL):
                     lv = ERRO
@@ -1014,10 +1014,21 @@ def instalar_glib():
                     return GLib.LogWriterOutput.HANDLED
                 mapa = {}
                 for c in campos or ():
-                    if hasattr(c, "key") and hasattr(c, "value"):
-                        mapa[c.key] = c.value
-                msg = str(mapa.get("MESSAGE", ""))
-                dom = str(mapa.get("GLIB_DOMAIN", "glib"))
+                    k = getattr(c, "key", None)
+                    v = getattr(c, "value", None)
+                    if not isinstance(k, str):
+                        continue
+                    if isinstance(v, (bytes, bytearray)):
+                        mapa[k] = v.decode("utf-8", errors="surrogateescape")
+                    elif isinstance(v, str):
+                        mapa[k] = v
+                msg = mapa.get("MESSAGE", "")
+                if not msg and hasattr(GLib, "log_writer_format_fields"):
+                    try:
+                        msg = (GLib.log_writer_format_fields(nivel_glib, campos, False) or "").strip()
+                    except Exception:  # noqa: BLE001
+                        msg = ""
+                dom = mapa.get("GLIB_DOMAIN") or "glib"
                 _registrar_interno(lv, "glib", "aviso", dominio=dom, msg=msg, dedup=f"glib:{dom}", bloqueante=False)
             except Exception:  # noqa: BLE001, S110
                 pass

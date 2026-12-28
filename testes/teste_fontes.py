@@ -5702,6 +5702,41 @@ class TestesRegistro(unittest.TestCase):
             self.assertIn("backups:restaurar:appimage", txt)
             registro._mods = None
 
+    def test_instalar_glib_aceita_quatro_args_e_formata_campos(self):
+        script = (
+            "import os, sys\n"
+            "from gi.repository import GLib\n"
+            "sys.path.insert(0, os.getcwd())\n"
+            "from faxina import registro\n"
+            "pasta = sys.argv[1]\n"
+            "home = sys.argv[2]\n"
+            "os.environ['HOME'] = home\n"
+            "registro._mods = None\n"
+            "caminho = registro.iniciar_sessao(prefixo='autoteste', limite=2, pasta=pasta, nivel=registro.DEPURAR)\n"
+            "segredo = os.path.join(home, 'segredo.txt')\n"
+            "GLib.log_variant('FaxinaTeste', GLib.LogLevelFlags.LEVEL_WARNING, "
+            "GLib.Variant('a{sv}', {'MESSAGE': GLib.Variant('s', f'falhou em {segredo}')}))\n"
+            "registro.encerrar(0)\n"
+            "print(caminho)\n"
+        )
+        home = os.path.join(self.t, "home_glib")
+        os.makedirs(home, exist_ok=True)
+        raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        r = subprocess.run(
+            [sys.executable, "-c", script, self.logs, home],
+            cwd=raiz, capture_output=True, text=True, timeout=15, check=False,
+        )
+        if r.returncode != 0 and "No module named 'gi'" in r.stderr:
+            self.skipTest("PyGObject indisponível")
+        self.assertEqual(r.returncode, 0, msg=r.stderr)
+        self.assertNotIn("TypeError", r.stderr)
+        caminho = r.stdout.strip().splitlines()[-1]
+        with open(caminho, encoding="utf-8") as arq:
+            txt = arq.read()
+        self.assertIn("FaxinaTeste-WARNING", txt)
+        self.assertIn("falhou em", txt)
+        self.assertNotIn("segredo.txt", txt)
+
 
 if __name__ == "__main__":
     unittest.main()
