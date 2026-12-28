@@ -70,11 +70,16 @@ def alerta(ident):
 
 def ultima_mudanca(caminho):
     """A data mais nova entre os arquivos. Pastas não contam: abrir ou copiar já muda a data delas."""
+    montagens = limpeza._ler_montagens_ou_none()
+    if montagens is None or limpeza._e_remoto_em(caminho, montagens):
+        return 0.0
     novo = 0.0
     try:
         if not os.path.isdir(caminho):
             return os.lstat(caminho).st_mtime
-        for pasta, _, arquivos in os.walk(caminho):
+        for pasta, subpastas, arquivos in os.walk(caminho):
+            subpastas[:] = [s for s in subpastas if not limpeza._e_remoto_em(os.path.join(pasta, s), montagens)]
+            arquivos = [a for a in arquivos if not limpeza._e_remoto_em(os.path.join(pasta, a), montagens)]
             for n in arquivos:
                 try:
                     novo = max(novo, os.lstat(os.path.join(pasta, n)).st_mtime)
@@ -86,7 +91,9 @@ def ultima_mudanca(caminho):
 
 
 def serve(caminho, protegidas):
-    return os.path.isdir(caminho) and not os.path.islink(caminho) and not limpeza.e_protegido(caminho, protegidas) and not limpeza.tem_montagem(caminho)
+    return (not limpeza.e_remoto(caminho) and not limpeza.tem_montagem(caminho)
+            and os.path.isdir(caminho) and not os.path.islink(caminho)
+            and not limpeza.e_protegido(caminho, protegidas))
 
 
 # ---------- Flatpak e Snap: cada programa tem a sua pasta ----------
@@ -297,6 +304,12 @@ def tirar(escolhidas):
     sairam, voltas, ficaram = [], [], []
     for o in escolhidas:
         for c in o.pastas:
+            if limpeza.e_remoto(c):
+                ficaram.append(f"{limpeza.curto(c)}: está em uma pasta remota ou na nuvem. O Faxina não apaga arquivos remotos.")
+                continue
+            if os.path.isdir(c) and not os.path.islink(c) and limpeza.tem_montagem(c):
+                ficaram.append(f"{limpeza.curto(c)}: contém outro disco ou pasta montada dentro dela.")
+                continue
             if c not in agora.get((o.tipo, o.id), ()):
                 ficaram.append(f"{limpeza.curto(c)}: mudou desde a lista. Pode ser que o programa tenha voltado.")
                 continue

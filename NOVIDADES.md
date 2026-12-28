@@ -2,6 +2,16 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.24.0
+
+Agora você escolhe item por item o que sai na Limpeza, e as pastas da nuvem ficam protegidas. As duas coisas são do [@jesga06](https://github.com/jesga06). 💙
+
+- **Desmarque o que quer guardar.** Na revisão, abra a categoria e tire só aquele item. O total muda na hora. O que o sistema limpa de uma vez só, como os pacotes baixados, continua sendo tudo ou nada.
+- **Botões Padrão e Nenhum**, para voltar ao recomendado ou começar do zero.
+- **Pastas de rede e da nuvem ficam intactas.** Quem usa rclone, sshfs, NFS ou parecido pode ficar tranquilo: o Faxina não mede, não apaga e não tritura nada lá dentro.
+- **Para quem programa:** a Limpeza mostra os caches do pip, npm, cargo, Go, Gradle e outros. Já vêm desmarcados.
+- **O que não serve para o seu computador some da lista**, como Snap em quem não usa Snap.
+
 ## 0.23.0
 
 Os outros discos agora aparecem no Espaço, e a limpeza no Arch ficou mais cuidadosa. As duas coisas são do [@meursault03](https://github.com/meursault03). 💙

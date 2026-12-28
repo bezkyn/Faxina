@@ -5,9 +5,10 @@ Entregar a limpeza do computador para um programa pede confiança. Esta página 
 ## As regras que valem sempre
 
 - **Você vê antes.** Toda limpeza abre uma lista com o nome, o lugar e o tamanho de cada item. Nada sai antes de você confirmar.
-- **Só sai o que estava na lista.** Se um arquivo chegar à lixeira depois da revisão, ele fica. A exceção são os pacotes baixados, os relatórios de falha e os registros antigos, que o próprio sistema limpa por inteiro.
+- **Só sai o que estava na lista.** Se um arquivo chegar à lixeira depois da revisão, ele fica. A exceção são os pacotes baixados, os pacotes que sobraram, os relatórios de falha, os registros antigos e os documentos recentes, que são limpos em bloco; nas demais categorias, dá para desmarcar itens individuais na revisão.
 - **Sozinho, ele não apaga nada.** O lembrete só avisa.
 - **Nada sai do seu computador.** Não há conta, estatística nem envio de dados. A internet serve para buscar atualizações e baixar pacotes. Ao abrir, no máximo uma vez por hora, o Faxina também pergunta ao GitHub qual é a versão mais nova dele, sem mandar nada sobre você. Dá para desligar em **Atualizações**.
+- **Pastas remotas ficam intactas.** Pastas de rede ou da nuvem montadas no computador (como `rclone`, `sshfs`, `nfs` e `cifs`) nunca são varridas nem apagadas na Limpeza, em Espaço, nas sobras de aplicativos ou no Triturador.
 
 ## Limpeza
 
@@ -27,6 +28,9 @@ Entregar a limpeza do computador para um programa pede confiança. Esta página 
 | Recentes dos programas | VLC, LibreOffice, mpv e Editor de Texto | |
 | Histórico do terminal | Os comandos que você digitou | |
 | Atalhos quebrados | Itens do menu que abrem programas que não existem mais | |
+| Caches de desenvolvimento | Downloads recriáveis de pip, uv, poetry, npm, yarn, pnpm, cargo, go e gradle. Binários e modelos de IA não são tocados | |
+
+Categorias que não se aplicam ao sistema ou às ferramentas instaladas ficam ocultas.
 
 ### O que fica mesmo dentro do cache
 
