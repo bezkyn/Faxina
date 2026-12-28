@@ -47,23 +47,27 @@ echo "   Não clique nem feche a janela: ela fecha sozinha em até 2 minutos."
 timeout 300 /usr/bin/python3 -B faxina.py --autoteste
 
 echo "== Colocando no menu"
-APPS="$HOME/.local/share/applications"; ICONES="$HOME/.local/share/icons/hicolor/scalable/apps"
-mkdir -p "$APPS" "$ICONES"
+APPS="$HOME/.local/share/applications"; ICONES="$HOME/.local/share/icons/hicolor/scalable/apps"; BIN="$HOME/.local/bin"
+mkdir -p "$APPS" "$ICONES" "$BIN"
 cp dados/local.faxina.Faxina.svg "$ICONES/"
 # Versões desenhadas para tamanhos pequenos, onde o traço fino sumiria.
 for t in dados/icone/*; do
   install -Dm 644 "$t/local.faxina.Faxina.png" "$HOME/.local/share/icons/hicolor/$(basename "$t")/apps/local.faxina.Faxina.png"
 done
 touch "$HOME/.local/share/icons/hicolor"
+# Wrapper dedicado evita que monitores de sistema associem outros processos python3 ao Faxina.
+ENTRADA_Q="$(/usr/bin/python3 -c 'import shlex, sys; print(shlex.quote(sys.argv[1]))' "$PWD/faxina.py")"
+printf '#!/bin/sh\nexec /usr/bin/python3 %s "$@"\n' "$ENTRADA_Q" > "$BIN/faxina"
+chmod 755 "$BIN/faxina"
 cat > "$APPS/local.faxina.Faxina.desktop" <<FIM
 [Desktop Entry]
 Type=Application
 Name=Faxina
 Comment=Limpar o sistema e remover aplicativos
-Exec=/usr/bin/python3 "$PWD/faxina.py"
+Exec="$BIN/faxina" %f
 Icon=local.faxina.Faxina
 Categories=System;Utility;
 Keywords=desinstalar;remover;aplicativos;
 FIM
 update-desktop-database "$APPS" 2>/dev/null || true
-echo; echo "RESULTADO: PRONTO. Abra o Faxina pelo menu ou rode: python3 $PWD/faxina.py"
+echo; echo "RESULTADO: PRONTO. Abra o Faxina pelo menu ou rode: $BIN/faxina"
