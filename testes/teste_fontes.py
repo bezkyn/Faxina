@@ -2600,6 +2600,32 @@ class Rastros(ComPastaPropria):
             self.assertEqual(arq.read(), "outro")
         self.assertTrue(os.path.exists(info))
 
+    def test_lixeira_externa_preserva_pasta_quando_chega_arquivo_num_nivel_interno(self):
+        topo = self.t + "/usb"
+        pasta = f"{topo}/.Trash-{os.getuid()}/files/projeto/subpasta"
+        gravar(pasta + "/antigo", "estava na revisão")
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            i, = limpeza.itens_lixeira_externa(topo)
+            gravar(pasta + "/novo", "chegou depois")
+            self.assertEqual(limpeza.limpar({"externa": [i]}), 1)
+            self.assertTrue(os.path.exists(pasta + "/antigo"))
+            self.assertTrue(os.path.exists(pasta + "/novo"))
+            i, = limpeza.itens_lixeira_externa(topo)
+            self.assertEqual(limpeza.limpar({"externa": [i]}), 0)
+        self.assertFalse(os.path.exists(pasta))
+
+    def test_lixeira_externa_nao_promete_liberar_link_fisico(self):
+        topo = self.t + "/usb"
+        c = f"{topo}/.Trash-{os.getuid()}/files/link"
+        gravar(c, b"x" * 8192)
+        fora = topo + "/fica"
+        os.link(c, fora)
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            i, = limpeza.itens_lixeira_externa(topo)
+            self.assertEqual(i.tamanho, 0)
+            self.assertEqual(limpeza.limpar({"externa": [i]}), 0)
+        self.assertTrue(os.path.exists(fora))
+
     def test_lixeira_externa_recusa_subpasta_trocada_por_link(self):
         topo = self.t + "/usb"
         base = f"{topo}/.Trash-{os.getuid()}"
