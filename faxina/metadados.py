@@ -538,13 +538,13 @@ def olhar(caminho):
         ordem = [LUGAR, PESSOA, APARELHO, QUANDO, OUTROS]
         return Olhada(caminho, sorted(achados, key=lambda a: ordem.index(a[0])), avisos)
     except Falha as e:
-        registro.depurar("metadados", "olhar_falhou", ext=ext, exc=type(e).__name__)
+        registro.depurar("metadados", "olhar_falhou", ext=ext, exc_tipo=type(e).__name__)
         return Olhada(caminho, erro=str(e))
     except OSError as e:
-        registro.depurar("metadados", "olhar_falhou", ext=ext, exc=type(e).__name__)
+        registro.depurar("metadados", "olhar_falhou", ext=ext, exc_tipo=type(e).__name__)
         return Olhada(caminho, erro=e.strerror or str(e))
     except (ValueError, KeyError, TypeError, IndexError, struct.error, MemoryError) as e:
-        registro.depurar("metadados", "olhar_falhou", ext=ext, exc=type(e).__name__)
+        registro.depurar("metadados", "olhar_falhou", ext=ext, exc_tipo=type(e).__name__)
         return Olhada(caminho, erro=QUEBRADO)
 
 

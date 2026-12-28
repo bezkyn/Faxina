@@ -112,7 +112,7 @@ def gravar(origem, nome, ativo, usuario=None):
                 os.unlink(temporario)
             raise
     except (OSError, ValueError) as e:
-        registro.aviso("inicio", "gravar_falhou", arquivo=nome, exc_tipo=type(e).__name__, errno=getattr(e, "errno", None))
+        registro.aviso("inicio", "gravar_falhou", exc_tipo=type(e).__name__, errno=getattr(e, "errno", None))
         raise
 
 
@@ -137,10 +137,10 @@ def alternar(item, ativo, usuario=None):
     if ativo and nix.base() and os.path.isfile(copia) and not nix.da_loja(copia) and do_sistema \
             and ligado(ler_desktop(do_sistema[-1])) and so_muda_a_chave(copia, do_sistema[-1]):
         os.unlink(copia)  # o do sistema acompanha as atualizações, e a cópia guardaria um endereço velho
-        registro.info("inicio", "alternar", arquivo=item.arquivo, de=antes, para=bool(ativo), via="removeu_copia_nix")
+        registro.info("inicio", "alternar", de=antes, para=bool(ativo), via="removeu_copia_nix")
         return
     gravar(item.origem, item.arquivo, ativo, usuario)
-    registro.info("inicio", "alternar", arquivo=item.arquivo, de=antes, para=bool(ativo), via="gravar")
+    registro.info("inicio", "alternar", de=antes, para=bool(ativo), via="gravar")
 
 
 def disponiveis():

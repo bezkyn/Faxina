@@ -161,7 +161,7 @@ def _linhas(caminho):
         with (gzip.open if caminho.endswith(".gz") else open)(caminho, "rt", encoding="utf-8", errors="replace") as arq:
             yield from arq
     except (OSError, EOFError) as e:
-        registro.depurar("orfas", "log_ilegivel", arquivo=os.path.basename(caminho), erro=type(e).__name__)
+        registro.depurar("orfas", "log_ilegivel", gz=caminho.endswith(".gz"), erro=type(e).__name__)
         return
 
 

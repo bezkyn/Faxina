@@ -83,12 +83,12 @@ def abrir(endereco):
         return urllib.request.urlopen(pedido, timeout=30)
     except urllib.error.HTTPError as e:
         e.close()
-        registro.aviso("novaversao", "http_erro", codigo=e.code, exc=type(e).__name__)
+        registro.aviso("novaversao", "http_erro", codigo=e.code, exc=e)
         if e.code in (403, 429):
             raise Falha("O GitHub pediu para esperar um pouco. Tente de novo daqui a uma hora.") from e
         raise Falha(f"O GitHub não respondeu como esperado (código {e.code}). Tente de novo mais tarde.") from e
     except OSError as e:
-        registro.aviso("novaversao", "rede_erro", exc=type(e).__name__, errno=e.errno)
+        registro.aviso("novaversao", "rede_erro", exc=e)
         raise Falha("Não deu para falar com o GitHub. Confira a internet e tente de novo.") from e
 
 
@@ -112,10 +112,10 @@ def procurar():
         with abrir(API) as resposta:
             lancamento = interpretar(json.loads(resposta.read(2_000_000)))
     except (ValueError, KeyError, TypeError, AttributeError) as e:
-        registro.aviso("novaversao", "procurar_falhou", exc=type(e).__name__)
+        registro.aviso("novaversao", "procurar_falhou", exc=e)
         raise Falha("Não deu para entender a resposta do GitHub. Tente de novo mais tarde.") from e
     except OSError as e:
-        registro.aviso("novaversao", "procurar_falhou", exc=type(e).__name__, errno=e.errno)
+        registro.aviso("novaversao", "procurar_falhou", exc=e)
         raise Falha("A internet caiu no meio da busca. Tente de novo.") from e
     registro.info("novaversao", "procurar_ok", atual=VERSAO, vista=lancamento.versao,
                   mais_nova=mais_nova(lancamento.versao), assets=len(lancamento.arquivos))
@@ -165,7 +165,7 @@ def baixar(lancamento, nome, destino, ao_andar=lambda parte: None, parar=lambda:
             try:
                 pedaco = resposta.read(256 * 1024)
             except Exception as e:  # noqa: BLE001 - http.client tem erros que não são OSError
-                registro.aviso("novaversao", "baixar_falhou", lido=lido, total=total, motivo="rede", exc=type(e).__name__)
+                registro.aviso("novaversao", "baixar_falhou", lido=lido, total=total, motivo="rede", exc=e)
                 raise Falha("A internet caiu no meio do caminho. Nada mudou, é só tentar de novo.") from e
             if not pedaco:
                 break
