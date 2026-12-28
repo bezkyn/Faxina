@@ -295,13 +295,19 @@ def criar_snap(app, pasta):
 
 
 def criar_appimage(app, pasta):
+    from . import limpeza
+
     conferir_espaco(pasta, app.tamanho)
-    arquivos = []
+    arquivos, volumes = [], {}
     for n, origem in enumerate([app.id, *app.atalhos]):
         nome = f"{n}-{os.path.basename(origem)}"
+        volume = limpeza.referencia_volume(origem)
         copiar(origem, os.path.join(pasta, nome))
+        if limpeza.referencia_volume(origem) != volume:
+            raise Falha("O volume do aplicativo mudou durante o backup.")
         arquivos.append([nome, origem])
-    return {"arquivos": arquivos}
+        volumes[nome] = volume
+    return {"arquivos": arquivos, "volumes": volumes}
 
 
 def guardar_sobras(sobras, pasta):
@@ -487,6 +493,26 @@ def executar(comando, com_senha):
         raise Falha(resumo_erro(r))
 
 
+def _volumes_da_copia(backup):
+    from . import limpeza
+
+    volumes = {}
+    gravados = backup.dados.get("volumes", {})
+    casa = os.path.expanduser("~")
+    for nome, destino in backup.dados["arquivos"]:
+        try:
+            volume = limpeza.referencia_volume(destino)
+        except OSError as e:
+            raise Falha(f"Não deu para acessar {destino}. O backup continua guardado.") from e
+        if nome in gravados:
+            if gravados[nome] != volume:
+                raise Falha(f"Conecte o volume de {destino} e tente de novo. O backup continua guardado.")
+        elif not limpeza._esta_dentro(destino, casa) or volume != limpeza.referencia_volume(casa):
+            raise Falha(f"Não deu para confirmar o disco original de {destino}. O backup continua guardado.")
+        volumes[nome] = volume
+    return volumes
+
+
 def reinstalar(backup, elevar):
     app, dados = backup.app, backup.dados
     if app.tipo == DEB:
@@ -517,10 +543,26 @@ def reinstalar(backup, elevar):
         executar([*elevar, shutil.which("snap") or "/usr/bin/snap", "install", f"--channel={dados['canal'] or 'stable'}",
                   *(["--classic"] if dados["classico"] else []), app.id], True)
     elif app.tipo in (APPIMAGE, LOCAL):
+        from . import limpeza
+
+        volumes = _volumes_da_copia(backup)
         for nome, destino in dados["arquivos"]:
             if not os.path.lexists(destino):
-                os.makedirs(os.path.dirname(destino), exist_ok=True)
-                shutil.copy2(os.path.join(backup.pasta, nome), destino)
+                with limpeza.pasta_no_volume(os.path.dirname(destino), volumes[nome]) as pasta:
+                    origem = os.path.join(backup.pasta, nome)
+                    alvo = os.path.join(pasta, os.path.basename(destino))
+                    try:
+                        with open(origem, "rb") as arq, open(alvo, "xb") as copia:
+                            try:
+                                shutil.copyfileobj(arq, copia)
+                                shutil.copystat(origem, alvo)
+                            except OSError:
+                                os.unlink(alvo)
+                                raise
+                    except FileExistsError as e:
+                        raise Falha("O destino mudou durante a restauração. O backup continua guardado.") from e
+            elif os.path.islink(destino) or not os.path.isfile(destino) or sha256(destino) != dados["somas"][nome]:
+                raise Falha(f"Já existe um arquivo diferente em {destino}. O backup continua guardado.")
     if not fontes.ainda_instalado(app):
         raise Falha("O comando terminou, mas o aplicativo não apareceu instalado.")
 
@@ -539,6 +581,8 @@ def restaurar(backup, elevar=("pkexec",)):
     elif not os.path.exists(marca):
         raise Falha("Este aplicativo já está instalado.")
     try:
+        if app.tipo in (APPIMAGE, LOCAL):
+            _volumes_da_copia(backup)
         if app.tipo in (FLATPAK, SNAP):
             devolver_dados(backup, os.path.expanduser(f"~/.var/app/{app.id}" if app.tipo == FLATPAK else f"~/snap/{app.id}"))
         devolver_sobras(backup)

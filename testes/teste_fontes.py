@@ -1267,6 +1267,22 @@ class Backups(unittest.TestCase):
         m.start()
         self.addCleanup(m.stop)
 
+    def test_copia_de_appimage_permanece_se_volume_muda(self):
+        app = f.App(f.APPIMAGE, self.t + "/ssd/Editor.AppImage", "Editor")
+        gravar(app.id, b"\x7fELF" + b"\0"*4 + b"AI\x02")
+        pasta = self.t + "/copias"
+        os.mkdir(pasta)
+        dados = backups.criar_appimage(app, pasta)
+        dados["somas"] = {n: backups.sha256(os.path.join(pasta, n)) for n in os.listdir(pasta)}
+        backup = backups.Backup(pasta, app, 0, "", 11, dados)
+        os.unlink(app.id)
+        original = next(iter(dados["volumes"].values()))
+        with mock.patch.object(limpeza, "referencia_volume", return_value={**original, "fs": original["fs"] + 1}):
+            with self.assertRaisesRegex(f.Falha, "backup continua guardado"):
+                backups.restaurar(backup)
+        self.assertFalse(os.path.exists(app.id))
+        self.assertTrue(os.path.isdir(pasta))
+
     def test_appimage_vai_e_volta(self):
         gravar(self.t + "/AppImages/a.AppImage", "programa")
         gravar(self.t + "/menu/a.desktop", "atalho")

@@ -10,7 +10,7 @@ import shutil
 import stat
 import time
 import xml.etree.ElementTree as ET
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from urllib.parse import unquote
 
@@ -1129,6 +1129,67 @@ def itens_lixeira_externa(disco=None):
             item.externa = RevisaoExterna(topo, identidade, arquivos)
             achados.append(item)
     return sorted(achados, key=lambda i: -i.tamanho)
+
+
+def _raiz_da_montagem(fd):
+    alvo = str(_id_montagem(fd))
+    with open("/proc/self/mountinfo", encoding="utf-8", errors="surrogateescape") as arq:
+        for linha in arq:
+            campos = linha.split()
+            if len(campos) > 4 and campos[0] == alvo:
+                return _desescapar_octal(campos[3])
+    raise OSError("A montagem mudou.")
+
+
+def _ref_do_fd(fd, ponto):
+    return {"ponto": ponto, "fs": os.fstatvfs(fd).f_fsid, "raiz": _raiz_da_montagem(fd),
+            "inode": os.fstat(fd).st_ino}
+
+
+def referencia_volume(caminho):
+    """Identifica o volume e a raiz montada para voltar a ele em outra sessão."""
+    montagens = _ler_montagens_ou_none()
+    if montagens is None or _e_remoto_em(caminho, montagens):
+        raise OSError("Volume local indisponível")
+    real = os.path.realpath(caminho)
+    ponto, _ = _montagem_mais_proxima_em(real, montagens)
+    if not ponto:
+        raise OSError("Não deu para identificar o volume")
+    with ExitStack() as abertos:
+        fd = os.open(ponto, _DIR_SEM_LINK)
+        abertos.callback(os.close, fd)
+        return _ref_do_fd(fd, ponto)
+
+
+@contextmanager
+def pasta_no_volume(caminho, volume):
+    """Abre ou cria a pasta no volume conferido, mantendo os descritores abertos."""
+    caminho = os.path.realpath(caminho)
+    if referencia_volume(caminho) != volume:
+        raise OSError("Monte o volume original e tente de novo.")
+    ponto = volume["ponto"]
+    partes = os.path.relpath(caminho, ponto).split(os.sep)
+    if ".." in partes:
+        raise OSError("A pasta está fora do volume.")
+    with ExitStack() as abertos:
+        fd = os.open(ponto, _DIR_SEM_LINK)
+        abertos.callback(os.close, fd)
+        if _ref_do_fd(fd, ponto) != volume:
+            raise OSError("O volume mudou.")
+        montagem = _id_montagem(fd)
+        for parte in partes:
+            if parte == ".":
+                continue
+            try:
+                sub = os.open(parte, _DIR_SEM_LINK, dir_fd=fd)
+            except FileNotFoundError:
+                os.mkdir(parte, dir_fd=fd)
+                sub = os.open(parte, _DIR_SEM_LINK, dir_fd=fd)
+            abertos.callback(os.close, sub)
+            if _id_montagem(sub) != montagem:
+                raise OSError("O volume mudou.")
+            fd = sub
+        yield f"/proc/self/fd/{fd}"
 
 
 def _pai_revisado(abertos, raiz_fd, disco, caminho, montagem):
