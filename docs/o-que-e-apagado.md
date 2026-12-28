@@ -57,6 +57,8 @@ Se a pasta pode ter senhas, e-mails, conversas ou jogos salvos, o Faxina avisa e
 
 ## Espaço
 
+Em **Outros discos**, você escolhe qual disco analisar. Dá para ver as pastas e os arquivos grandes, inclusive em discos que só permitem leitura. Essa tela não apaga nada. A análise ignora itens ocultos na raiz, pastas sem acesso e outros discos montados dentro do escolhido.
+
 Só sai arquivo da sua pasta pessoal, um por um, sempre com confirmação e sempre para a lixeira. Dá para desfazer na hora.
 
 - **Nunca apaga** pastas inteiras, arquivos do sistema, configurações dos programas, AppImages nem o que está em uma pasta que você protegeu.

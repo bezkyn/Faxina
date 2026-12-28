@@ -5,5 +5,5 @@ IDEALIZADOR = "bezkyn"  # usuário do GitHub
 CONTRIBUIDORES = [
     ("jesga06", "suporte ao Fedora e ordem dos aplicativos"),
     ("v1cferr", "suporte ao NixOS"),
-    ("meursault03", "limpeza e backup em várias pastas de cache do pacman"),
+    ("meursault03", "limpeza e backup no pacman e análise de outros discos"),
 ]
