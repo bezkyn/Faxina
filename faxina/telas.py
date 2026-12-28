@@ -241,6 +241,17 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
     botoes.append(apagar)
     pe.append(botoes)
     tela.add_bottom_bar(pe)
+    foco_anterior = janela.get_focus() if hasattr(janela, "get_focus") else None
+
+    def restaurar_foco(*_):
+        if foco_anterior is None or not hasattr(foco_anterior, "grab_focus"):
+            return
+        if (not hasattr(foco_anterior, "get_visible") or foco_anterior.get_visible()) and (
+                not hasattr(foco_anterior, "get_sensitive") or foco_anterior.get_sensitive()):
+            foco_anterior.grab_focus()
+
+    if hasattr(dialogo, "connect"):
+        dialogo.connect("closed", restaurar_foco)
     dialogo.set_child(tela)
     dialogo.set_focus(cancelar)
     if selecionavel:
@@ -270,8 +281,10 @@ class Limpeza(Adw.Bin):
         topo = coluna(6, margin_top=10)
         self.total = texto("…", "total", "numero")
         self.resumo = texto("Calculando", "apoio")
+        self.contribuicao = texto("", "apoio", "menor", wrap=True, justify=Gtk.Justification.CENTER, visible=False)
         topo.append(self.total)
         topo.append(self.resumo)
+        topo.append(self.contribuicao)
         atalhos_sel = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER, margin_top=4)
         btn_padrao = Gtk.Button(label="Padrão", css_classes=["filtro"], tooltip_text="Marcar apenas as categorias recomendadas")
         btn_padrao.connect("clicked", lambda *_: self.aplicar_selecao(padrao=True))
@@ -319,7 +332,7 @@ class Limpeza(Adw.Bin):
         tudo.append(secao)
 
         pe = coluna(12, halign=Gtk.Align.CENTER)
-        self.botao = Gtk.Button(label="Limpar selecionados", css_classes=["principal", "redondo"], halign=Gtk.Align.CENTER,
+        self.botao = Gtk.Button(label="Revisar limpeza", css_classes=["principal", "redondo"], halign=Gtk.Align.CENTER,
                                 sensitive=False)
         self.botao.connect("clicked", lambda *_: self.confirmar())
         pe.append(self.botao)
@@ -416,6 +429,19 @@ class Limpeza(Adw.Bin):
     def escolhidas(self):
         return [c for c in limpeza.categorias() if self.linhas[c.id].get_visible() and self.caixas[c.id].get_active()]
 
+    @staticmethod
+    def _resumo_contribuicao(escolhidas, tamanhos):
+        com_peso = sorted(((c, tamanhos[c.id]) for c in escolhidas if tamanhos.get(c.id, 0) > 0),
+                          key=lambda par: -par[1])
+        if not com_peso:
+            return ""
+        limite = 3 if len(com_peso) <= 3 else 2
+        partes = [f"{c.nome} ({tamanho(n)})" for c, n in com_peso[:limite]]
+        texto_base = " · ".join(partes)
+        if len(com_peso) > limite:
+            texto_base += f" e mais {len(com_peso) - limite}"
+        return f"Maior parte: {texto_base}" if len(com_peso) > 1 else texto_base
+
     def somar(self):
         if not self.tamanhos:
             return
@@ -426,6 +452,10 @@ class Limpeza(Adw.Bin):
         n = len(escolhidas)
         self.resumo.set_label("Nada selecionado" if not n else "1 categoria selecionada" if n == 1
                               else f"{n} categorias selecionadas")
+        if hasattr(self, "contribuicao"):
+            detalhe = self._resumo_contribuicao(escolhidas, self.tamanhos)
+            self.contribuicao.set_label(detalhe)
+            self.contribuicao.set_visible(bool(detalhe))
         self.botao.set_sensitive(tem_algo and not self.janela.ocupado)
 
     def confirmar(self):
@@ -564,7 +594,7 @@ class Limpeza(Adw.Bin):
                 else:
                     livre = max(0, antes - sum(tamanhos[c.id] for c, _ in grupos))
                 sobra = " Alguns itens mudaram ou não puderam ser apagados." if restaram else ""
-                resumo_fim = f"{tamanho(livre)} liberados"
+                resumo_fim = f"{tamanho(livre)} liberados" if livre else "Limpeza concluída"
                 self.fazendo.set_label(resumo_fim)
                 self.oque.set_label("Tudo limpinho!" if not restaram else "Alguns itens ficaram.")
                 if livre:

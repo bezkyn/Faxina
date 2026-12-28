@@ -377,7 +377,8 @@ class Espaco(Adw.Bin):
             self.discos.append(resumo)
             if not disco.leitura:
                 lixeira = Gtk.Button(label="Revisar lixeira deste disco", halign=Gtk.Align.START)
-                lixeira.connect("clicked", lambda *_: self.janela.telas["limpeza"].revisar_disco(disco, self.voltar_aos_discos))
+                lixeira.connect("clicked", lambda *_, p=disco.pasta: self.janela.telas["limpeza"].revisar_disco(
+                    disco, lambda: self.voltar_ao_disco(p)))
                 self.discos.append(lixeira)
         aviso = Gtk.Box(spacing=10)
         giro = Gtk.Spinner(spinning=True)
@@ -425,6 +426,33 @@ class Espaco(Adw.Bin):
     def voltar_aos_discos(self):
         self.janela.abrir("espaco")
         self.ver_discos()
+
+    def voltar_ao_disco(self, pasta):
+        self.janela.abrir("espaco")
+        self.parar_disco.set()
+        self.parar_disco = parar = threading.Event()
+        self.pilha.set_visible_child_name("discos")
+        self.janela.subtela(pasta, "Outros discos", self.ver_discos)
+        while filho := self.discos.get_first_child():
+            self.discos.remove(filho)
+        aviso = Gtk.Box(spacing=10)
+        giro = Gtk.Spinner(spinning=True)
+        aviso.append(giro)
+        aviso.append(texto("Atualizando espaço do disco…", "apoio", xalign=0, wrap=True))
+        self.discos.append(aviso)
+
+        def pronto(volumes, erro):
+            if parar.is_set():
+                return
+            if erro or not volumes:
+                self.ver_discos()
+                return
+            self.volumes = volumes
+            locais = [d for v in volumes for d in (v, *v.outras_montagens)]
+            atualizado = next((d for d in locais if d.pasta == pasta), None)
+            self.ver_discos(atualizado)
+
+        em_segundo_plano(espaco.discos, pronto)
 
     def mostrar_disco(self, r, disco):
         grupo = next((d for d in self.volumes if d.pasta == disco.pasta or disco in d.outras_montagens), disco)
