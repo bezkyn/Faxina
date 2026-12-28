@@ -3665,6 +3665,105 @@ with mock.patch.object(fontes, "base_nixos", return_value=True), \
             sys.setrecursionlimit(old_lim)
         self.assertFalse(os.path.exists(deep_root))
 
+    def test_biblioteca_desmontada_com_apps_appinfo_e_proton(self):
+        import struct
+        from faxina import jogos
+
+        def kv_bytes(appid, nome, tipo):
+            # strings: 0=appinfo, 1=common, 2=name, 3=type
+            b = bytearray()
+            b += bytes([0]) + struct.pack("<I", 0)  # appinfo {
+            b += bytes([0]) + struct.pack("<I", 1)  # common {
+            b += bytes([1]) + struct.pack("<I", 2) + nome.encode("utf-8") + b"\x00"
+            b += bytes([1]) + struct.pack("<I", 3) + tipo.encode("utf-8") + b"\x00"
+            b += bytes([8, 8])  # }}
+            return bytes(b)
+
+        def montar_v41(itens):
+            strs = b"appinfo\x00common\x00name\x00type\x00"
+            corpo = bytearray()
+            for appid, nome, tipo in itens:
+                kv = kv_bytes(appid, nome, tipo)
+                hdr_entry = b"\x00" * 60
+                corpo += struct.pack("<II", appid, len(hdr_entry) + len(kv)) + hdr_entry + kv
+            corpo += struct.pack("<I", 0)
+            st_off = 16 + len(corpo)
+            return struct.pack("<IIq", 0x07564429, 1, st_off) + bytes(corpo) + struct.pack("<I", 4) + strs
+
+        def montar_v42(itens, inflar_ultimo=0):
+            strs = b"appinfo\x00common\x00name\x00type\x00"
+            n_apps = len(itens)
+            table_end = n_apps * 80
+            entries = bytearray()
+            blobs = bytearray()
+            for idx, (appid, nome, tipo) in enumerate(itens):
+                kv = kv_bytes(appid, nome, tipo)
+                off = len(blobs)
+                blobs += kv
+                sz = len(kv) + (inflar_ultimo if idx == n_apps - 1 else 0)
+                entries += struct.pack("<III", appid, off, sz) + b"\x00" * 68
+            cab = struct.pack("<8I", 0x0756442A, 1, 0xDE, 256, n_apps, table_end, 4, len(strs)) + b"\x00" * 12
+            return cab + bytes(entries) + strs + b"\x00" * 20 + bytes(blobs)
+
+        steam = os.path.join(self.t, ".local", "share", "Steam")
+        sa = os.path.join(steam, "steamapps")
+        lib_off = os.path.join(self.t, "disco-desmontado")
+        gravar(os.path.join(sa, "compatdata", "2502760", "pfx"), b"w" * 4096)  # órfão (Wolvesville)
+        gravar(os.path.join(sa, "compatdata", "2180100", "pfx"), b"h" * 4096)  # Proton Hotfix (Tool)
+        gravar(os.path.join(sa, "compatdata", "3400930", "pfx"), b"g" * 4096)  # instalado na lib desmontada
+        gravar(os.path.join(sa, "compatdata", "777001", "pfx"), b"r" * 4096)   # jogo cujo nome começa com Proton
+        gravar(os.path.join(sa, "compatdata", "888002", "pfx"), b"s" * 4096)   # sem appinfo (fallback)
+        gravar(os.path.join(sa, "shadercache", "100", "cache.bin"), b"c" * 4096)
+        gravar(os.path.join(sa, "appmanifest_100.acf"), '"AppState" { "appid" "100" "name" "Jogo Teste" }')
+
+        # Biblioteca desmontada COM bloco apps: mantém lib montada e protege 3400930.
+        gravar(
+            os.path.join(sa, "libraryfolders.vdf"),
+            f'"libraryfolders" {{ "0" {{ "path" "{steam}" }} "1" {{ "path" "{lib_off}" "apps" {{ "3400930" "1" }} }} }}',
+        )
+        # appinfo v42 com inflar_ultimo=20 reproduzindo exatamente o caso do Proton Hotfix.
+        gravar(
+            os.path.join(steam, "appcache", "appinfo", "appinfo_de.vdf"),
+            montar_v42([(2502760, "Wolvesville", "Game"), (2180100, "Proton Hotfix", "Tool")], inflar_ultimo=20),
+        )
+        # appinfo v41 com jogo chamado "Proton Racer" (type=Game não deve ser ocultado).
+        gravar(
+            os.path.join(steam, "appcache", "appinfo.vdf"),
+            montar_v41([(777001, "Proton Racer", "Game")]),
+        )
+        with mock.patch.object(limpeza, "rodando", return_value=False):
+            orfaos = jogos.itens_prefixos_orfaos()
+            nomes = sorted(i.nome for i in orfaos)
+            self.assertEqual(nomes, [
+                "Steam: prefixo 888002",
+                "Steam: prefixo Proton Racer - 777001",
+                "Steam: prefixo Wolvesville - 2502760",
+            ])
+            self.assertFalse(jogos.prefixo_orfao_seguro(os.path.join(sa, "compatdata", "2180100"), []))
+            self.assertFalse(jogos.prefixo_orfao_seguro(os.path.join(sa, "compatdata", "3400930"), []))
+            self.assertTrue(jogos.prefixo_orfao_seguro(os.path.join(sa, "compatdata", "2502760"), []))
+            shaders = [i.nome for i in jogos.itens_cache() if i.nome.startswith("Steam: shader")]
+            self.assertEqual(shaders, ["Steam: shader Jogo Teste - 100"])
+
+        # apps inválido (string em vez de bloco): fail closed.
+        gravar(
+            os.path.join(sa, "libraryfolders.vdf"),
+            f'"libraryfolders" {{ "0" {{ "path" "{steam}" }} "1" {{ "path" "{lib_off}" "apps" "invalido" }} }}',
+        )
+        self.assertIsNone(jogos.ler_bibliotecas_steam(steam))
+
+        # appinfo corrompido: não quebra, cai para AppID puro.
+        gravar(os.path.join(steam, "appcache", "appinfo.vdf"), b"corrompido")
+        gravar(os.path.join(steam, "appcache", "appinfo", "appinfo_de.vdf"), b"curto")
+        gravar(
+            os.path.join(sa, "libraryfolders.vdf"),
+            f'"libraryfolders" {{ "0" {{ "path" "{steam}" }} "1" {{ "path" "{lib_off}" "apps" {{ "3400930" "1" }} }} }}',
+        )
+        with mock.patch.object(limpeza, "rodando", return_value=False):
+            nomes_fb = sorted(i.nome for i in jogos.itens_prefixos_orfaos())
+            self.assertIn("Steam: prefixo 2502760", nomes_fb)
+            self.assertNotIn("Steam: prefixo 3400930", nomes_fb)
+
 
 class NixOS(unittest.TestCase):
     def setUp(self):

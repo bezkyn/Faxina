@@ -4,6 +4,7 @@
 import os
 import re
 import stat
+import struct
 
 from . import config, limpeza
 
@@ -375,7 +376,11 @@ def _appid_valido(texto):
 
 
 def _ler_libraryfolders_info(steam_root):
-    """Devolve (bibliotecas_validas, appids_no_vdf) ou (None, None) em modo fail closed."""
+    """Devolve (bibliotecas_validas, appids_no_vdf) ou (None, None) em modo fail closed.
+
+    Bibliotecas adicionais desmontadas são toleradas apenas quando possuem bloco `apps`
+    válido no `libraryfolders.vdf`, cujos AppIDs são preservados como instalados.
+    """
     vdf = os.path.join(steam_root, "steamapps", "libraryfolders.vdf")
     if not os.path.lexists(vdf):
         padrao = os.path.join(steam_root, "steamapps")
@@ -399,34 +404,57 @@ def _ler_libraryfolders_info(steam_root):
     for chave, valor in corpo:
         if isinstance(valor, list):
             if chave.isascii() and chave.isdigit():
+                path_val = None
                 achou_path = False
+                tem_apps = False
                 for sk, sv in valor:
                     if sk == "path" and isinstance(sv, str):
                         if achou_path:
                             return None, None
-                        caminhos.append(sv)
+                        path_val = sv
                         achou_path = True
-                    elif sk == "apps" and isinstance(sv, list):
+                    elif sk == "apps":
+                        if not isinstance(sv, list):
+                            return None, None
+                        tem_apps = True
                         for app_k, _ in sv:
                             norm = _appid_valido(app_k)
                             if norm:
                                 apps_vdf.add(norm)
                 if not achou_path:
                     return None, None
+                caminhos.append((path_val, tem_apps))
         elif isinstance(valor, str) and chave.isascii() and chave.isdigit():
-            caminhos.append(valor)
+            caminhos.append((valor, False))
     if not caminhos:
         return None, None
-    vistas, validas = set(), []
-    for base in [steam_root, *caminhos]:
+    # A raiz principal precisa estar acessível e íntegra.
+    sa_raiz = os.path.join(steam_root, "steamapps")
+    if not _sem_symlink_no_caminho(sa_raiz, steam_root) or not os.path.isdir(sa_raiz):
+        return None, None
+    try:
+        os.listdir(sa_raiz)
+    except OSError:
+        return None, None
+    raiz_real = os.path.realpath(steam_root)
+    vistas, validas = {raiz_real}, [raiz_real]
+    for base, tem_apps in caminhos:
         if not base or not os.path.isabs(base):
             return None, None
         steamapps = os.path.join(base, "steamapps")
-        if not _sem_symlink_no_caminho(steamapps, base) or not os.path.isdir(steamapps):
+        if os.path.islink(base) or os.path.islink(steamapps):
+            return None, None
+        if not _sem_symlink_no_caminho(steamapps, base):
+            return None, None
+        if not os.path.isdir(steamapps):
+            if tem_apps:
+                continue
             return None, None
         try:
             os.listdir(steamapps)
         except OSError:
+            if tem_apps:
+                continue
             return None, None
         real = os.path.realpath(base)
         if real not in vistas:
@@ -479,6 +507,237 @@ def appids_instalados(bibliotecas):
     return instalados
 
 
+MAX_APPINFO_BYTES = 64 * 1024 * 1024
+MAX_APPINFO_SHARD_BYTES = 8 * 1024 * 1024
+_APPINFO_V41 = 0x07564429
+_APPINFO_V42 = 0x0756442A
+_PREFIXOS_RUNTIME = ("proton", "steam linux runtime", "steamworks common")
+
+
+def _limpar_nome_jogo(texto):
+    if not isinstance(texto, str):
+        return ""
+    limpo = re.sub(r"[\x00-\x1f\x7f]+", " ", texto).strip()
+    return limpo[:120]
+
+
+def _ler_binario_seguro(caminho, limite):
+    fd = -1
+    try:
+        fd = os.open(caminho, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > limite:
+            return None
+        with os.fdopen(fd, "rb") as arq:
+            fd = -1
+            dados = arq.read(limite + 1)
+    except OSError:
+        return None
+    finally:
+        if fd != -1:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+    return dados if len(dados) <= limite else None
+
+
+def _ler_kv_binario(data, pos, end, strings):
+    def ir(p, depth=0):
+        out = {}
+        while p < end and depth < 16:
+            t = data[p]
+            p += 1
+            if t == 8:
+                return out, p
+            if p + 4 > end:
+                return out, end
+            idx = struct.unpack_from("<I", data, p)[0]
+            p += 4
+            chave = strings[idx] if idx < len(strings) else None
+            if t == 0:
+                sub, p = ir(p, depth + 1)
+                if chave is not None:
+                    out[chave] = sub
+            elif t == 1:
+                z = data.find(b"\x00", p, end)
+                if z == -1:
+                    return out, end
+                if chave is not None:
+                    out[chave] = data[p:z].decode("utf-8", "replace")
+                p = z + 1
+            elif t in (2, 3, 4, 6):
+                p += 4
+            elif t == 7:
+                p += 8
+            elif t == 5:
+                z = data.find(b"\x00\x00", p, end)
+                p = (z + 2) if z != -1 else end
+            else:
+                return out, end
+        return out, p
+
+    res, _ = ir(pos)
+    return res
+
+
+def _extrair_common_appinfo(kv):
+    if not isinstance(kv, dict):
+        return None
+    app = kv.get("appinfo", kv)
+    if not isinstance(app, dict):
+        return None
+    common = app.get("common")
+    if not isinstance(common, dict):
+        return None
+    nome = _limpar_nome_jogo(common.get("name", ""))
+    tipo = _limpar_nome_jogo(common.get("type", "")).casefold()
+    if not nome and not tipo:
+        return None
+    return (nome, tipo)
+
+
+def _ler_appinfo_v41(data, alvo_ids, achados):
+    if len(data) < 16:
+        return
+    magic, _univ, st_off = struct.unpack_from("<IIq", data, 0)
+    if magic != _APPINFO_V41 or st_off < 16 or st_off + 4 > len(data):
+        return
+    cnt = struct.unpack_from("<I", data, st_off)[0]
+    if cnt > 200_000:
+        return
+    p = st_off + 4
+    strings = []
+    for _ in range(cnt):
+        z = data.find(b"\x00", p)
+        if z == -1:
+            return
+        strings.append(data[p:z].decode("utf-8", "replace"))
+        p = z + 1
+    pos = 16
+    while pos + 8 <= st_off and len(achados) < len(alvo_ids):
+        appid, size = struct.unpack_from("<II", data, pos)
+        if appid == 0:
+            break
+        if size < 60 or pos + 8 + size > st_off:
+            break
+        aid = str(appid)
+        if aid in alvo_ids and aid not in achados:
+            kv = _ler_kv_binario(data, pos + 8 + 60, pos + 8 + size, strings)
+            info = _extrair_common_appinfo(kv)
+            if info:
+                achados[aid] = info
+        pos += 8 + size
+
+
+def _ler_appinfo_v42(data, alvo_ids, achados):
+    if len(data) < 44:
+        return
+    magic, _u, _b, _nb, n_apps, table_end, n_strings, st_len = struct.unpack_from("<8I", data, 0)
+    if magic != _APPINFO_V42 or n_apps > 100_000 or n_strings > 200_000:
+        return
+    entries_start = 44
+    entries_end = entries_start + n_apps * 80
+    st_start = table_end + 44
+    st_end = st_start + st_len
+    kv_base = st_end + 20
+    if entries_end > len(data) or st_start < entries_start or st_end > len(data) or kv_base > len(data):
+        return
+    p = st_start
+    strings = []
+    for _ in range(n_strings):
+        z = data.find(b"\x00", p, st_end)
+        if z == -1:
+            return
+        strings.append(data[p:z].decode("utf-8", "replace"))
+        p = z + 1
+    for i in range(n_apps):
+        if len(achados) >= len(alvo_ids):
+            break
+        ep = entries_start + i * 80
+        appid, off, sz = struct.unpack_from("<III", data, ep)
+        aid = str(appid)
+        if aid in alvo_ids and aid not in achados and kv_base + off < len(data) and sz > 0:
+            kv = _ler_kv_binario(data, kv_base + off, min(kv_base + off + sz, len(data)), strings)
+            info = _extrair_common_appinfo(kv)
+            if info:
+                achados[aid] = info
+
+
+def _metadados_steam(alvo_ids, bibliotecas=()):
+    """Resolve localmente {appid: (nome, tipo)} via appmanifest_*.acf e appinfo binário."""
+    alvos = {str(a) for a in alvo_ids if a}
+    if not alvos:
+        return {}
+    achados = {}
+    # 1. Manifestos das bibliotecas montadas (fonte direta para jogos instalados).
+    for lib in bibliotecas:
+        if len(achados) >= len(alvos):
+            break
+        steamapps = os.path.join(lib, "steamapps")
+        if not _sem_symlink_no_caminho(steamapps, lib) or not os.path.isdir(steamapps):
+            continue
+        for aid in sorted(alvos - achados.keys()):
+            acf = os.path.join(steamapps, f"appmanifest_{aid}.acf")
+            if not _sem_symlink_no_caminho(acf, lib) or not os.path.isfile(acf):
+                continue
+            raiz_pares = _ler_vdf_arquivo(acf)
+            if not raiz_pares or len(raiz_pares) != 1 or raiz_pares[0][0] != "appstate":
+                continue
+            campos = raiz_pares[0][1]
+            if not isinstance(campos, list):
+                continue
+            for sk, sv in campos:
+                if sk == "name" and isinstance(sv, str):
+                    nome = _limpar_nome_jogo(sv)
+                    if nome:
+                        achados[aid] = (nome, "")
+                    break
+    if len(achados) >= len(alvos):
+        return achados
+    # 2. Cache binário local appinfo (v41 único e v42 fragmentado).
+    for steam in _raizes_steam():
+        if len(achados) >= len(alvos):
+            break
+        unico = os.path.join(steam, "appcache", "appinfo.vdf")
+        if _sem_symlink_no_caminho(unico, steam) and os.path.isfile(unico):
+            data = _ler_binario_seguro(unico, MAX_APPINFO_BYTES)
+            if data:
+                _ler_appinfo_v41(data, alvos, achados)
+        if len(achados) >= len(alvos):
+            break
+        pasta_shards = os.path.join(steam, "appcache", "appinfo")
+        if _sem_symlink_no_caminho(pasta_shards, steam) and os.path.isdir(pasta_shards):
+            try:
+                nomes_shards = sorted(n for n in os.listdir(pasta_shards) if n.startswith("appinfo_") and n.endswith(".vdf"))
+            except OSError:
+                nomes_shards = []
+            for n in nomes_shards:
+                if len(achados) >= len(alvos):
+                    break
+                arq = os.path.join(pasta_shards, n)
+                if not _sem_symlink_no_caminho(arq, steam):
+                    continue
+                data = _ler_binario_seguro(arq, MAX_APPINFO_SHARD_BYTES)
+                if data:
+                    _ler_appinfo_v42(data, alvos, achados)
+    return achados
+
+
+def _eh_prefixo_proton(nome, tipo):
+    """Verdadeiro para Proton e runtimes oficiais da Steam (nunca oculta jogos comuns)."""
+    tipo_cf = (tipo or "").strip().casefold()
+    nome_cf = (nome or "").strip().casefold()
+    return tipo_cf == "tool" and nome_cf.startswith(_PREFIXOS_RUNTIME)
+
+
+def _rotulo_steam(prefixo, appid, metadados):
+    nome = metadados.get(appid, ("", ""))[0]
+    if nome:
+        return f"{prefixo} {nome} - {appid}"
+    return f"{prefixo} {appid}"
+
+
 def _seguro(caminho, protegidas, raiz=None):
     return (
         _sem_symlink_no_caminho(caminho, raiz)
@@ -525,22 +784,26 @@ def itens_cache():
         )
         shaders = os.path.join(steam, "steamapps", "shadercache")
         if _sem_symlink_no_caminho(shaders, steam) and os.path.isdir(shaders):
-            for entry in limpeza.dentro(shaders):
-                if _seguro(entry, protegidas, steam):
-                    tam = limpeza.tamanho_se_conteudo(entry)
-                    if tam > 0:
-                        nome = os.path.basename(entry)
-                        detalhe = f"Cache de shaders da Steam (recriável). {steam_ativo}".strip()
-                        achados.append(
-                            limpeza.Item(
-                                f"Steam: shader {nome}",
-                                detalhe,
-                                tam,
-                                [entry],
-                                limpeza.curto(entry),
-                                dados=("processos", steam_procs),
-                            )
+            entradas_shader = [e for e in limpeza.dentro(shaders) if _seguro(e, protegidas, steam)]
+            ids_shader = {os.path.basename(e) for e in entradas_shader if _appid_valido(os.path.basename(e))}
+            meta_shader = _metadados_steam(ids_shader, [steam]) if ids_shader else {}
+            for entry in entradas_shader:
+                tam = limpeza.tamanho_se_conteudo(entry)
+                if tam > 0:
+                    nome = os.path.basename(entry)
+                    aid = _appid_valido(nome)
+                    rotulo = _rotulo_steam("Steam: shader", aid, meta_shader) if aid else f"Steam: shader {nome}"
+                    detalhe = f"Cache de shaders da Steam (recriável). {steam_ativo}".strip()
+                    achados.append(
+                        limpeza.Item(
+                            rotulo,
+                            detalhe,
+                            tam,
+                            [entry],
+                            limpeza.curto(entry),
+                            dados=("processos", steam_procs),
                         )
+                    )
 
     heroic_procs = ("heroic", "heroicgameslauncher", "heroic-bin")
     heroic_ativo = "Feche o Heroic antes." if limpeza.rodando(heroic_procs) else ""
@@ -749,7 +1012,13 @@ def prefixo_orfao_seguro(caminho, protegidas):
         appid = _appid_valido(os.path.basename(alvo))
         if not appid or int(appid) == 0 or int(appid) >= APPID_NAO_STEAM or appid in instalados:
             return False
-        return _sem_symlink_no_caminho(alvo, lib) and os.path.isdir(alvo)
+        if not (_sem_symlink_no_caminho(alvo, lib) and os.path.isdir(alvo)):
+            return False
+        meta = _metadados_steam({appid}, bibliotecas)
+        nome_app, tipo_app = meta.get(appid, ("", ""))
+        if _eh_prefixo_proton(nome_app, tipo_app):
+            return False
+        return True
     return False
 
 
@@ -757,6 +1026,7 @@ def itens_prefixos_orfaos():
     """Prefixos Wine/Proton da Steam sem appmanifest correspondente. Sempre enviados à Lixeira."""
     achados = []
     vistas = set()
+    candidatos = []
     protegidas = [*limpeza.sempre_protegidas(), *config.protegidas()]
     steam_procs = ("steam", "steamwebhelper")
     steam_ativo = "Feche a Steam antes." if limpeza.rodando(steam_procs) else ""
@@ -787,17 +1057,25 @@ def itens_prefixos_orfaos():
             if tam <= 0:
                 continue
             vistas.add(real)
-            detalhe = "Prefixo Wine/Proton sem jogo instalado. Pode conter saves. Vai para a lixeira."
-            if steam_ativo:
-                detalhe += f" {steam_ativo}"
-            achados.append(
-                limpeza.Item(
-                    f"Steam: prefixo {appid}",
-                    detalhe,
-                    tam,
-                    [entry],
-                    limpeza.curto(entry),
-                    dados=("processos", steam_procs),
-                )
+            candidatos.append((appid, entry, tam))
+    if not candidatos:
+        return []
+    metadados = _metadados_steam({appid for appid, _, _ in candidatos}, bibliotecas)
+    for appid, entry, tam in candidatos:
+        nome_app, tipo_app = metadados.get(appid, ("", ""))
+        if _eh_prefixo_proton(nome_app, tipo_app):
+            continue
+        detalhe = "Prefixo Wine/Proton sem jogo instalado. Pode conter saves. Vai para a lixeira."
+        if steam_ativo:
+            detalhe += f" {steam_ativo}"
+        achados.append(
+            limpeza.Item(
+                _rotulo_steam("Steam: prefixo", appid, metadados),
+                detalhe,
+                tam,
+                [entry],
+                limpeza.curto(entry),
+                dados=("processos", steam_procs),
             )
+        )
     return achados
