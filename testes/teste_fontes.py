@@ -2047,6 +2047,20 @@ class Espaco(unittest.TestCase):
                 montadas.clear()
                 self.assertRaises(OSError, espaco.analisar_disco, disco)
 
+    def test_disco_limita_a_lista_aos_maiores_e_cancela_dentro_da_pasta(self):
+        with tempfile.TemporaryDirectory() as t:
+            for i in range(120):
+                gravar(f"{t}/Dados/{i:03}", b"x" * (4096 * (1 + i)))
+            disco = espaco.Disco(t, os.stat(t).st_dev, False, 10**9, 10**8, 9 * 10**8)
+            chamadas = iter(range(200))
+            with mock.patch.object(limpeza, "montagens", return_value=[("/dev/sda", t, False)]), \
+                    mock.patch.object(espaco, "GRANDE", 1):
+                r = espaco.analisar_disco(disco)
+                self.assertEqual(len(r.grandes), 100)
+                self.assertEqual(os.path.basename(r.grandes[0].caminho), "119")
+                self.assertEqual(os.path.basename(r.grandes[-1].caminho), "020")
+                self.assertRaises(InterruptedError, espaco.analisar_disco, disco, lambda: next(chamadas) >= 12)
+
     def test_retrato_e_esquecidos(self):
         with tempfile.TemporaryDirectory() as t:
             t = os.path.realpath(t)
