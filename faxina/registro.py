@@ -102,7 +102,8 @@ def _carregar_regex():
     if homes_ord:
         homes_alt_parts = []
         for h in homes_ord:
-            esc_h = re.escape(h).replace(r"/", r"/+")
+            # Âncora `(?<!/)` elimina varredura O(N²) em sequências longas de `/`.
+            esc_h = r"(?<!/)" + re.escape(h).replace(r"/", r"/+")
             homes_alt_parts.append(esc_h)
             # Cobre caminhos percent-encoded (%2F / %2f / %252F / %252f).
             for enc in (urllib.parse.quote(h, safe=""), urllib.parse.quote(urllib.parse.quote(h, safe=""), safe="")):
@@ -112,35 +113,40 @@ def _carregar_regex():
                         part = part.replace(pat, rep)
                     homes_alt_parts.append(part)
         homes_alt = "|".join(dict.fromkeys(homes_alt_parts))
-        # 1. Caminhos entre aspas (preserva espaços em pastas/arquivos, ex.: OSError, repr).
-        re_home_q = re.compile(rf"(['\"])((?:file://)?(?:{homes_alt})(?:(?:/|%2[Ff]|%252[Ff])(?:(?!\1)[^\r\n])*)?)\1")
+        # 1. Caminhos entre aspas (preserva espaços e aspas escapadas).
+        re_home_q = re.compile(rf"(['\"])((?:file://(?:localhost)?)?(?:{homes_alt})(?:(?:/|%2[Ff]|%252[Ff])(?:\\.|(?!\1)[^\r\n])*)?)\1")
         # 2. Caminhos sem aspas (sem quantificadores aninhados: inclui %2F/%252F, // e espaços até `/` ou extensão).
         re_home = re.compile(
-            rf"(?:file://)?(?:{homes_alt})(?:(?:/+|%2[Ff]|%252[Ff])[^\s'\"<>)\],;|]*)?"
+            rf"(?:file://(?:localhost)?)?(?:{homes_alt})(?:(?:/+|%2[Ff]|%252[Ff])[^\s'\"<>)\],;|]*)?"
             rf"(?:{seg_espaco}|{ext_espaco})?(?=$|[\s'\"<>)\],;|])"
         )
     else:
         re_home_q = None
         re_home = None
-    re_run_media_q = re.compile(r"(['\"])((?:file://)?/run/media/[^/\r\n]+(?:/(?:(?!\1)[^\r\n])*)?)\1")
+    re_run_media_q = re.compile(r"(['\"])((?:file://(?:localhost)?)?/run/media/[^/\r\n]+(?:/(?:\\.|(?!\1)[^\r\n])*)?)\1")
     re_run_media = re.compile(
-        rf"(?:file://)?/run/media/[^/\s'\"<>)\],;|]+(?:/+[^\s'\"<>)\],;|]*)?(?:{seg_espaco}|{ext_espaco})?"
+        rf"(?:file://(?:localhost)?)?/run/media/[^/\s'\"<>)\],;|]+(?:/+[^\s'\"<>)\],;|]*)?(?:{seg_espaco}|{ext_espaco})?"
     )
-    re_run_user_q = re.compile(r"(['\"])((?:file://)?/run/user/\d+(?:/(?:(?!\1)[^\r\n])*)?)\1")
+    re_run_user_q = re.compile(r"(['\"])((?:file://(?:localhost)?)?/run/user/\d+(?:/(?:\\.|(?!\1)[^\r\n])*)?)\1")
     re_run_user = re.compile(
-        rf"(?:file://)?/run/user/\d+(?:/+[^\s'\"<>)\],;|]*)?(?:{seg_espaco}|{ext_espaco})?"
+        rf"(?:file://(?:localhost)?)?/run/user/\d+(?:/+[^\s'\"<>)\],;|]*)?(?:{seg_espaco}|{ext_espaco})?"
     )
-    re_url_cred = re.compile(r"(://)[^\s/'\"<>]+@")
+    re_url_cred = re.compile(r"(://)[^\s/'\"<>?#]+@")
     re_kv_segredo = re.compile(
-        r"(?i)(?<![A-Za-z0-9_-])([A-Za-z0-9_-]*(?:token|key|secret|password|passwd|sig|signature|auth|apikey|api[-_]key)=)([^&\s'\"<>]+)"
+        r"(?i)(?<![A-Za-z0-9_-])((?:[A-Za-z0-9]+[-_])*(?:token|key|secret|password|passwd|cred|credential|sig|signature|auth|apikey|api[-_]key)=)([^&\s'\"<>]+)"
     )
     re_json_segredo = re.compile(
-        r'(?i)("(?:[A-Za-z0-9_-]*(?:token|key|secret|password|passwd|sig|signature|apikey|api[-_]key))"\s*:\s*")([^"]+)(")'
+        r"""(?i)((['"])(?:[A-Za-z0-9]+[-_])*(?:token|key|secret|password|passwd|cred|credential|sig|signature|apikey|api[-_]key)\2\s*:\s*(['"]))((?:\\.|(?!\3)[^\\\r\n])*)(\3)"""
     )
-    re_bearer = re.compile(r"(?i)\b(Bearer|Basic)\s+\S+")
+    re_yaml_segredo = re.compile(
+        r"(?i)(?<![A-Za-z0-9_-])((?:[A-Za-z0-9]+[-_])*(?:password|passwd|secret|token|api[-_]key|apikey):\s*)([^\s'\",}]+)"
+    )
+    re_bearer = re.compile(r"(?i)\b(Bearer|Basic|Token)\s+\S+")
     re_x_api_key = re.compile(r"(?i)(X-API-Key:\s*)(\S+)")
     re_flag_segredo = re.compile(r"(?i)(--(?:token|pass|passwd|password|secret|key|apikey|api-key|auth|sig|signature)=)(\S+)")
-    re_shell_inline = re.compile(r"(?i)(^|\s)((?:/\S+/)?(?:sh|bash|dash))(\s+(?:-[a-zA-Z]+\s+){0,4}-[a-zA-Z]*c\s+)(.+)")
+    re_shell_inline = re.compile(
+        r"(?is)(^|\s)((?:/\S+/)?(?:sh|bash|dash))(\s+(?:-[a-zA-Z]+\s+(?:[^-\s]\S*\s+)?|--[a-zA-Z-]+\s+){0,6}-[a-zA-Z]*c\s+)(.+)"
+    )
     re_chave = re.compile(r"[^a-z0-9_]+")
     re_ext = re.compile(r"^[A-Za-z0-9]{1,8}\Z")
     re_prefixo = re.compile(r"^[A-Za-z0-9_-]{1,32}\Z")
@@ -149,7 +155,7 @@ def _carregar_regex():
         home_bruto, re, hashlib, re_home_q, re_home, re_run_media_q, re_run_media,
         re_run_user_q, re_run_user, re_url_cred, re_kv_segredo, re_json_segredo,
         re_bearer, re_x_api_key, re_flag_segredo, re_shell_inline,
-        re_chave, re_ext, re_prefixo, re_glib_dom,
+        re_chave, re_ext, re_prefixo, re_glib_dom, re_yaml_segredo,
     )
     return _mods
 
@@ -182,6 +188,27 @@ def _substituir_caminho_aspas(match, rotulo):
     return f"{aspas}{_redigir_bruto(match.group(2), rotulo)}{aspas}"
 
 
+def anonimizar_caminho(caminho):
+    """Converte um caminho conhecido em hash curto + extensão segura, imune a espaços ou aspas internas."""
+    if not caminho:
+        return ""
+    s = str(caminho)
+    if s.startswith("file://localhost"):
+        s = s.removeprefix("file://localhost")
+    elif s.startswith("file://"):
+        s = s.removeprefix("file://")
+    home = (os.environ.get("HOME") or os.path.expanduser("~")).rstrip("/")
+    real_home = os.path.realpath(home).rstrip("/") if home else ""
+    for base in (home, real_home):
+        if base and base != "/" and (s == base or s.startswith(base + "/")):
+            return _redigir_bruto(s, "~")
+    if s.startswith("/run/media/"):
+        return _redigir_bruto(s, "/run/media")
+    if s.startswith("/run/user/"):
+        return _redigir_bruto(s, "/run/user")
+    return _redigir_bruto(s, "p").removeprefix("p/")
+
+
 def _pre_fatiar(texto):
     """Corte O(1) antes de qualquer regex, preservando início e fim (onde erros de apt/dnf5/pacman ficam)."""
     if len(texto) <= MAX_PRESLICE:
@@ -205,18 +232,23 @@ def _pre_fatiar(texto):
                 pos_ws = texto.rfind(" ", max(HEAD_PRESLICE, corte_ini - 1024), corte_ini + 1)
                 if pos_ws >= HEAD_PRESLICE:
                     cauda = texto[pos_ws + 1:]
-    # Se ainda assim um caminho sensível atravessar a fronteira (ex.: linha única sem espaços), recua para incluí-lo.
+    # Se ainda assim um caminho/segredo sensível atravessar a fronteira, recua para incluí-lo inteiro.
     home = (os.environ.get("HOME") or "").rstrip("/")
+    real_home = os.path.realpath(home).rstrip("/") if home else ""
+    marcadores = ["/run/media/", "/run/user/", "password=", "passwd=", "token=", "secret=", "api_key=", "api-key="]
+    for base in (home, real_home):
+        if base and base != "/":
+            marcadores.append(base)
+            marcadores.append(base.replace("/", "%2F"))
+            marcadores.append(base.replace("/", "%2f"))
     cauda_ini = len(texto) - len(cauda)
-    for marcador in (home, "/run/media/", "/run/user/"):
-        if not marcador:
-            continue
-        pos_m = texto.rfind(marcador, max(HEAD_PRESLICE, cauda_ini - 256), cauda_ini + len(marcador))
+    for marcador in marcadores:
+        pos_m = texto.rfind(marcador, max(HEAD_PRESLICE, cauda_ini - 1024), cauda_ini + len(marcador))
         if pos_m >= HEAD_PRESLICE and pos_m < cauda_ini:
             cauda = texto[pos_m:]
             cauda_ini = pos_m
-        pos_h = cabeca.rfind(marcador, max(0, len(cabeca) - len(marcador) - 16))
-        if pos_h >= 0 and pos_h + len(marcador) >= len(cabeca) - 16:
+        pos_h = cabeca.rfind(marcador, max(0, len(cabeca) - len(marcador) - 64))
+        if pos_h >= 0 and pos_h + len(marcador) >= len(cabeca) - 64:
             cabeca = cabeca[:pos_h]
     cortados = len(texto) - len(cabeca) - len(cauda)
     return f"{cabeca}\n...[cortado:{cortados}]...\n{cauda}"
@@ -267,7 +299,7 @@ def sanitizar_texto(texto, limite=MAX_CAMPO_ERR):
     (
         _, _, _, re_home_q, re_home, re_run_media_q, re_run_media,
         re_run_user_q, re_run_user, re_url_cred, re_kv_segredo, re_json_segredo,
-        re_bearer, re_x_api_key, re_flag_segredo, _, _, _, _, _,
+        re_bearer, re_x_api_key, re_flag_segredo, _, _, _, _, _, re_yaml_segredo,
     ) = _carregar_regex()
     if re_home_q is not None:
         s = re_home_q.sub(lambda m: _substituir_caminho_aspas(m, "~"), s)
@@ -278,8 +310,9 @@ def sanitizar_texto(texto, limite=MAX_CAMPO_ERR):
     s = re_run_user_q.sub(lambda m: _substituir_caminho_aspas(m, "/run/user"), s)
     s = re_run_user.sub(lambda m: _substituir_caminho(m, "/run/user"), s)
     s = re_url_cred.sub(r"\1***@", s)
-    s = re_json_segredo.sub(r"\1***\3", s)
+    s = re_json_segredo.sub(r"\1***\5", s)
     s = re_kv_segredo.sub(r"\1***", s)
+    s = re_yaml_segredo.sub(r"\1***", s)
     s = re_bearer.sub(r"\1 ***", s)
     s = re_x_api_key.sub(r"\1***", s)
     s = re_flag_segredo.sub(r"\1***", s)
@@ -325,7 +358,8 @@ def sanitizar_cmd(args, rotulo=""):
     """Resume um comando de forma segura: esconde scripts inline e caminhos pessoais, mascara segredos."""
     if not args:
         return ""
-    re_shell_inline = _carregar_regex()[15]
+    _, re_mod, *rest = _carregar_regex()
+    re_shell_inline = rest[13]
     if isinstance(args, (str, bytes, bytearray)):
         txt = args if isinstance(args, str) else bytes(args).decode("utf-8", errors="surrogateescape")
         tag = rotulo or "inline"
@@ -333,12 +367,13 @@ def sanitizar_cmd(args, rotulo=""):
             lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}script:{tag}:{_hash8(m.group(4))}:{len(m.group(4).encode('utf-8', errors='replace'))}B",
             txt,
         )
+        txt = re_mod.sub(r"(^|\s)-p[^\s=]+", r"\1-p***", txt)
         return sanitizar_texto(txt, limite=256)
     partes = [
         bytes(a).decode("utf-8", errors="surrogateescape") if isinstance(a, (bytes, bytearray)) else str(a)
         for a in args
     ]
-    # Resume scripts inline passados a `sh -c` / `-ec` / `-lc` / `-e -c` / `pkexec /bin/sh -c`.
+    # Resume scripts inline passados a `sh -c`, `-ec`, `-lc`, `-o pipefail -c`, `--noprofile -c`, `env -S "sh -c ..."`.
     out = []
     i = 0
     mascarar_proximo = False
@@ -350,13 +385,27 @@ def sanitizar_cmd(args, rotulo=""):
             i += 1
             continue
         base = os.path.basename(p)
+        if base == "env" and i + 2 < len(partes) and partes[i + 1] == "-S":
+            out.append("env")
+            out.append("-S")
+            out.append(sanitizar_cmd(partes[i + 2], rotulo=rotulo))
+            i += 3
+            continue
         if base in ("sh", "bash", "dash"):
             out.append(base)
             j = i + 1
             achou_c = False
-            while j < len(partes) and partes[j].startswith("-") and len(partes[j]) > 1 and partes[j][1:].isalpha():
-                out.append(partes[j])
-                if "c" in partes[j][1:]:
+            while j < len(partes) and partes[j].startswith("-") and len(partes[j]) > 1:
+                fl = partes[j]
+                out.append(fl)
+                if fl == "-o" and j + 1 < len(partes):
+                    out.append(partes[j + 1])
+                    j += 2
+                    continue
+                if fl.startswith("--"):
+                    j += 1
+                    continue
+                if "c" in fl[1:]:
                     achou_c = True
                     j += 1
                     break
@@ -565,8 +614,8 @@ def _abrir_dir_seguro(pasta):
     dfd = -1
     try:
         st_base = os.fstat(bfd)
-        if st_base.st_uid != os.getuid():
-            raise PermissionError("diretório base de logs não pertence ao usuário atual")
+        if st_base.st_uid != os.getuid() or _dir_escrita_insegura(st_base):
+            raise PermissionError("diretório base de logs inseguro")
         nome_faxina = os.path.basename(faxina_dir)
         try:
             os.mkdir(nome_faxina, 0o700, dir_fd=bfd)
@@ -611,14 +660,18 @@ def _eh_digitos_ascii(s):
 
 
 def _chave_ordenacao(nome, mtime_ns):
-    # Ordena numericamente por (estampa_data, estampa_hora, pid, seq, mtime_ns) sem depender só de mtime.
-    partes = nome[:-4].rsplit("-", 3)
-    if len(partes) == 4 and _eh_digitos_ascii(partes[1]) and _eh_digitos_ascii(partes[2]) and _eh_digitos_ascii(partes[3]):
-        return (int(partes[1]), int(partes[2]), int(partes[3]), mtime_ns)
-    partes3 = nome[:-4].rsplit("-", 2)
-    if len(partes3) == 3 and _eh_digitos_ascii(partes3[1]) and _eh_digitos_ascii(partes3[2]):
-        return (mtime_ns, int(partes3[1]), int(partes3[2]), mtime_ns)
-    return (mtime_ns, 0, 0, mtime_ns)
+    # Formato padrão: `<prefixo>-YYYYMMDD-HHMMSS-<pid>-<seq>.log` (ordena pela data completa, depois hora e seq).
+    partes = nome[:-4].rsplit("-", 4)
+    if (
+        len(partes) == 5
+        and _eh_digitos_ascii(partes[1]) and len(partes[1]) == 8
+        and _eh_digitos_ascii(partes[2]) and len(partes[2]) == 6
+        and _eh_digitos_ascii(partes[3])
+        and _eh_digitos_ascii(partes[4])
+    ):
+        return (0, int(partes[1]), int(partes[2]), int(partes[4]), mtime_ns)
+    # Nomes legados são podados antes dos modernos com timestamp.
+    return (-1, mtime_ns, 0, 0, mtime_ns)
 
 
 def _proximo_seq(dfd, prefixo, estampa, pid):
@@ -758,6 +811,20 @@ def _contexto_inicial(extra=None):
     return ctx
 
 
+def _fechar_sessao_atual_travado():
+    global _caminho, _bytes_escritos
+    if _fd >= 0 and not _suspenso:
+        for k, v in list(_dedup.items()):
+            ev_linha = _flush_suprimidos_item_travado(k, v)
+            if ev_linha:
+                _escrever_bytes_travado(ev_linha.encode("utf-8", errors="backslashreplace"))
+    _fechar_fd_travado()
+    _dedup.clear()
+    _passos.clear()
+    _caminho = ""
+    _bytes_escritos = 0
+
+
 def _abrir_arquivo(prefixo="sessao", limite=LIMITE_SESSOES, pasta=None, nivel=None,
                    espelhar_stderr=False, contexto=None, usar_faulthandler=False):
     global _fd, _caminho, _prefixo_atual, _nivel, _bytes_escritos, _suspenso, _espelhar_stderr
@@ -768,24 +835,18 @@ def _abrir_arquivo(prefixo="sessao", limite=LIMITE_SESSOES, pasta=None, nivel=No
         nivel = nivel_env if nivel_env is not None else INFO
     if nivel >= DESLIGADO:
         with _lock:
-            _fechar_fd_travado()
+            _fechar_sessao_atual_travado()
             _nivel = DESLIGADO
-            _caminho = ""
-            _bytes_escritos = 0
             _suspenso = False
             _espelhar_stderr = False
             _erro_stderr = False
             _encerrado = False
-            _dedup.clear()
-            _passos.clear()
         return ""
 
     re_prefixo = _carregar_regex()[18]
     if not isinstance(prefixo, str) or not re_prefixo.match(prefixo):
         with _lock:
-            _fechar_fd_travado()
-            _caminho = ""
-            _bytes_escritos = 0
+            _fechar_sessao_atual_travado()
             _suspenso = True
         return ""
 
@@ -819,9 +880,7 @@ def _abrir_arquivo(prefixo="sessao", limite=LIMITE_SESSOES, pasta=None, nivel=No
             except OSError:
                 pass
         with _lock:
-            _fechar_fd_travado()
-            _caminho = ""
-            _bytes_escritos = 0
+            _fechar_sessao_atual_travado()
             _nivel = nivel
             _suspenso = True
             _espelhar_stderr = bool(espelhar_stderr)
@@ -837,16 +896,8 @@ def _abrir_arquivo(prefixo="sessao", limite=LIMITE_SESSOES, pasta=None, nivel=No
     linha_inicio = _formatar_linha(INFO, "registro", "inicio", _contexto_inicial(contexto))
     dados_inicio = linha_inicio.encode("utf-8", errors="backslashreplace")
 
-    suprimidos_antigos = []
     with _lock:
-        if _fd >= 0 and not _suspenso:
-            for k, v in list(_dedup.items()):
-                ev_linha = _flush_suprimidos_item_travado(k, v)
-                if ev_linha:
-                    suprimidos_antigos.append(ev_linha)
-            for extra in suprimidos_antigos:
-                _escrever_bytes_travado(extra.encode("utf-8", errors="backslashreplace"))
-        _fechar_fd_travado()
+        _fechar_sessao_atual_travado()
         _fd = novo_fd
         _caminho = os.path.join(alvo_pasta, nome_ativo)
         _prefixo_atual = prefixo
@@ -857,8 +908,6 @@ def _abrir_arquivo(prefixo="sessao", limite=LIMITE_SESSOES, pasta=None, nivel=No
         _erro_stderr = False
         _inicio_mono = time.monotonic()
         _encerrado = False
-        _dedup.clear()
-        _passos.clear()
         _escrever_bytes_travado(dados_inicio)
         if usar_faulthandler and _fd >= 0 and not _suspenso:
             try:
@@ -969,12 +1018,18 @@ def _registrar_interno(nivel, origem, evento, *, exc=None, dedup="", rc=None,
         return
     if getattr(_tls, "em_log", False):
         return
-    # Se houve crash antes de `iniciar_sessao()`, tenta abrir automaticamente (serializado, sem bloquear ganchos).
-    if _fd < 0 and _permitir_autoabrir and nivel >= ERRO and _nivel < DESLIGADO and _autoabrir_lock.acquire(blocking=bloqueante):
+    # Se houve crash antes de `iniciar_sessao()`, tenta abrir automaticamente (serializado e não-reentrante).
+    if (
+        _fd < 0 and _permitir_autoabrir and nivel >= ERRO and _nivel < DESLIGADO
+        and not getattr(_tls, "em_autoabrir", False)
+        and _autoabrir_lock.acquire(blocking=bloqueante)
+    ):
+        _tls.em_autoabrir = True
         try:
             if _fd < 0 and not _suspenso and _nivel < DESLIGADO and (bloqueante or not _lock.locked()):
                 iniciar_sessao(prefixo="sessao", limite=LIMITE_SESSOES, espelhar_stderr=_espelhar_stderr)
         finally:
+            _tls.em_autoabrir = False
             _autoabrir_lock.release()
 
     _tls.em_log = True
@@ -1013,7 +1068,10 @@ def _registrar_interno(nivel, origem, evento, *, exc=None, dedup="", rc=None,
             chave_dedup = (origem, evento, nivel, exc_tipo, err_no, rc_val, str(dedup))
             usar_dedup = True
         elif nivel == AVISO:
-            disc = tuple((k, campos[k]) for k in _CAMPOS_DISCRIMINA_DEDUP if k in campos)
+            disc = tuple(
+                (k, campos[k] if isinstance(campos[k], (str, int, float, bool, type(None))) else repr(campos[k])[:80])
+                for k in _CAMPOS_DISCRIMINA_DEDUP if k in campos
+            )
             chave_dedup = (origem, evento, nivel, exc_tipo, err_no, rc_val, disc)
             usar_dedup = True
         else:
