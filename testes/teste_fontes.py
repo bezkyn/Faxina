@@ -5880,6 +5880,111 @@ class TestesRegistro(unittest.TestCase):
         self.assertTrue(registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO))
         registro.desligar()
 
+    def test_rodada2_redos_meia_noite_autoabrir_e_redacao(self):
+        import threading
+        import time
+
+        # 1. ReDoS fix em `re_home` com 64 KiB de `/` puro (< 500 ms; antes ~1951 ms).
+        with mock.patch.dict(os.environ, {"HOME": "/home/vitima"}):
+            registro._mods = None
+            t0 = time.monotonic()
+            registro.sanitizar_texto("/" * 65536, limite=0)
+            self.assertLess(time.monotonic() - t0, 0.5)
+
+            # 2. `anonimizar_caminho` com 5+ espaços e aspas internas; JSON/YAML/Token/shell `-o`/`--long`/`env -S`.
+            self.assertNotIn("segredo.kdbx", registro.anonimizar_caminho("/home/vitima/a b c d e f/segredo.kdbx"))
+            self.assertNotIn("planilha.pdf", registro.anonimizar_caminho("/home/vitima/it's \"vip\"/planilha.pdf"))
+            for inp, seg in (
+                ('{"password": "abc\\"SUPERSECRET_TAIL"}', "SUPERSECRET_TAIL"),
+                ("{'password': 'SINGLE_SECRET'}", "SINGLE_SECRET"),
+                ("password: YAML_SECRET", "YAML_SECRET"),
+                ("Authorization: Token PAT_SECRET", "PAT_SECRET"),
+                ("https://example.com?email=alice@domain.com", ""),
+            ):
+                out = registro.sanitizar_texto(inp)
+                if seg:
+                    self.assertNotIn(seg, out, f"vazou {seg!r} em {out!r}")
+                else:
+                    self.assertIn("alice@domain.com", out)
+            # Não redige falso-positivo `monkey=` nem `hotkey=`.
+            self.assertEqual(registro.sanitizar_texto("monkey=123 hotkey=Ctrl+C"), "monkey=123 hotkey=Ctrl+C")
+
+            for cmd, seg in (
+                (["/bin/sh", "-o", "pipefail", "-c", "echo OPT_O_SEC"], "OPT_O_SEC"),
+                (["/bin/bash", "--noprofile", "--norc", "-c", "echo LONG_SEC"], "LONG_SEC"),
+                (["env", "-S", "sh -c 'echo ENV_S_SEC'"], "ENV_S_SEC"),
+                ("sh -c 'line1\nLINE2_SEC'", "LINE2_SEC"),
+                ("tool -pSTR_P_SEC --ok", "STR_P_SEC"),
+                (["pkexec", "/usr/bin/env", "-i", "MY_CRED=CRED_VAL", "/bin/sh", "-c", "echo X"], "CRED_VAL"),
+            ):
+                self.assertNotIn(seg, registro.sanitizar_cmd(cmd))
+
+            # `_pre_fatiar` com `$HOME` percent-encoded e segredo atravessando a fronteira.
+            for seg_in, seg_chk in (
+                ("X" * 4000 + "%2Fhome%2Fvitima%2Fdoc%2Fpct_seg.kdbx" + "Y" * 14300, "pct_seg.kdbx"),
+                ("X" * 4000 + "password=SPLIT_SECRET_123456" + "Y" * 14330, "SPLIT_SECRET_123456"),
+            ):
+                self.assertNotIn(seg_chk, registro.sanitizar_texto(seg_in, limite=0))
+        registro._mods = None
+
+        # 3. Virada da meia-noite UTC e nomes legados em `_chave_ordenacao`.
+        k_ontem = registro._chave_ordenacao("sessao-20261227-235959-10-0.log", 100)
+        k_hoje = registro._chave_ordenacao("sessao-20261228-000001-10-0.log", 200)
+        k_legado = registro._chave_ordenacao("sessao-legacy.log", 9999999999999)
+        self.assertLess(k_legado, k_ontem)
+        self.assertLess(k_ontem, k_hoje)
+
+        # 4. Discriminador não-hashable em `AVISO` não derruba o registro.
+        os.makedirs(self.logs, mode=0o700, exist_ok=True)
+        os.chmod(os.path.dirname(self.logs), 0o700)
+        os.chmod(self.logs, 0o700)
+        c = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.AVISO)
+        registro.aviso("t", "unhash_dict", classe={"a": 1})
+        registro.aviso("t", "unhash_list", motivo=["a", "b"])
+        # 5. Falha em `iniciar_sessao()` despeja `suprimidos` e limpa `_passos` e `_dedup`.
+        registro.aviso("t", "rep", dedup="rep")
+        registro.aviso("t", "rep", dedup="rep")
+        registro.marcar("passo_velho")
+        self.assertEqual(registro.iniciar_sessao(prefixo="../esc", pasta=self.logs), "")
+        self.assertEqual(len(registro._passos), 0)
+        self.assertEqual(len(registro._dedup), 0)
+        with open(c, encoding="utf-8") as arq:
+            txt = arq.read()
+        self.assertIn("unhash_dict", txt)
+        self.assertIn("unhash_list", txt)
+        self.assertIn("rep_suprimidos suprimidos=1", txt)
+        registro.desligar()
+
+        # 6. `base_dir` (`$XDG_STATE_HOME`) gravável por todos (`0o777`) é rejeitado.
+        bad_base = os.path.join(self.t, "base777")
+        os.makedirs(bad_base, exist_ok=True)
+        os.chmod(bad_base, 0o777)
+        self.assertEqual(registro.iniciar_sessao(pasta=os.path.join(bad_base, "faxina", "logs")), "")
+        registro.desligar()
+
+        # 7. Mata M8: autoabertura concorrente com 8 threads cria exatamente 1 arquivo e grava 8/8 eventos.
+        auto_root = os.path.join(self.t, "auto8")
+        os.mkdir(auto_root, 0o700)
+        auto_logs = os.path.join(auto_root, "faxina", "logs")
+        registro.permitir_autoabertura(True)
+        bar = threading.Barrier(8)
+        with mock.patch.object(registro, "pasta_logs", return_value=auto_logs):
+            def disparar(i):
+                bar.wait()
+                registro.erro("race", "ev", idx=i)
+            threads = [threading.Thread(target=disparar, args=(i,)) for i in range(8)]
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join()
+        registro.encerrar(0)
+        arqs = os.listdir(auto_logs)
+        self.assertEqual(len(arqs), 1)
+        with open(os.path.join(auto_logs, arqs[0]), encoding="utf-8") as arq:
+            txt_auto = arq.read()
+        self.assertEqual(sum(1 for i in range(8) if f"idx={i}" in txt_auto), 8)
+        registro.desligar()
+
 
 if __name__ == "__main__":
     unittest.main()
