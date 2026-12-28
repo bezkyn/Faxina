@@ -54,6 +54,11 @@ def memoria(usada, total):
     return Resultado("memoria", BOM, "Memória tranquila", f"{livre * 100:.0f}% livre para abrir mais programas")
 
 
+def calor(medida):
+    return Resultado("calor", ATENCAO, "O processador está quente demais", f"{medida.graus:.0f} °C há mais de meio minuto. Para se proteger, ele pode ficar mais lento",
+                     "Ver o que fazer", "calor")
+
+
 def interpretar_discos(texto):
     """'bom', 'ruim' ou 'sem dados', a partir dos objetos do UDisks."""
     try:

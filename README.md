@@ -54,6 +54,8 @@ O Faxina junta essas tarefas em uma janela, em português, para quem nunca abriu
 
 **Avisa se tem alguém vendo ou ouvindo você.** Mostra na hora qual programa está com a câmera ou o microfone, e quais estão usando a internet.
 
+**Conta o que tem dentro do computador.** As peças, a temperatura e o que está ligado nele, em português claro. Um botão copia tudo para você pedir ajuda, sem dados pessoais.
+
 **Explica por que está lento.** Ele observa o computador por alguns segundos e aponta quem está pesando.
 
 **Tritura o que ninguém pode recuperar.** Com direito a maquininha:

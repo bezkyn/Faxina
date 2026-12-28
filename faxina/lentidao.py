@@ -7,7 +7,7 @@ import shutil
 import time
 from dataclasses import dataclass, field
 
-from . import inicio, processos, sistema, verificacao
+from . import inicio, pecas, processos, sistema, verificacao
 from .fontes import tamanho_legivel
 from .verificacao import ATENCAO, INFO, Resultado
 
@@ -23,6 +23,8 @@ class Leitura:
     disco_antigo: bool = False
     ao_iniciar: int = 0
     ligado: float = 0.0
+    calor: object = None  # pecas.Calor
+    freou: bool = False  # diminuiu a velocidade para esfriar durante a observação
 
 
 def troca(texto):
@@ -53,13 +55,15 @@ def medir(espera=3.0):
     leitor = processos.Leitor()
     leitor.ler()  # a primeira leitura monta a lista de programas, o que gasta processador
     leitor.ler()
+    freadas = pecas.vezes_que_freou()
     antes = sistema.tempos_cpu(sistema._ler("/proc/stat"))
     time.sleep(espera)
     depois = sistema.tempos_cpu(sistema._ler("/proc/stat"))
     grupos, disco = leitor.ler(), shutil.disk_usage(os.path.expanduser("~"))
     return Leitura(sistema.porcento(depois[0] - antes[0], depois[1] - antes[1]), grupos, sistema.ler_memoria(),
                    troca(sistema._ler("/proc/meminfo")), (disco.free, disco.used + disco.free), pressao(sistema._ler("/proc/pressure/io")),
-                   gira(), sum(i.ativo for i in inicio.listar()), sistema.Medidor._uptime())
+                   gira(), sum(i.ativo for i in inicio.listar()), sistema.Medidor._uptime(),
+                   pecas.temperatura(), freadas is not None and (pecas.vezes_que_freou() or 0) > freadas)
 
 
 def avaliar(d):
@@ -74,6 +78,12 @@ def avaliar(d):
         achados.append(Resultado("memoria", INFO, f"O {maior.nome} usa bastante memória",
                                  f"São {tamanho_legivel(maior.memoria)}, {maior.memoria / d.memoria[1] * 100:.0f}% do total. Fechar e abrir de novo costuma aliviar",
                                  "Ver programas", "processos"))
+    if d.freou:
+        achados.append(Resultado("calor", ATENCAO, "O processador ficou mais lento por causa do calor",
+                                 (f"Ele está a {d.calor.graus:.0f} °C e " if d.calor else "Ele ") + "diminui a velocidade para se proteger", "Ver o que fazer", "calor"))
+    elif d.calor and pecas.nivel(d.calor) == pecas.DEMAIS:
+        achados.append(Resultado("calor", ATENCAO, "O processador está quente demais",
+                                 f"{d.calor.graus:.0f} °C, perto do limite. Para se proteger, ele pode ficar mais lento", "Ver o que fazer", "calor"))
     pesados = sorted((g for g in d.grupos if g.cpu >= 0.25), key=lambda g: -g.cpu)[:2]
     for g in pesados:
         achados.append(Resultado("cpu-" + g.chave, ATENCAO, f"O {g.nome} está ocupando o processador",

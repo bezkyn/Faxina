@@ -22,7 +22,7 @@ from unittest import mock
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-from faxina import appimage, arch, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, instalador, lembrete, lentidao, limpeza, mapa, maquina, metadados, navegadores, nix, novaversao, orfas, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
+from faxina import appimage, arch, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, instalador, lembrete, lentidao, limpeza, mapa, maquina, metadados, navegadores, nix, novaversao, orfas, pecas, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
 
 
 def resposta(codigo=0, saida="", erro=""):
@@ -2672,6 +2672,137 @@ class Maquina(unittest.TestCase):
             self.assertEqual([f_[5] for f_ in maquina.desenhar(fim, True, True, folhas) if f_[0] == "corte"], [[], [], []])
 
 
+class Pecas(ComPastaPropria):
+    """Um computador de mentira, com os arquivos que o Linux mostraria. Os valores vieram de computadores de verdade."""
+
+    def arq(self, caminho, texto):
+        c = os.path.join(self.t, caminho)
+        os.makedirs(os.path.dirname(c), exist_ok=True)
+        with open(c, "w", encoding="utf-8") as a:
+            a.write(texto + "\n")
+
+    def sensor(self, n, nome, **valores):
+        self.arq(f"hw/hwmon{n}/name", nome)
+        for k, v in valores.items():
+            self.arq(f"hw/hwmon{n}/{k}", str(v))
+        return self.t + "/hw"
+
+    def test_temperatura_ignora_sensor_generico_e_valor_impossivel(self):
+        self.assertIsNone(pecas.temperatura(self.t + "/hw"))
+        raiz = self.sensor(0, "acpitz", temp1_input=29800)
+        self.assertIsNone(pecas.temperatura(raiz))
+        self.sensor(1, "coretemp", temp1_input=57000, temp1_label="Package id 0", temp1_crit=105000, temp2_input=127500, temp3_input=0, temp4_input=-5000)
+        self.assertEqual(pecas.temperatura(raiz), pecas.Calor(57, 105, True))
+        os.makedirs(raiz + "/hwmon1/temp9_input")  # um que não abre não pode derrubar os outros
+        self.assertEqual(pecas.temperatura(raiz).graus, 57)
+
+    def test_amd_prefere_a_temperatura_sem_acrescimo(self):
+        raiz = self.sensor(0, "k10temp", temp1_input=75000, temp1_label="Tctl", temp2_input=55000, temp2_label="Tdie", temp3_input=90000, temp3_label="Tccd1")
+        self.assertEqual(pecas.temperatura(raiz), pecas.Calor(55, pecas.LIMITE_COMUM, False))
+        os.unlink(raiz + "/hwmon0/temp2_input")
+        self.assertEqual(pecas.temperatura(raiz).graus, 75)
+
+    def test_nivel_depende_do_limite(self):
+        c = lambda g, m: pecas.nivel(pecas.Calor(g, m))  # noqa: E731
+        self.assertEqual([c(80, 105), c(90, 105), c(100, 105), c(85, 90)], [pecas.NORMAL, pecas.QUENTE, pecas.DEMAIS, pecas.DEMAIS])
+
+    def test_ventoinha_parada_nao_aparece(self):
+        raiz = self.sensor(0, "nct6775", fan1_input=0, fan2_input=1240, fan3_input=65535)
+        self.assertEqual(pecas.ventoinhas(raiz), [1240])
+
+    def test_aviso_so_com_calor_que_continua(self):
+        t, quente = pecas.Termometro(), pecas.Calor(101, 105, True)
+        self.assertFalse(any(t.anotar(quente, s) for s in range(0, 28, 2)))
+        self.assertFalse(t.anotar(pecas.Calor(70, 105), 28))  # um pico não conta
+        self.assertFalse(any(t.anotar(quente, s) for s in range(30, 60, 2)))
+        self.assertTrue(t.anotar(quente, 60))
+        self.assertTrue(t.anotar(pecas.Calor(95, 105), 62))  # ainda quente: não pisca
+        self.assertFalse(t.anotar(pecas.Calor(80, 105), 64))
+        self.assertFalse(t.anotar(None, 66))
+
+    def test_janela_parada_nao_vira_calor_continuo(self):
+        t, quente = pecas.Termometro(), pecas.Calor(101, 105, True)
+        t.anotar(quente, 0)
+        self.assertFalse(t.anotar(quente, 600))
+        self.assertEqual(len(t.historico), 2)
+
+    def test_texto_de_fabrica_nao_aparece(self):
+        for texto in ("To be filled by O.E.M.", "System Product Name", "Default string", "Not Specified", "0", "..", ""):
+            self.assertEqual(pecas.nome_valido(texto), "", texto)
+        for texto, certo in (("-H61-T", "H61-T"), ("B450M DS3H", "B450M DS3H"), ("TGT", "TGT")):
+            self.assertEqual(pecas.nome_valido(texto), certo)
+
+    def test_modelo_do_computador(self):
+        self.arq("dmi/sys_vendor", "LENOVO"), self.arq("dmi/product_name", "20KN001QBR"), self.arq("dmi/product_version", "ThinkPad E480"), self.arq("dmi/chassis_type", "10")
+        self.assertEqual(pecas.modelo_do_computador(self.t + "/dmi"), (True, "Lenovo ThinkPad E480"))
+        self.arq("dmi/sys_vendor", "TGT"), self.arq("dmi/product_name", "To be filled by O.E.M."), self.arq("dmi/chassis_type", "3")
+        self.assertEqual(pecas.modelo_do_computador(self.t + "/dmi"), (False, ""))
+        self.arq("dmi/board_vendor", "TGT"), self.arq("dmi/board_name", "-H61-T"), self.arq("dmi/bios_date", "08/12/2024")
+        p = pecas.placa_mae(self.t + "/dmi")
+        self.assertEqual((p.titulo, p.detalhe, p.estado), ("H61-T", "Marca: TGT", "BIOS de 12/08/2024"))
+        self.assertIsNone(pecas.placa_mae(self.t + "/nada"))
+
+    def test_memoria_como_na_etiqueta(self):
+        gb = 1024 ** 3
+        self.assertEqual([pecas.memoria_instalada(x * gb) for x in (15.5, 7.6, 31.2, 13.6)], ["16 GB", "8 GB", "32 GB", "13,6 GB"])
+        self.assertEqual([pecas.tamanho_de_venda(n) for n in (240057409536, 1000204886016, 3840755982336)], ["240 GB", "1 TB", "3,8 TB"])
+
+    def test_nome_tecnico_do_video_nao_aparece(self):
+        nomes = lambda _a, _q: {"8086": "Intel Corporation", ("8086", "0152"): "Xeon E3-1200 v2/3rd Gen Core processor Graphics Controller",  # noqa: E731
+                                "10de": "NVIDIA Corporation", ("10de", "2504"): "GA106 [GeForce RTX 3060 Lite Hash Rate]"}
+        for lugar, marca, modelo in (("0000:00:02.0", "0x8086", "0x0152"), ("0000:01:00.0", "0x10de", "0x2504")):
+            self.arq(f"pci/{lugar}/class", "0x030000"), self.arq(f"pci/{lugar}/vendor", marca), self.arq(f"pci/{lugar}/device", modelo)
+        self.arq("pci/0000:00:1f.0/class", "0x060100")
+        self.assertEqual([(p.titulo, p.detalhe) for p in pecas.placas_de_video(self.t + "/pci", nomes)],
+                         [("Vídeo da Intel", "Junto do processador"), ("NVIDIA GeForce RTX 3060 Lite Hash Rate", "")])
+        self.assertEqual(pecas.placas_de_video(self.t + "/pci", lambda *_: {})[1].titulo, "Vídeo da NVIDIA")
+
+    def usb(self, nome, codigo, proprio, *partes, classe="00"):
+        a, b = codigo.split(":")
+        for k, v in (("idVendor", a), ("idProduct", b), ("bDeviceClass", classe), ("product", proprio), ("serial", "SEGREDO")):
+            self.arq(f"usb/{nome}/{k}", v)
+        for i, p in enumerate(partes):
+            for k, v in zip(("Class", "SubClass", "Protocol"), p.split("/")):
+                self.arq(f"usb/{nome}/{nome}:1.{i}/bInterface{k}", v)
+
+    def test_usb_diz_o_que_e_e_nao_confia_na_marca_emprestada(self):
+        self.usb("1-1", "03f0:6a41", "HP USB Mouse", "03/01/02")
+        self.usb("1-2", "03f0:6941", "HP Keyboard", "03/01/01", "03/00/00")
+        self.usb("1-3", "040a:2814", "USB Receiver", "03/01/01", "03/01/02")
+        self.usb("1-4", "0a12:0001", "", "e0/01/01", "e0/01/01")
+        self.usb("1-5", "8087:0024", "", "09/00/00", classe="09")
+        self.usb("1-6", "06cb:009a", "", "ff/00/00")
+        nomes = lambda _a, _q: {"03f0": "HP, Inc", "040a": "Kodak Co.", "0a12": "Cambridge Silicon Radio, Ltd"}  # noqa: E731
+        achados = pecas.conectados(self.t + "/usb", nomes)
+        self.assertEqual([a.titulo for a in achados], ["Teclado HP", "Mouse HP", "Teclado e mouse", "Bluetooth", "Outro aparelho"])
+        self.assertEqual([bool(a.atencao) for a in achados], [False] * 4 + [True])
+
+    def test_texto_de_ajuda_nao_leva_dado_pessoal(self):
+        self.usb("1-1", "18d1:4ee1", "Celular da Maria", "06/01/01")
+        r = pecas.Retrato(False, "", [pecas.Peca("memoria", "Memória", "16 GB", "61% livre agora")])
+        texto = pecas.texto_de_ajuda(r, pecas.conectados(self.t + "/usb", lambda *_: {}), "Zorin OS 18", "6.8", pecas.Calor(55))
+        self.assertNotIn("Maria", texto)
+        self.assertNotIn("SEGREDO", texto)
+        self.assertIn("celular ou câmera (18d1:4ee1)", texto)
+        self.assertIn("Memória: 16 GB", texto)
+
+    def test_bateria_e_tela(self):
+        for k, v in (("type", "Battery"), ("capacity", "80"), ("status", "Discharging"), ("energy_full", "40000"), ("energy_full_design", "50000")):
+            self.arq("ps/BAT0/" + k, v)
+        self.arq("ps/hidpp/type", "Battery"), self.arq("ps/hidpp/scope", "Device"), self.arq("ps/hidpp/capacity", "10")
+        b = pecas.bateria(self.t + "/ps")
+        self.assertEqual((b.titulo, b.estado, b.bom), ("80%", "Guarda 80% do que guardava nova", True))
+        self.arq("drm/card1-HDMI-A-1/status", "connected"), self.arq("drm/card1-HDMI-A-1/modes", "1920x1080\n1280x720"), self.arq("drm/card1-DP-1/status", "disconnected")
+        self.assertEqual([(p.titulo, p.detalhe, p.estado) for p in pecas.telas(self.t + "/drm")], [("1920 × 1080", "", "Ligada por HDMI")])
+
+    def test_lentidao_por_calor(self):
+        base = dict(memoria=(1, 16), disco=(90 * 10 ** 9, 200 * 10 ** 9))
+        ids = lambda **k: [x.id for x in lentidao.avaliar(lentidao.Leitura(**base, **k))]  # noqa: E731
+        self.assertEqual(ids(calor=pecas.Calor(80, 105)), [])
+        self.assertEqual(ids(calor=pecas.Calor(101, 105)), ["calor"])
+        self.assertEqual(ids(calor=None, freou=True), ["calor"])
+
+
 class Lentidao(unittest.TestCase):
     def test_avalia(self):
         L, g = lentidao.Leitura, lambda n, m, c: processos.Grupo(n, n, "", [], m, {}, c)
@@ -4468,6 +4599,7 @@ class SelecaoRevisao(unittest.TestCase):
         stubs = {
             "gi.repository": types.SimpleNamespace(Gio=types.SimpleNamespace()),
             "faxina.base": base_stub,
+            "faxina.tela_computador": vazio_mod("faxina.tela_computador", Computador=type("Computador", (), {})),
             "faxina.telas": vazio_mod(
                 "faxina.telas",
                 Aplicativos=type("Aplicativos", (), {}),

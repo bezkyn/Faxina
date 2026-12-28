@@ -102,6 +102,7 @@ def css(escuro):
 .faxina .perigo {{ border-radius: 10px; min-height: 44px; padding: 0 18px; font-weight: 600; background: #c01c28; color: #ffffff; }}
 .faxina .zona {{ background: {c['cartao']}; border: 2px dashed {c['trilho']}; border-radius: 16px; padding: 16px 24px 28px; }}
 .faxina .zona:drop(active) {{ border-color: {c['destaque']}; background: {c['botao']}; box-shadow: none; }}
+.faxina .cartoes > flowboxchild {{ padding: 0; background: transparent; }}
 .faxina .tamanho-grande {{ font-size: 1.9em; font-weight: 800; }}
 .faxina .remover {{ color: {c['remover']}; }}
 .faxina .bloco {{ padding: 0; margin: 0; border: none; min-width: 0; min-height: 0; border-radius: 10px; box-shadow: none; background-image: none; outline: 3px solid transparent; outline-offset: -3px; }}
@@ -225,3 +226,32 @@ class Barra(Gtk.Widget):
             tela.append_color(cor or fundo, Graphene.Rect().init(x, 0, w, self.altura))
             x += w + self.vao
         tela.pop()
+
+
+class Colunas(Gtk.Widget):
+    """Gráfico de colunas: [(cor, altura de 0 a 1)]. As novas entram pela direita."""
+
+    __gtype_name__ = "FaxinaColunas"
+
+    def __init__(self, altura, quantas):
+        super().__init__(hexpand=True)
+        self.altura, self.quantas, self.valores = altura, quantas, []
+
+    def definir(self, valores):
+        self.valores = []
+        for cor, alto in valores[-self.quantas:]:
+            tinta = Gdk.RGBA()
+            tinta.parse(cor)
+            self.valores.append((tinta, min(1.0, max(0.0, alto))))
+        self.queue_draw()
+
+    def do_measure(self, orientacao, _outro):
+        n = 60 if orientacao == Gtk.Orientation.HORIZONTAL else self.altura
+        return n, n, -1, -1
+
+    def do_snapshot(self, tela):
+        passo = self.get_width() / self.quantas
+        vao, primeiro = min(4, passo * .3), self.quantas - len(self.valores)
+        for i, (cor, alto) in enumerate(self.valores, primeiro):
+            h = self.altura * alto
+            tela.append_color(cor, Graphene.Rect().init(i * passo, self.altura - h, max(1, passo - vao), h))

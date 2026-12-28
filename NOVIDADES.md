@@ -2,6 +2,19 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.25.0
+
+O Faxina agora conta quais são as peças do seu computador e avisa se ele estiver quente demais.
+
+- **Este computador, de cara nova.** Processador, memória, disco, placa de vídeo, placa-mãe, bateria e tela, cada um explicado sem complicação. Saiu do Avançado e foi para o menu principal.
+- **A temperatura do processador**, com a palavra que importa ao lado: normal, quente ou quente demais. O limite muda conforme o processador.
+- **Um aviso na Visão geral** se o calor passar do ponto e continuar por mais de meio minuto, com o que fazer. "O computador está lento?" também olha isso.
+- **Copiar para pedir ajuda.** Um texto pronto com o que você tem, para colar no fórum ou no Discord. Seu nome, os endereços da rede e os números de série ficam de fora.
+- **O que está ligado por USB**, dizendo o que é: teclado, mouse, webcam, pendrive.
+- O que o computador não informa não aparece. Muitos não contam a velocidade da ventoinha, por exemplo.
+
+Só lê, não pede senha e não manda nada para lugar nenhum.
+
 ## 0.24.0
 
 Agora você escolhe item por item o que sai na Limpeza, e as pastas da nuvem ficam protegidas. As duas coisas são do [@jesga06](https://github.com/jesga06). 💙

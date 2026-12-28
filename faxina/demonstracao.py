@@ -4,7 +4,7 @@
 import os
 import time
 
-from . import (VERSAO, atualizacoes, backups, config, emuso, espaco, fontes, historico, inicio, instalador, lentidao, limpeza, mapa, metadados, navegadores, nix, novaversao, orfas, processos, repetidos, repositorios,
+from . import (VERSAO, atualizacoes, backups, config, emuso, espaco, fontes, historico, inicio, instalador, lentidao, limpeza, mapa, metadados, navegadores, nix, novaversao, orfas, pecas, processos, repetidos, repositorios,
                servicos, sistema, sobras, triturador, verificacao, vistos)
 from .fontes import APPIMAGE, DEB, FLATPAK, LOCAL, SNAP, App
 
@@ -137,6 +137,20 @@ def _medir(_medidor):
             "enviando": 84_000, "recebido": 6.3 * GB, "enviado": 376 * MB, "ligado": "3 h 12 min"}
 
 
+def _pecas(*_):
+    p = pecas.Peca
+    return pecas.Retrato(False, "", [
+        p("processador", "Processador", "Intel Core i5-3470", "4 núcleos, até 3,6 GHz"), p("memoria", "Memória", "16 GB", "61% livre agora", "Está sobrando", True),
+        p("disco", "Armazenamento", "SSD de 240 GB", "96 GB livres", "Saudável", True), p("video", "Placa de vídeo", "Vídeo da Intel", "Junto do processador", "Usa a memória do computador"),
+        p("placa", "Placa-mãe", "H61-T", "Marca: TGT", "BIOS de 12/08/2024"), p("tela", "Tela", "1920 × 1080", "24 polegadas", "Ligada por HDMI")])
+
+
+def _aparelhos():
+    a = pecas.Aparelho
+    return [a("teclado", "Teclado HP", "HP USB Keyboard", "03f0:6941"), a("mouse", "Mouse HP", "HP USB Mouse", "03f0:6a41"),
+            a("teclado-mouse", "Teclado e mouse", "USB Receiver", "040a:2814"), a("bluetooth", "Bluetooth", "Adaptador", "0a12:0001")]
+
+
 def _backups():
     krita = next(a for a in APPS if a.nome == "Krita")
     return [backups.Backup("/exemplo/krita", krita, time.time() - 90000, "5.2", 402 * MB, {})]
@@ -245,6 +259,8 @@ def ativar(telas_sistema=None):
     triturador.garantia = lambda _c: triturador.MEDIA
     backups.listar, historico.listar = _backups, _historico
     inicio.listar = lambda *_: _inicio()
+    pecas.temperatura, pecas.discos_quentes, pecas.ventoinhas = lambda: pecas.Calor(52, 105, True), list, lambda: [1240]
+    pecas.retratar, pecas.conectados = _pecas, _aparelhos
     v.rapidas = lambda: [v.espaco(96 * GB, 240 * GB), v.Resultado("disco", v.BOM, "Disco saudável", "Nenhum sinal de defeito"), v.memoria(39, 100)]
     original = sistema.Medidor.__init__
 
