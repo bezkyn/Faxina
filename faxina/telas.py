@@ -4,7 +4,7 @@
 import os
 import time
 
-from . import backups, config, fontes, historico, inicio, lembrete, limpeza, novaversao, orfas, sobras, vassoura, vistos
+from . import arch, backups, config, fontes, historico, inicio, lembrete, limpeza, novaversao, orfas, sobras, vassoura, vistos
 from .animacao import Animacao
 from .base import Adw, Gio, GLib, Gtk, Pango, coluna, em_segundo_plano, esc, linhas, lista, pagina, texto
 from .tela_instalar import Instalar
@@ -879,6 +879,8 @@ class Preferencias:
             self.lista.append(linha)
         for pasta in limpeza.sempre_protegidas():
             porque = {"rclone": "Pode ter arquivos que ainda não subiram para a nuvem", "ms-playwright": "Navegadores de teste"}.get(os.path.basename(pasta), "Modelos de IA")
+            if os.path.basename(pasta) in arch.CACHES_AUR:
+                porque = "Instaladores usados para recuperar programas no Arch"
             linha = Adw.ActionRow(title=esc(os.path.basename(pasta)), subtitle=esc(f"{limpeza.curto(pasta)} · {porque}"))
             linha.add_prefix(Gtk.Image(icon_name="ph-folder-symbolic", pixel_size=22))
             linha.add_suffix(Gtk.Image(icon_name="ph-lock-simple-symbolic", pixel_size=18, tooltip_text="Sempre protegida"))

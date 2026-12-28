@@ -20,6 +20,8 @@
   <a href="docs/guia.md">Guia de uso</a>
   &nbsp;·&nbsp;
   <a href="docs/perguntas.md">Perguntas frequentes</a>
+  &nbsp;·&nbsp;
+  <a href="https://discord.com/invite/9AKK9VEHWb">Discord</a>
 </p>
 
 Quem veio do Windows costuma sentir falta de um CCleaner ou de um PrivaZer. No Linux dá para fazer tudo aquilo, só que espalhado em vários comandos e programas.
@@ -118,6 +120,8 @@ A página [o que é apagado](docs/o-que-e-apagado.md) explica cada botão, inclu
 
 Achou um defeito, não entendeu um texto ou teve uma ideia? [Conte aqui](https://github.com/bezkyn/Faxina/issues/new/choose). Não precisa saber programar.
 
+Para trocar ideia, sugerir ou tirar uma dúvida, também temos um [Discord](https://discord.com/invite/9AKK9VEHWb). Se for um defeito, prefira contar aqui no GitHub, para não se perder na conversa.
+
 Se quiser mexer no código, comece pelo [guia de desenvolvimento](docs/desenvolver.md) e por [como ajudar](CONTRIBUTING.md). O que mudou em cada versão está em [Novidades](NOVIDADES.md).
 
 ## Quem faz
@@ -125,7 +129,7 @@ Se quiser mexer no código, comece pelo [guia de desenvolvimento](docs/desenvolv
 - [@bezkyn](https://github.com/bezkyn) idealizou o Faxina e cuida do projeto
 - [@jesga06](https://github.com/jesga06) trouxe o suporte ao Fedora e a ordem dos aplicativos
 - [@v1cferr](https://github.com/v1cferr) trouxe o suporte ao NixOS
-- [@meursault03](https://github.com/meursault03) ajustou a limpeza e o backup para usar as pastas de cache configuradas no pacman
+- [@meursault03](https://github.com/meursault03) ajustou a limpeza e o backup no pacman e trouxe a análise de outros discos
 
 Ajudou com alguma coisa? O seu @ entra aqui e nos créditos do aplicativo.
 

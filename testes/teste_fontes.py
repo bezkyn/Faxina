@@ -1602,7 +1602,8 @@ class Arch(unittest.TestCase):
         pasta = tempfile.TemporaryDirectory()
         self.addCleanup(pasta.cleanup)
         self.t = pasta.name
-        for troca in (mock.patch.object(f, "base_arch", return_value=True), mock.patch.object(arch, "BANCO", self.t + "/local")):
+        for troca in (mock.patch.object(f, "base_arch", return_value=True), mock.patch.object(arch, "banco_do_pacman", return_value=self.t),
+                      mock.patch.object(arch, "metodos_de_limpeza", return_value={"KeepInstalled"})):
             troca.start()
             self.addCleanup(troca.stop)
         os.makedirs(self.t + "/pkg")
@@ -1700,7 +1701,40 @@ class Arch(unittest.TestCase):
                 arch.guardar(f.App(f.PACMAN, "solto", "Solto"), [], self.t + "/copia")
             self.assertTrue(os.path.isfile(self.t + "/copia" + atual))
 
+    def test_banco_fora_do_padrao(self):
+        self.pacote("editor")
+        with mock.patch.object(arch, "banco_do_pacman", return_value=""):
+            self.assertEqual(arch.instalados(), {})
+        with mock.patch.object(arch, "banco_do_pacman", return_value=self.t + "/[banco]"):
+            os.mkdir(self.t + "/[banco]")
+            os.rename(self.t + "/local", self.t + "/[banco]/local")
+            self.assertIn("editor", arch.instalados())
+
+    def test_metodos_de_limpeza(self):
+        self.pacote("editor")
+        pasta = self.t + "/pkg"
+        for v in ("0.5", "1.0", "2.0"):
+            gravar(f"{pasta}/editor-{v}-1-x86_64.pkg.tar.zst", "x")
+        with mock.patch.object(arch, "pastas_do_pacman", return_value=[pasta]):
+            arch.metodos_de_limpeza.return_value = {"KeepCurrent"}
+            self.assertEqual(arch.baixados_velhos(), [])
+            arch.metodos_de_limpeza.return_value.add("KeepInstalled")
+            with mock.patch.object(f, "rodar", return_value=resposta(saida="extra editor 2.0-1 [installed: 1.0-1]")):
+                self.assertEqual(arch.baixados_velhos(), [pasta + "/editor-0.5-1-x86_64.pkg.tar.zst"])
+            with mock.patch.object(f, "rodar", return_value=resposta(1)):
+                self.assertEqual(arch.baixados_velhos(), [])
+
+    def test_cache_da_aur_fica_para_o_backup(self):
+        self.pacote("editor")
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=self.t + "/cache"):
+            pacote = self.t + "/cache/paru/clone/editor/editor-1.0-1-x86_64.pkg.tar.zst"
+            gravar(pacote, "x")
+            gravar(self.t + "/cache/outro/dado", "ok")
+            self.assertEqual(arch.achar_guardado(arch.instalados()["editor"], []), pacote)
+            self.assertEqual([i.nome for i in limpeza.itens("cache")], ["outro"])
+
     def test_cache_mudou_ou_nao_deu_para_conferir(self):
+        self.pacote("editor")
         pasta = self.t + "/pkg"
         gravar(pasta + "/solto-1.0-1-any.pkg.tar.zst", "x")
         with mock.patch.object(f, "rodar", return_value=resposta(saida=pasta)):
@@ -1716,7 +1750,7 @@ class Arch(unittest.TestCase):
         self.pacote("spotify")
         app = f.App(f.PACMAN, "spotify", "Spotify", escopo="aur")
         os.makedirs(self.t + "/copia")
-        with mock.patch.dict(os.environ, HOME=self.t), mock.patch.object(arch, "baixar", side_effect=OSError), \
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=""), mock.patch.object(arch, "baixar", side_effect=OSError), \
                 mock.patch.object(arch, "pastas_do_pacman", return_value=[]):
             self.assertRaisesRegex(f.Falha, "Não achei uma cópia de: spotify", arch.guardar, app, [], self.t + "/copia")
             self.assertEqual(os.listdir(self.t + "/copia"), [])
@@ -1980,6 +2014,34 @@ class Confirmacao(unittest.TestCase):
 
 
 class Espaco(unittest.TestCase):
+    def test_discos_locais_sem_varrer_ou_repetir_subvolumes(self):
+        montados = [("/dev/sda", "/mnt/dados", False), ("/dev/sda", "/mnt/dados/fotos", False),
+                    ("/dev/sdb", "/media/dvd", True), ("servidor:/p", "/mnt/rede", False), ("/dev/sdc", "/", False)]
+        with mock.patch.object(limpeza, "montagens", return_value=montados), mock.patch.object(os, "stat") as stat, \
+                mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(total=100, used=40, free=60)), \
+                mock.patch.object(os, "scandir", side_effect=AssertionError):
+            stat.return_value.st_dev = 5
+            self.assertCountEqual(espaco.discos(), [espaco.Disco("/mnt/dados", 5, False, 100, 40, 60),
+                                                     espaco.Disco("/media/dvd", 5, True, 100, 40, 60)])
+
+    def test_analise_de_disco_isolada(self):
+        with tempfile.TemporaryDirectory() as t:
+            gravar(t + "/Jogos/jogo", os.urandom(32768))
+            gravar(t + "/.oculta/dado", os.urandom(4096))
+            gravar(t + "/Jogos/rede/midia", os.urandom(4096))
+            os.symlink(t, t + "/Jogos/link")
+            os.link(t + "/Jogos/jogo", t + "/Jogos/hardlink")
+            disco = espaco.Disco(t, os.stat(t).st_dev, True, 100000, 40000, 60000)
+            montadas = [("/dev/sda", t, True), ("servidor:/p", t + "/Jogos/rede", True)]
+            with mock.patch.object(limpeza, "montagens", return_value=montadas), mock.patch.object(espaco, "GRANDE", 1):
+                r = espaco.analisar_disco(disco)
+                self.assertEqual(len(r.grandes), 1)
+                self.assertTrue(os.path.samefile(r.grandes[0].caminho, t + "/Jogos/jogo"))
+                self.assertEqual([p[0] for p in r.pastas], ["Jogos"])
+                self.assertRaises(InterruptedError, espaco.analisar_disco, disco, lambda: True)
+                montadas.clear()
+                self.assertRaises(OSError, espaco.analisar_disco, disco)
+
     def test_retrato_e_esquecidos(self):
         with tempfile.TemporaryDirectory() as t:
             t = os.path.realpath(t)
