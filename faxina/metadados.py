@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
 
-from . import appimage, fontes
+from . import appimage, fontes, registro
 from .fontes import Falha
 
 LUGAR, PESSOA, APARELHO, QUANDO, OUTROS = "lugar", "pessoa", "aparelho", "quando", "outros"
@@ -385,6 +385,7 @@ def documento(d, odf):
                         dentro, conteudo = FOTO[ext](conteudo)
                         achados += [(t, f"{n} (em uma imagem do documento)", v) for t, n, v in dentro if t != OUTROS]
                     except Falha:
+                        registro.aviso("metadados", "doc_imagem_falhou", odf=odf)
                         avisos.append("Uma das imagens do documento não pôde ser limpa.")
                 elif nome.endswith((".xml", ".xml.rels")):
                     if re.search(rb"<w:(?:ins|del|comment) |<(?:office:annotation|text:tracked-changes)[ >]|<p:cmAuthor |<authors>", conteudo):
@@ -393,6 +394,7 @@ def documento(d, odf):
                 limpo.compress_type, limpo.external_attr = info.compress_type, info.external_attr
                 novo.writestr(limpo, conteudo)
     except (zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError, EOFError) as e:
+        registro.aviso("metadados", "doc_falhou", odf=odf, erro=type(e).__name__)
         raise Falha("O documento está danificado ou tem senha.") from e
     return achados, sem_iguais(avisos), saida.getvalue()
 
@@ -410,15 +412,19 @@ def qpdf(*args):
     try:
         r = subprocess.run([programa, "--warning-exit-0", *args], env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=120, check=False)
     except FileNotFoundError as e:
+        registro.aviso("metadados", "qpdf_ausente")
         if fontes.base_nixos():
             raise Falha("Para PDF, falta o programa qpdf. Acrescente qpdf aos programas da sua configuração.") from e
         dica = "sudo pacman -S qpdf" if fontes.base_arch() else "sudo dnf5 install qpdf" if fontes.base_fedora() else "sudo apt install qpdf"
         raise Falha(f"Para PDF, falta o programa qpdf. Instale com: {dica}") from e
     except subprocess.TimeoutExpired as e:
+        registro.aviso("metadados", "qpdf_timeout", timeout_s=120)
         raise Falha("O PDF demorou demais para ser lido.") from e
     if r.returncode:
         if b"password" in r.stderr.lower():
+            registro.aviso("metadados", "qpdf_senha", rc=r.returncode, stderr_len=len(r.stderr))
             raise Falha("O PDF tem senha.")
+        registro.aviso("metadados", "qpdf_falhou", rc=r.returncode, stderr_len=len(r.stderr))
         raise Falha("O PDF está danificado ou usa algo que o Faxina não conhece.")
     return r.stdout
 
@@ -524,6 +530,7 @@ def tratar(caminho):
 
 def olhar(caminho):
     from . import limpeza
+    ext = formato(caminho)
     if limpeza.e_remoto(caminho):
         return Olhada(caminho, erro="Este arquivo está em uma pasta remota ou na nuvem.")
     try:
@@ -531,10 +538,13 @@ def olhar(caminho):
         ordem = [LUGAR, PESSOA, APARELHO, QUANDO, OUTROS]
         return Olhada(caminho, sorted(achados, key=lambda a: ordem.index(a[0])), avisos)
     except Falha as e:
+        registro.depurar("metadados", "olhar_falhou", ext=ext, exc=type(e).__name__)
         return Olhada(caminho, erro=str(e))
     except OSError as e:
+        registro.depurar("metadados", "olhar_falhou", ext=ext, exc=type(e).__name__)
         return Olhada(caminho, erro=e.strerror or str(e))
-    except (ValueError, KeyError, TypeError, IndexError, struct.error, MemoryError):
+    except (ValueError, KeyError, TypeError, IndexError, struct.error, MemoryError) as e:
+        registro.depurar("metadados", "olhar_falhou", ext=ext, exc=type(e).__name__)
         return Olhada(caminho, erro=QUEBRADO)
 
 
@@ -543,6 +553,7 @@ def expandir(caminhos, limite=300):
     from . import limpeza
     montagens = limpeza._ler_montagens_ou_none()
     if montagens is None:
+        registro.aviso("metadados", "expandir_sem_montagens")
         return [], 0
     arquivos, fora = [], 0
     for c in caminhos:
@@ -574,12 +585,15 @@ def nome_livre(caminho):
 def limpar(caminho):
     """Cria a cópia ao lado do original, confere e devolve o caminho dela."""
     from . import limpeza
+    ext = formato(caminho)
     if limpeza.e_remoto(caminho):
+        registro.aviso("metadados", "limpar_remoto", ext=ext)
         raise Falha("Este arquivo está em uma pasta remota ou na nuvem. O Faxina não mexe em arquivos remotos.")
-    _, _, limpo = tratar(caminho)
+    achados, avisos, limpo = tratar(caminho)
+    registro.info("metadados", "limpar_inicio", ext=ext, achados=len(achados), avisos=len(avisos))
     destino = nome_livre(caminho)
     # Só aparece na pasta depois de pronta e conferida.
-    fd, provisorio = tempfile.mkstemp(prefix=".faxina-", suffix=formato(caminho), dir=os.path.dirname(caminho))
+    fd, provisorio = tempfile.mkstemp(prefix=".faxina-", suffix=ext, dir=os.path.dirname(caminho))
     os.close(fd)
     try:
         if limpo is None:
@@ -589,11 +603,13 @@ def limpar(caminho):
                 arq.write(limpo)
         sobrou = olhar(provisorio)
         if sobrou.erro or sobrou.achados:
+            registro.aviso("metadados", "limpar_sobra", ext=ext, erro=bool(sobrou.erro), sobras=len(sobrou.achados))
             raise Falha("A cópia ainda tinha dados escondidos, então foi descartada.")
         os.chmod(provisorio, 0o644 & os.stat(caminho).st_mode | 0o600)
         if os.path.lexists(destino):
             destino = nome_livre(caminho)
         os.replace(provisorio, destino)
+        registro.info("metadados", "limpar_ok", ext=ext, achados=len(achados), avisos=len(avisos))
         return destino
     finally:
         if os.path.lexists(provisorio):

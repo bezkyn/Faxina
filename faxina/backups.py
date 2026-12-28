@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass
 from urllib.parse import quote
 
-from . import arch, fontes, nix
+from . import arch, fontes, nix, registro
 from .fontes import APPIMAGE, DEB, FLATPAK, LOCAL, PACMAN, RPM, SNAP, App, Cancelado, Falha, resumo_erro, rodar
 from .sobras import CACHE, SERVICO
 
@@ -110,9 +110,17 @@ def _ler_regular_seguro(caminho):
         raise
 
 
+def _id_seguro(app):
+    """Evita gravar caminhos pessoais de AppImage/local no registro."""
+    if app.tipo in (APPIMAGE, LOCAL) or app.id.startswith("/"):
+        return "path:" + hashlib.sha256(app.id.encode("utf-8", "replace")).hexdigest()[:8]
+    return app.id
+
+
 def _parar(erro):
     """Pasta que não dá para ler para o backup: pela metade, ele só pareceria completo."""
     if not isinstance(erro, FileNotFoundError):
+        registro.aviso("backups", "pasta_ilegivel", errno=getattr(erro, "errno", None))
         raise erro
 
 
@@ -122,6 +130,7 @@ def guardar_pasta(pasta, destino, ignorar=()):
     montagens = limpeza._ler_montagens_ou_none()
     pasta = os.path.normpath(os.path.abspath(pasta))
     if montagens is None or limpeza._e_remoto_em(pasta, montagens) or limpeza._e_remoto_em(destino, montagens):
+        registro.aviso("backups", "pasta_remota_recusada", sem_montagens=montagens is None)
         raise Falha("Esta pasta está em uma montagem remota ou não foi possível verificar as montagens.")
     base = os.path.basename(pasta)
     pai = os.path.dirname(pasta)
@@ -183,10 +192,12 @@ def criar_deb(app, outros, pasta, cache="/var/cache/apt/archives"):
         antes = set(os.listdir(pasta))
         rodar(["apt-get", "download", f"{nome}={versao}"], tempo=900, pasta=pasta)
         if set(os.listdir(pasta)) == antes and shutil.which("dpkg-repack"):
+            registro.info("backups", "deb_fallback_repack", pacote=nome.split(":")[0])
             rodar(["dpkg-repack", nome], tempo=900, pasta=pasta)
         if set(os.listdir(pasta)) == antes:
             faltam.append(nome.split(":")[0])
     if faltam:
+        registro.aviso("backups", "deb_faltantes", qtd=len(faltam), pacotes=",".join(faltam[:5]))
         raise Falha("Não consegui baixar uma cópia de: " + ", ".join(faltam[:5])
                     + ". Confira a internet. Programas instalados por um .deb avulso podem não estar em nenhum repositório.")
     r = rodar(["apt-mark", "showauto", *(p[0] for p in pacotes)])
@@ -234,6 +245,7 @@ def criar_rpm(app, outros, pasta, cache="/var/cache/libdnf5"):
                     pass
             faltam.append(nome)
     if faltam:
+        registro.aviso("backups", "rpm_faltantes", qtd=len(faltam), pacotes=",".join(faltam[:5]))
         raise Falha("Não consegui baixar uma cópia de: " + ", ".join(faltam[:5])
                     + ". No Fedora, versões antigas costumam sair dos repositórios após atualizações.")
     return {"versao": principal}
@@ -375,6 +387,9 @@ def guardar_sobras(sobras, pasta):
 
 def criar(app, outros=(), apagar_dados=False, sobras=()):
     """Faz o backup inteiro ou nenhum: se algo faltar, não sobra pasta pela metade."""
+    app_id = _id_seguro(app)
+    registro.info("backups", "criar_inicio", tipo=app.tipo, app_id=app_id,
+                  outros=len(outros), sobras=len(sobras), apagar_dados=bool(apagar_dados))
     base = raiz()
     os.makedirs(base, mode=0o700, exist_ok=True)
     nome = time.strftime("%Y%m%d-%H%M%S-") + re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(app.id))[:80]
@@ -404,10 +419,15 @@ def criar(app, outros=(), apagar_dados=False, sobras=()):
             json.dump(tudo, arq, ensure_ascii=False, indent=1)
         os.rename(parcial, final)
     except (OSError, tarfile.TarError) as e:
+        registro.erro("backups", "criar_falha", tipo=app.tipo, app_id=app_id,
+                      erro=type(e).__name__, errno=getattr(e, "errno", None))
         raise Falha(f"O backup não foi concluído: {e}") from e
     finally:
         shutil.rmtree(parcial, ignore_errors=True)
-    return ler(final)
+    backup = ler(final)
+    registro.info("backups", "criar_fim", tipo=app.tipo, app_id=app_id,
+                  outros=len(outros), sobras=len(dados["sobras"]), apagar_dados=bool(apagar_dados), bytes=backup.tamanho)
+    return backup
 
 
 # ---------- listar e apagar ----------
@@ -429,7 +449,9 @@ def listar():
         if not nome.startswith("."):
             try:
                 achados.append(ler(os.path.join(raiz(), nome)))
-            except (OSError, ValueError, KeyError, TypeError):
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                registro.aviso("backups", "manifesto_invalido", erro=type(e).__name__,
+                               errno=getattr(e, "errno", None))
                 continue
     return sorted(achados, key=lambda b: -b.quando)
 
@@ -437,6 +459,7 @@ def listar():
 def descartar(backup):
     if os.path.dirname(backup.pasta) == raiz():
         shutil.rmtree(backup.pasta, ignore_errors=True)
+        registro.info("backups", "descartado", tipo=backup.app.tipo, app_id=_id_seguro(backup.app))
 
 
 # ---------- restaurar ----------
@@ -445,6 +468,9 @@ def conferir(backup):
     for nome, soma in backup.dados["somas"].items():
         caminho = os.path.join(backup.pasta, nome)
         if "/" in nome or not os.path.isfile(caminho) or sha256(caminho) != soma:
+            motivo = "nome_invalido" if "/" in nome else "ausente" if not os.path.isfile(caminho) else "hash_divergente"
+            registro.erro("backups", "integridade_falha", tipo=backup.app.tipo,
+                          app_id=_id_seguro(backup.app), motivo=motivo)
             raise Falha("O backup está incompleto ou foi alterado.")
 
 
@@ -454,7 +480,10 @@ def devolver_dados(backup, destino):
     if not os.path.isfile(pacote):
         return
     if os.path.lexists(destino):
-        os.rename(destino, destino + time.strftime(".antes-%Y%m%d-%H%M%S"))
+        sufixo = time.strftime(".antes-%Y%m%d-%H%M%S")
+        os.rename(destino, destino + sufixo)
+        registro.info("backups", "dados_preservados", tipo=backup.app.tipo,
+                      app_id=_id_seguro(backup.app), sufixo=sufixo.lstrip("."))
     os.makedirs(os.path.dirname(destino), exist_ok=True)
     with tarfile.open(pacote) as tar:
         tar.extractall(os.path.dirname(destino), filter="tar")
@@ -465,10 +494,15 @@ def devolver_sobras(backup):
     if not guardadas:
         return
     casa = os.path.expanduser("~")
+    preservados = 0
     for s in guardadas:
         destino = os.path.join(casa, s["caminho"])
         if os.path.lexists(destino):
             os.rename(destino, destino + time.strftime(".antes-%Y%m%d-%H%M%S"))
+            preservados += 1
+    if preservados:
+        registro.info("backups", "sobras_preservadas", tipo=backup.app.tipo,
+                      app_id=_id_seguro(backup.app), qtd=preservados)
     with tarfile.open(os.path.join(backup.pasta, "sobras.tar.gz")) as tar:
         tar.extractall(casa, filter="tar")
     servicos = [s for s in guardadas if s["servico"]]
@@ -480,8 +514,9 @@ def devolver_sobras(backup):
 
 
 def executar(comando, com_senha):
-    r = rodar(comando, tempo=None)
+    r = rodar(comando, tempo=None, ok=(0, 126) if com_senha else (0,))
     if com_senha and r.returncode == 126:
+        registro.info("backups", "executar_cancelado")
         raise Cancelado()
     if r.returncode != 0:
         raise Falha(resumo_erro(r))
@@ -531,18 +566,24 @@ def restaurar(backup, elevar=("pkexec",)):
     Se o aplicativo voltar e as configurações não, tentar de novo devolve só o que faltou.
     """
     app, marca = backup.app, os.path.join(backup.pasta, VOLTOU)
+    app_id, retomada = _id_seguro(app), os.path.exists(marca)
+    registro.info("backups", "restaurar_inicio", tipo=app.tipo, app_id=app_id, retomada=retomada)
     conferir(backup)
     if not fontes.ainda_instalado(app):
         reinstalar(backup, elevar)
         with open(marca, "w", encoding="utf-8"):
             pass
-    elif not os.path.exists(marca):
+    elif not retomada:
+        registro.aviso("backups", "restaurar_ja_instalado", tipo=app.tipo, app_id=app_id)
         raise Falha("Este aplicativo já está instalado.")
     try:
         if app.tipo in (FLATPAK, SNAP):
             devolver_dados(backup, os.path.expanduser(f"~/.var/app/{app.id}" if app.tipo == FLATPAK else f"~/snap/{app.id}"))
         devolver_sobras(backup)
     except (OSError, tarfile.TarError) as e:
+        registro.erro("backups", "restaurar_parcial", tipo=app.tipo, app_id=app_id,
+                      erro=type(e).__name__, errno=getattr(e, "errno", None))
         raise Falha(f"O aplicativo voltou, mas as configurações dele não: {getattr(e, 'strerror', None) or e}. "
                     "Restaure de novo para trazer o que faltou.") from e
     descartar(backup)
+    registro.info("backups", "restaurar_fim", tipo=app.tipo, app_id=app_id, retomada=retomada)

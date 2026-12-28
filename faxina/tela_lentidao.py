@@ -49,7 +49,7 @@ class Lentidao:
         self.girando.set_visible(False)
         self.botao.set_visible(True)
         if erro:
-            self.janela.anotar(erro)
+            self.janela.anotar(erro, origem="lentidao")
             self.titulo.set_label("Não deu para olhar")
             self.frase.set_label("Tente de novo daqui a pouco.")
             return

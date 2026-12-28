@@ -79,7 +79,7 @@ class Repetidos(Gtk.Box):
         self.lista.remove_all()
         self.grupos, self.caixas = grupos or [], []
         if erro:
-            self.janela.anotar(erro)
+            self.janela.anotar(erro, origem="repetidos")
             self.frase.set_label("Não deu para terminar a busca. Tente de novo.")
         elif self.parar.is_set():
             self.frase.set_label("Busca interrompida.")

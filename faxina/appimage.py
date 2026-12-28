@@ -7,6 +7,8 @@ abrir, e os programas que ele chama (apt, flatpak, gio) precisam usar as do sist
 
 import os
 
+from . import registro
+
 DO_INICIO = ("LD_LIBRARY_PATH", "PYTHONHOME", "PYTHONPATH", "PYTHONNOUSERSITE", "PYTHONDONTWRITEBYTECODE", "ARGV0")
 DEPOIS_DO_GTK = ("GI_TYPELIB_PATH", "GDK_PIXBUF_MODULE_FILE", "XDG_DATA_DIRS")
 
@@ -75,7 +77,10 @@ def no_menu():
     try:
         with open(da_conta("applications", NOME + ".desktop"), encoding="utf-8") as arq:
             return linha_exec() in arq.read().splitlines()
-    except (OSError, ValueError):
+    except OSError:
+        return False
+    except ValueError as e:
+        registro.depurar("appimage", "no_menu_invalido", exc_tipo=type(e).__name__)
         return False
 
 
@@ -87,21 +92,31 @@ def icones():
 
 
 def por_no_menu():
-    for origem, destino in icones():
-        os.makedirs(os.path.dirname(destino), exist_ok=True)
-        with open(origem, "rb") as de, open(destino, "wb") as para:
-            para.write(de.read())
-    atalho = da_conta("applications", NOME + ".desktop")
-    os.makedirs(os.path.dirname(atalho), exist_ok=True)
-    with open(atalho + ".novo", "w", encoding="utf-8") as arq:
-        arq.write("[Desktop Entry]\nType=Application\nName=Faxina\nComment=Limpar o sistema e remover aplicativos\n"
-                  f"{linha_exec()}\nIcon={NOME}\nCategories=System;Utility;\nKeywords=desinstalar;remover;aplicativos;\n")
-    os.replace(atalho + ".novo", atalho)
+    try:
+        for origem, destino in icones():
+            os.makedirs(os.path.dirname(destino), exist_ok=True)
+            with open(origem, "rb") as de, open(destino, "wb") as para:
+                para.write(de.read())
+        atalho = da_conta("applications", NOME + ".desktop")
+        os.makedirs(os.path.dirname(atalho), exist_ok=True)
+        with open(atalho + ".novo", "w", encoding="utf-8") as arq:
+            arq.write("[Desktop Entry]\nType=Application\nName=Faxina\nComment=Limpar o sistema e remover aplicativos\n"
+                      f"{linha_exec()}\nIcon={NOME}\nCategories=System;Utility;\nKeywords=desinstalar;remover;aplicativos;\n")
+        os.replace(atalho + ".novo", atalho)
+    except OSError as e:
+        registro.aviso("appimage", "por_no_menu_falhou", exc_tipo=type(e).__name__, errno=e.errno)
+        raise
+    registro.info("appimage", "por_no_menu")
 
 
 def tirar_do_menu():
     if not no_menu():
         return  # é de outro Faxina
-    for arq in (da_conta("applications", NOME + ".desktop"), *(destino for _, destino in icones())):
-        if os.path.exists(arq):
-            os.unlink(arq)
+    try:
+        for arq in (da_conta("applications", NOME + ".desktop"), *(destino for _, destino in icones())):
+            if os.path.exists(arq):
+                os.unlink(arq)
+    except OSError as e:
+        registro.aviso("appimage", "tirar_do_menu_falhou", exc_tipo=type(e).__name__, errno=e.errno)
+        raise
+    registro.info("appimage", "tirar_do_menu")

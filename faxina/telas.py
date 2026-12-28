@@ -4,7 +4,7 @@
 import os
 import time
 
-from . import arch, backups, config, fontes, historico, inicio, lembrete, limpeza, novaversao, orfas, sobras, vassoura, vistos
+from . import arch, backups, config, fontes, historico, inicio, lembrete, limpeza, novaversao, orfas, registro, sobras, vassoura, vistos
 from .animacao import Animacao
 from .base import Adw, Gio, GLib, Gtk, Pango, coluna, em_segundo_plano, esc, linhas, lista, pagina, texto
 from .tela_instalar import Instalar
@@ -334,7 +334,7 @@ class Limpeza(Adw.Bin):
 
     def contar_orfas(self, achadas, erro=None):
         if erro:
-            self.janela.anotar(erro)
+            self.janela.anotar(erro, origem="orfas")
         self.valor_orfas.set_label("" if erro else tamanho(sum(o.tamanho for o in achadas)) if achadas else "Nada por aqui")
 
     def _tem_itens(self, cat_id):
@@ -358,7 +358,7 @@ class Limpeza(Adw.Bin):
         def pronto(resultado, erro):
             if erro:
                 self.resumo.set_label("Não foi possível calcular")
-                self.janela.anotar(erro)
+                self.janela.anotar(erro, origem="limpeza")
                 if falhou:
                     falhou()
                 return
@@ -539,7 +539,7 @@ class Limpeza(Adw.Bin):
                 return
             config.mudar(lembrete_oferecido=True)
         except (OSError, ValueError) as e:
-            self.janela.anotar(e)
+            self.janela.anotar(e, origem="limpeza")
             return
         self.janela.perguntar("Quer um lembrete?", "Uma vez por mês, o Faxina olha quanto dá para limpar e avisa se passar de 1 GB. "
                               "Ele nunca apaga nada sozinho. Dá para mudar em Preferências.", "Quero",
@@ -648,7 +648,7 @@ class Aplicativos(Adw.Bin):
         for app in apps:
             self.lista.append(self.criar_linha(app))
         for e in erros:
-            self.janela.anotar(e)
+            self.janela.anotar(e, origem="apps")
         if erros:
             self.janela.avisar("Parte dos aplicativos não pôde ser lida")
         self.lista.invalidate_sort()
@@ -843,7 +843,10 @@ class Aplicativos(Adw.Bin):
             except Exception:
                 # Continua instalado: a cópia não tem utilidade. Na dúvida, fica guardada.
                 if copia and fontes.ainda_instalado(app):
-                    backups.descartar(copia)
+                    try:
+                        backups.descartar(copia)
+                    except OSError as e:
+                        registro.aviso("apps", "descartar_backup_falhou", exc=e)
                 raise
             return sobras.remover(restos)
 
@@ -863,10 +866,11 @@ class Aplicativos(Adw.Bin):
                 self.janela.registrar(historico.REMOCAO, f"Removeu {app.nome}", "Com backup" if guardar else "Sem backup",
                                       backup=nome_da_copia[0] if nome_da_copia else "")
                 if ficaram:
+                    registro.aviso("apps", "remover_sobras_ficaram", qtd=len(ficaram))
                     self.janela.mostrar_erro("Alguns arquivos ficaram", "Não consegui mandar para a lixeira:\n"
                                              + "\n".join(limpeza.curto(c) for c in ficaram))
                 if novaversao.sou_eu(app):
-                    self.janela.mostrar_erro("O Faxina foi removido", "Ele vai fechar agora. Obrigado por ter usado.", self.janela.get_application().quit)
+                    self.janela.mostrar_erro("O Faxina foi removido", "Ele vai fechar agora. Obrigado por ter usado.", self.janela.get_application().quit, anotar=False)
                     return
                 self.janela.recarregar()
         em_segundo_plano(tarefa, pronto)

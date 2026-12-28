@@ -11,6 +11,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
+from . import registro
 from .fontes import rodar
 from .processos import Catalogo, Leitor, app_do_cgroup
 
@@ -93,6 +94,8 @@ class Olheiro:
         cameras = self.usos(dict(pid=p) for p, alvos in abertos.items() if any(a.startswith("/dev/video") for a in alvos))
         if pw is None:
             som = pulse()
+            if som is None:
+                registro.registrar(registro.DEPURAR, "emuso", "audio_indisponivel", dedup="audio_indisponivel")
             mic = None if som is None else self.usos(som)
         else:
             cameras = self.usos_unicos(cameras + self.usos(pw[CAMERA]))
@@ -208,12 +211,13 @@ def _confere(pid, binario):
 
 
 def pipewire():
-    r = rodar(["pw-dump"], tempo=8)
+    r = rodar(["pw-dump"], tempo=8, ok=(0, 127))
     if r.returncode:
         return None
     try:
         return interpretar_pipewire(json.loads(r.stdout))
-    except (ValueError, AttributeError, TypeError):
+    except (ValueError, AttributeError, TypeError) as e:
+        registro.aviso("emuso", "pipewire_json_invalido", dedup="pipewire_json_invalido", erro=type(e).__name__)
         return None
 
 
@@ -236,5 +240,6 @@ def pulse():
         return None
     try:
         return interpretar_pulse(json.loads(a.stdout or "[]"), json.loads(b.stdout or "[]"))
-    except (ValueError, AttributeError, TypeError):
+    except (ValueError, AttributeError, TypeError) as e:
+        registro.aviso("emuso", "pulse_json_invalido", dedup="pulse_json_invalido", erro=type(e).__name__)
         return None

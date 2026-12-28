@@ -6,6 +6,8 @@ import os
 import time
 from dataclasses import dataclass, field
 
+from . import registro
+
 LIMPEZA, REMOCAO, RESTAURACAO, ATUALIZACAO, LIXEIRA, PRIVACIDADE, AJUSTE, FALHA, INSTALACAO = (
     "limpeza", "remocao", "restauracao", "atualizacao", "lixeira", "privacidade", "ajuste", "falha", "instalacao")
 MAXIMO = 500
@@ -58,13 +60,16 @@ def ler():
             linhas = arq.readlines()
     except FileNotFoundError:
         return []
+    invalidas = 0
     for linha in linhas:
         try:
             d = json.loads(linha)
             achadas.append(Entrada(float(d["quando"]), str(d["tipo"]), str(d["titulo"]), str(d.get("detalhe", "")),
                                    [str(i) for i in d.get("itens", [])], str(d.get("backup", ""))))
         except (ValueError, KeyError, TypeError):
-            continue  # uma linha estragada não esconde as outras
+            invalidas += 1  # uma linha estragada não esconde as outras
+    if invalidas:
+        registro.aviso("historico", "historico_linhas_invalidas", qtd=invalidas)
     return achadas
 
 

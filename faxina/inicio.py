@@ -7,7 +7,7 @@ import shutil
 import tempfile
 from dataclasses import dataclass
 
-from . import nix
+from . import nix, registro
 from .fontes import aparece_no_menu, ler_desktop
 
 CHAVE = "X-GNOME-Autostart-enabled"
@@ -95,20 +95,24 @@ def gravar(origem, nome, ativo, usuario=None):
     pasta = usuario or pasta_usuario()
     if nix.da_loja(os.path.join(pasta, nome)):
         raise ValueError("Este item vem da configuração do Home Manager. Mude por lá, senão ele volta sozinho.")
-    with open(origem, encoding="utf-8") as arq:
-        # Hidden é o que todos entendem. A outra chave é do GNOME, e o systemd, que abre estes itens em várias áreas de trabalho, não a lê.
-        valores = {CHAVE: "true" if ativo else "false", "Hidden": "false" if ativo else "true"}
-        texto = nix.sem_endereco(definir(arq.read(), valores), shutil.which)
-    os.makedirs(pasta, exist_ok=True)
-    fd, temporario = tempfile.mkstemp(dir=pasta, prefix=".faxina-")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as arq:
-            arq.write(texto)
-        os.chmod(temporario, 0o644)
-        os.replace(temporario, os.path.join(pasta, nome))
-    except BaseException:
-        if os.path.exists(temporario):
-            os.unlink(temporario)
+        with open(origem, encoding="utf-8") as arq:
+            # Hidden é o que todos entendem. A outra chave é do GNOME, e o systemd, que abre estes itens em várias áreas de trabalho, não a lê.
+            valores = {CHAVE: "true" if ativo else "false", "Hidden": "false" if ativo else "true"}
+            texto = nix.sem_endereco(definir(arq.read(), valores), shutil.which)
+        os.makedirs(pasta, exist_ok=True)
+        fd, temporario = tempfile.mkstemp(dir=pasta, prefix=".faxina-")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as arq:
+                arq.write(texto)
+            os.chmod(temporario, 0o644)
+            os.replace(temporario, os.path.join(pasta, nome))
+        except BaseException:
+            if os.path.exists(temporario):
+                os.unlink(temporario)
+            raise
+    except (OSError, ValueError) as e:
+        registro.aviso("inicio", "gravar_falhou", arquivo=nome, exc_tipo=type(e).__name__, errno=getattr(e, "errno", None))
         raise
 
 
@@ -120,7 +124,8 @@ def so_muda_a_chave(copia, original):
         return [x.strip() for x in texto.splitlines() if x.strip() and x.split("=", 1)[0].strip() not in (CHAVE, "Hidden")]
     try:
         return resto(copia) == resto(original)
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
+        registro.depurar("inicio", "so_muda_a_chave_falhou", exc_tipo=type(e).__name__, errno=getattr(e, "errno", None))
         return False
 
 
@@ -130,8 +135,10 @@ def alternar(item, ativo, usuario=None):
     if ativo and nix.base() and os.path.isfile(copia) and not nix.da_loja(copia) and do_sistema \
             and ligado(ler_desktop(do_sistema[-1])) and so_muda_a_chave(copia, do_sistema[-1]):
         os.unlink(copia)  # o do sistema acompanha as atualizações, e a cópia guardaria um endereço velho
+        registro.info("inicio", "alternar", arquivo=item.arquivo, ativo=ativo)
         return
     gravar(item.origem, item.arquivo, ativo, usuario)
+    registro.info("inicio", "alternar", arquivo=item.arquivo, ativo=ativo)
 
 
 def disponiveis():

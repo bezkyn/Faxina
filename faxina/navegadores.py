@@ -14,7 +14,7 @@ from collections import Counter
 from dataclasses import dataclass
 from urllib.parse import quote, urlsplit
 
-from . import config, limpeza, processos
+from . import config, limpeza, processos, registro
 from .fontes import Falha
 
 HISTORICO, COOKIES, FORMULARIOS = "historico", "cookies", "formularios"
@@ -135,11 +135,14 @@ def aberto(nav):
 
 def fechar(nav):
     """Pede para o navegador fechar, como ao encerrar a sessão. Devolve se ele fechou."""
-    processos.encerrar(donos(nav), espera=10)
+    alvos = donos(nav)
+    processos.encerrar(alvos, espera=10)
     limite = time.monotonic() + 5
     while (em_uso := aberto(nav)) and time.monotonic() < limite:
         time.sleep(0.3)
-    return not em_uso
+    fechou = not em_uso
+    registro.info("navegadores", "fechar", nav=nav.nome, fechou=fechou, pids=len(alvos))
+    return fechou
 
 
 # ---------- leitura ----------
@@ -201,7 +204,9 @@ def detalhes(nav, tipo, mantidos=()):
                 soma.update(site(v or "", tipo) for (v,) in con.execute(CONSULTAS[nav.mozilla, tipo]))
             finally:
                 con.close()
-        except sqlite3.Error:
+        except sqlite3.Error as e:
+            registro.aviso("navegadores", "detalhes_erro", nav=nav.nome, tipo=tipo, erro=type(e).__name__,
+                           codigo=getattr(e, "sqlite_errorcode", None))
             continue  # formato desconhecido: aparece como vazio e não é oferecido
     if tipo == COOKIES and mantidos:
         soma = Counter({s: n for s, n in soma.items() if dominio(s) not in mantidos})
@@ -232,13 +237,14 @@ def executar(caminho, fazer):
         try:
             fazer(con)
             con.execute("commit")
-        except BaseException:
+        except BaseException as e:
+            registro.aviso("navegadores", "executar_rollback", erro=type(e).__name__)
             con.execute("rollback")
             raise
         try:
             con.execute("vacuum")
-        except sqlite3.Error:
-            pass  # só compacta
+        except sqlite3.Error as e:
+            registro.depurar("navegadores", "vacuum_falhou", erro=type(e).__name__)  # só compacta
     finally:
         con.close()
 
@@ -247,6 +253,7 @@ def historico_mozilla(con):
     """O Firefox guarda histórico e favoritos juntos: sai só o que não é favorito."""
     t = tabelas(con)
     if not {"moz_places", "moz_bookmarks", "moz_historyvisits"} <= t:
+        registro.aviso("navegadores", "schema_desconhecido", parte="historico_mozilla")
         raise Falha("Esta versão do navegador usa um formato que o Faxina não conhece.")
     con.execute("delete from moz_historyvisits")
     if "moz_inputhistory" in t:
@@ -291,7 +298,9 @@ def favoritos_chromium(perfil):
                 andar(json.load(arq).get("roots"))
         except FileNotFoundError:
             continue
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError, AttributeError) as e:
+            registro.aviso("navegadores", "favoritos_chromium_ilegivel", erro=type(e).__name__,
+                           errno=getattr(e, "errno", None))
             return None
     return achados
 
@@ -325,6 +334,7 @@ def icones_dos_sites(mozilla, manter):
             con.execute("delete from favicons where id not in (select icon_id from icon_mapping)")
             con.execute("delete from favicon_bitmaps where icon_id not in (select id from favicons)")
         else:
+            registro.aviso("navegadores", "schema_desconhecido", parte="icones_mozilla" if mozilla else "icones_chromium")
             raise Falha("O histórico saiu, mas os ícones dos sites ficaram: esta versão do navegador usa um formato que o Faxina não conhece.")
     return fazer
 
@@ -334,12 +344,14 @@ def limpar_icones(nav, perfil):
     if os.path.isfile(caminho):
         manter = favoritos_mozilla(perfil) if nav.mozilla else favoritos_chromium(perfil)
         if manter is None:
+            registro.aviso("navegadores", "icones_mantidos", nav=nav.nome, motivo="favoritos_ilegivel")
             raise Falha("O histórico saiu, mas os ícones dos sites ficaram: não consegui ler os favoritos para preservar os deles.")
         executar(caminho, icones_dos_sites(nav.mozilla, manter))
 
 
 def formularios_chromium(con):
     if "autofill" not in tabelas(con):
+        registro.aviso("navegadores", "schema_desconhecido", parte="formularios_chromium")
         raise Falha("Esta versão do navegador usa um formato que o Faxina não conhece.")
     con.execute("delete from autofill")
 
@@ -350,6 +362,7 @@ def cookies_menos(mozilla, mantidos):
 
     def fazer(con):
         if tabela not in tabelas(con) or coluna not in colunas(con, tabela):
+            registro.aviso("navegadores", "schema_desconhecido", parte="cookies_mozilla" if mozilla else "cookies_chromium")
             raise Falha("Esta versão do navegador usa um formato que o Faxina não conhece.")
         for (host,) in con.execute(f"select distinct {coluna} from {tabela}").fetchall():
             if dominio(host or "") not in mantidos:
@@ -360,10 +373,14 @@ def cookies_menos(mozilla, mantidos):
 def limpar(nav, tipos, mantidos=None):
     """`mantidos` são os sites que a revisão mostrou como mantidos."""
     mantidos = config.cookies_mantidos() if mantidos is None else mantidos
+    tipos_str = ",".join(tipos)
+    registro.info("navegadores", "limpar_inicio", nav=nav.nome, tipos=tipos_str, perfis=len(nav.perfis), mantidos_qtd=len(mantidos))
     if aberto(nav):
+        registro.aviso("navegadores", "limpar_aberto", nav=nav.nome)
         raise Falha(f"O {nav.nome} está aberto. Feche e tente de novo.")
     protegidas = config.protegidas()
     if any(limpeza.e_protegido(p, protegidas) for p in nav.perfis):
+        registro.aviso("navegadores", "limpar_protegida", nav=nav.nome)
         raise Falha(f"Os dados do {nav.nome} estão em uma pasta protegida nas Preferências.")
     for perfil in nav.perfis:
         for tipo in tipos:
@@ -383,8 +400,12 @@ def limpar(nav, tipos, mantidos=None):
                     extras = ["Visited Links", "Top Sites", "Shortcuts", "Network Action Predictor", "DIPS"] if tipo == HISTORICO else []
                     for c in [caminho, *(f"{perfil}/{n}" for n in extras)]:
                         if not all([limpeza.apagar(x) for x in com_auxiliares(c)]):
+                            registro.erro("navegadores", "limpar_falha_apagar", nav=nav.nome, tipo=tipo, arq=os.path.basename(c))
                             raise Falha(f"Não consegui apagar {limpeza.curto(c)}.")
                 if tipo == HISTORICO:
                     limpar_icones(nav, perfil)
             except sqlite3.Error as e:
+                registro.erro("navegadores", "limpar_sqlite_erro", nav=nav.nome, tipo=tipo, erro=type(e).__name__,
+                              codigo=getattr(e, "sqlite_errorcode", None))
                 raise Falha(f"O {nav.nome} não deixou alterar os dados: {e}") from e
+    registro.info("navegadores", "limpar_ok", nav=nav.nome, tipos=tipos_str, perfis=len(nav.perfis), mantidos_qtd=len(mantidos))

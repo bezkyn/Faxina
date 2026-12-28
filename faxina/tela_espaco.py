@@ -9,7 +9,7 @@ import os
 import threading
 import time
 
-from . import espaco, historico, limpeza, mapa, repetidos
+from . import espaco, historico, limpeza, mapa, registro, repetidos
 from .base import Adw, Barra, Gdk, Gio, GLib, Graphene, Gsk, Gtk, Pango, coluna, em_segundo_plano, esc, lista, pagina, texto
 from .tela_repetidos import Repetidos
 from .telas import pilulas, tamanho
@@ -518,7 +518,7 @@ class Espaco(Adw.Bin):
         def pronto(resultado, erro):
             self.lendo = False
             if erro:
-                self.janela.anotar(erro)
+                self.janela.anotar(erro, origem="espaco")
                 if self.retrato:
                     self.idade.set_label("Não deu para atualizar agora")
                     return
@@ -550,7 +550,7 @@ class Espaco(Adw.Bin):
             self.buscando = False
             if erro or parar.is_set():
                 if erro:
-                    self.janela.anotar(erro)
+                    self.janela.anotar(erro, origem="espaco")
                 self.mostrar_sobra()
                 return
             self.buscou = True
@@ -684,7 +684,7 @@ class Espaco(Adw.Bin):
             if pedido != self.pedido:
                 return  # a pessoa já foi para outro lugar
             if erro:
-                self.janela.anotar(erro)
+                self.janela.anotar(erro, origem="espaco")
             self.itens = itens or []
             self.dentro_estado.set_label("Não deu para olhar esta pasta." if erro else "Não tem nada aqui.")
             self.dentro_estado.set_visible(not self.itens)
@@ -768,7 +768,8 @@ class Espaco(Adw.Bin):
         """Para as outras telas: a mesma pergunta e as mesmas travas."""
         try:
             item = mapa.Item(os.path.basename(caminho), caminho, os.path.getsize(caminho), marca=mapa.marca(caminho))
-        except OSError:
+        except OSError as e:
+            registro.aviso("espaco", "item_inacessivel", errno=e.errno)
             return
         self.pedir([item], depois)
 
@@ -793,6 +794,7 @@ class Espaco(Adw.Bin):
             self.janela.esperar(False)
             foram, voltas, ficaram = resultado or ([], [], [(i, erro) for i in itens])
             if ficaram:
+                registro.aviso("espaco", "apagar_parcial", qtd_falhas=len(ficaram))
                 corpo = str(ficaram[0][1]) if len(itens) == 1 else "\n".join(f"{i.nome}: {e}" for i, e in ficaram[:10])
                 self.janela.mostrar_erro("O arquivo não foi apagado" if len(itens) == 1 else "Alguns arquivos ficaram", corpo)
             if foram:
@@ -837,6 +839,7 @@ class Espaco(Adw.Bin):
                 self.janela.avisar(f"{quem} {'voltou' if len(voltaram) == 1 else 'voltaram'} para o lugar")
                 self.janela.registrar(historico.LIXEIRA, f"Trouxe {quem} de volta da lixeira")
             if ficaram:
+                registro.aviso("espaco", "desfazer_parcial", qtd_falhas=len(ficaram))
                 self.janela.mostrar_erro("Não deu para trazer de volta", "\n".join(ficaram[:10]))
             self.buscou = False  # o que voltou pode ser cópia de novo
             self.depois_de_mudar(set())

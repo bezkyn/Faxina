@@ -10,7 +10,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 
-from . import VERSAO, appimage, arch, config, fontes, nix
+from . import VERSAO, appimage, arch, config, fontes, nix, registro
 from .fontes import Cancelado, Falha, resumo_erro, rodar
 
 API = "https://api.github.com/repos/bezkyn/Faxina/releases/latest"
@@ -83,10 +83,12 @@ def abrir(endereco):
         return urllib.request.urlopen(pedido, timeout=30)
     except urllib.error.HTTPError as e:
         e.close()
+        registro.aviso("novaversao", "http_erro", codigo=e.code, exc=type(e).__name__)
         if e.code in (403, 429):
             raise Falha("O GitHub pediu para esperar um pouco. Tente de novo daqui a uma hora.") from e
         raise Falha(f"O GitHub não respondeu como esperado (código {e.code}). Tente de novo mais tarde.") from e
     except OSError as e:
+        registro.aviso("novaversao", "rede_erro", exc=type(e).__name__, errno=e.errno)
         raise Falha("Não deu para falar com o GitHub. Confira a internet e tente de novo.") from e
 
 
@@ -94,6 +96,7 @@ def interpretar(dados):
     """Só aceita arquivos do próprio projeto e com a soma de conferência."""
     versao = dados.get("tag_name", "")
     if not numero(versao):
+        registro.aviso("novaversao", "tag_invalida")
         raise ValueError
     arquivos = {}
     for a in dados.get("assets", []):
@@ -107,11 +110,16 @@ def procurar():
     """O último lançamento, seja ele mais novo ou não."""
     try:
         with abrir(API) as resposta:
-            return interpretar(json.loads(resposta.read(2_000_000)))
+            lancamento = interpretar(json.loads(resposta.read(2_000_000)))
     except (ValueError, KeyError, TypeError, AttributeError) as e:
+        registro.aviso("novaversao", "procurar_falhou", exc=type(e).__name__)
         raise Falha("Não deu para entender a resposta do GitHub. Tente de novo mais tarde.") from e
     except OSError as e:
+        registro.aviso("novaversao", "procurar_falhou", exc=type(e).__name__, errno=e.errno)
         raise Falha("A internet caiu no meio da busca. Tente de novo.") from e
+    registro.info("novaversao", "procurar_ok", atual=VERSAO, vista=lancamento.versao,
+                  mais_nova=mais_nova(lancamento.versao), assets=len(lancamento.arquivos))
+    return lancamento
 
 
 # ----- busca sozinha -----
@@ -157,6 +165,7 @@ def baixar(lancamento, nome, destino, ao_andar=lambda parte: None, parar=lambda:
             try:
                 pedaco = resposta.read(256 * 1024)
             except Exception as e:  # noqa: BLE001 - http.client tem erros que não são OSError
+                registro.aviso("novaversao", "baixar_falhou", lido=lido, total=total, motivo="rede", exc=type(e).__name__)
                 raise Falha("A internet caiu no meio do caminho. Nada mudou, é só tentar de novo.") from e
             if not pedaco:
                 break
@@ -169,6 +178,8 @@ def baixar(lancamento, nome, destino, ao_andar=lambda parte: None, parar=lambda:
     destino.flush()
     os.fsync(destino.fileno())
     if lido != total or conta.hexdigest() != soma:
+        motivo = "tamanho" if lido != total else "soma"
+        registro.erro("novaversao", "baixar_falhou", lido=lido, total=total, motivo=motivo)
         raise Falha("O arquivo chegou incompleto ou diferente do publicado, então não foi usado. Nada mudou, é só tentar de novo.")
     return soma
 
@@ -189,14 +200,18 @@ def _trocar_pacote(lancamento, tipo, script, ao_andar, parar):
         with open(caminho, "wb") as arq:
             soma = baixar(lancamento, nome, arq, ao_andar, parar)
         ao_andar(None)
-        r = rodar(["pkexec", "/bin/sh", "-c", script, "faxina", caminho, soma], tempo=None)
+        r = rodar(["pkexec", "/bin/sh", "-c", script, "faxina", caminho, soma], tempo=None, ok=(0, 126))
     if r.returncode == 126:
+        registro.info("novaversao", "trocar_cancelado", tipo=tipo, para=lancamento.versao)
         raise Cancelado()
     if r.returncode == 3:
+        registro.erro("novaversao", "trocar_pacote_alterado", tipo=tipo, para=lancamento.versao, rc=3)
         raise Falha("O pacote mudou depois de baixado, então não foi instalado.")
     if r.returncode != 0:
         raise Falha(resumo_erro(r))
-    if versao_do_pacote() != lancamento.versao:
+    obtida = versao_do_pacote()
+    if obtida != lancamento.versao:
+        registro.erro("novaversao", "trocar_versao_inalterada", tipo=tipo, esperada=lancamento.versao, obtida=obtida)
         raise Falha("A instalação terminou, mas a versão continua a mesma.")
 
 
@@ -220,6 +235,7 @@ def trocar_appimage(lancamento, ao_andar, parar):
         antes = os.stat(atual)
         descritor, novo = tempfile.mkstemp(prefix=".faxina-", dir=pasta)
     except OSError as e:
+        registro.erro("novaversao", "appimage_preparar_falhou", errno=e.errno, caminho=registro.sanitizar_texto(atual))
         raise Falha(f"Não dá para gravar em {pasta}. Mude o Faxina para a sua pasta pessoal e abra de lá.") from e
     try:
         with os.fdopen(descritor, "wb") as arq:
@@ -228,6 +244,7 @@ def trocar_appimage(lancamento, ao_andar, parar):
         os.chmod(novo, (antes.st_mode & 0o777) | 0o100)
         os.replace(novo, atual)
     except OSError as e:
+        registro.erro("novaversao", "appimage_trocar_falhou", errno=e.errno, caminho=registro.sanitizar_texto(atual))
         raise Falha("Não deu para gravar a versão nova. Veja se há espaço no disco. O Faxina que você tem continua no lugar.") from e
     finally:
         if os.path.exists(novo):
@@ -239,9 +256,13 @@ def atualizar(ao_andar=lambda parte: None, parar=lambda: False):
     lancamento = procurar()  # de novo, para instalar o que está publicado agora
     if not mais_nova(lancamento.versao):
         raise Falha("Você já tem a versão mais nova.")
-    if forma() in (NIX, PASTA):
+    f = forma()
+    if f in (NIX, PASTA):
+        registro.aviso("novaversao", "atualizar_nao_suportado", forma=f)
         raise Falha("Esta cópia do Faxina não se troca sozinha. Atualize por onde você instalou.")
-    {DEB: trocar_deb, RPM: trocar_rpm, PACMAN: trocar_pacman, APPIMAGE: trocar_appimage}[forma()](lancamento, ao_andar, parar)
+    registro.info("novaversao", "atualizar_inicio", forma=f, de=VERSAO, para=lancamento.versao)
+    {DEB: trocar_deb, RPM: trocar_rpm, PACMAN: trocar_pacman, APPIMAGE: trocar_appimage}[f](lancamento, ao_andar, parar)
+    registro.info("novaversao", "atualizar_fim", forma=f, de=VERSAO, para=lancamento.versao)
     return lancamento.versao
 
 

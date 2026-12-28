@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass, field
 from urllib.parse import unquote
 
-from . import arch, config, limpeza
+from . import arch, config, limpeza, registro
 from .fontes import Falha, e_appimage, resumo_erro, rodar
 
 GRANDE = 100 * 10**6
@@ -51,8 +51,8 @@ def pastas_do_usuario(padrao=None):
             for m in re.finditer(r'^XDG_(\w+)_DIR="([^"]+)"', arq.read(), re.M):
                 if m[1] in achadas:
                     achadas[m[1]] = m[2].replace("$HOME", casa())
-    except OSError:
-        pass
+    except OSError as e:
+        registro.depurar("espaco", "user_dirs_ilegivel", errno=e.errno)
     return achadas
 
 
@@ -112,6 +112,7 @@ def discos():
     achados, vistos = [], set()
     m_remotos = limpeza._ler_montagens_ou_none()
     if m_remotos is None:
+        registro.aviso("espaco", "sem_montagens")
         return []
     for origem, pasta, leitura in sorted(limpeza.montagens(), key=lambda m: (len(m[1]), m[1])):
         if not limpeza.disco_local(origem, pasta) or origem in vistos or limpeza._e_remoto_em(pasta, m_remotos):
@@ -119,7 +120,8 @@ def discos():
         try:
             aparelho = os.stat(pasta).st_dev
             uso = shutil.disk_usage(pasta)
-        except OSError:
+        except OSError as e:
+            registro.aviso("espaco", "montagem_oserror", errno=e.errno)
             continue
         vistos.add(origem)
         achados.append(Disco(pasta, aparelho, leitura, uso.total, uso.used, uso.free))
@@ -128,12 +130,15 @@ def discos():
 
 def analisar_disco(disco, parar=None):
     """Só leitura. Não mistura o resultado com a análise da pasta pessoal."""
+    t0 = time.monotonic()
     base = os.path.normpath(disco.pasta)
     montagens = limpeza._ler_montagens_ou_none()
     if montagens is None or limpeza._e_remoto_em(base, montagens):
+        registro.aviso("espaco", "sem_montagens" if montagens is None else "disco_remoto")
         raise OSError
     montadas = {os.path.normpath(p) for _, p, _ in limpeza.montagens()}
     if base not in montadas or os.stat(base).st_dev != disco.aparelho:
+        registro.aviso("espaco", "montagem_mudou")
         raise OSError
     vistos, grandes = set(), []
     r = Retrato(disco.total, disco.livre)
@@ -158,9 +163,13 @@ def analisar_disco(disco, parar=None):
                 vistos.add(s.st_ino)
                 grandes.append((e.path, s.st_blocks * 512))
     if os.stat(base).st_dev != disco.aparelho or base not in {os.path.normpath(p) for _, p, _ in limpeza.montagens()}:
+        registro.aviso("espaco", "montagem_mudou")
         raise OSError
     r.pastas.sort(key=lambda p: -p[2])
     r.grandes = [Arquivo(c, t, os.path.dirname(c)) for c, t in sorted(grandes, key=lambda g: -g[1])[:100]]
+    if registro.depurando():
+        registro.depurar("espaco", "analisar_disco", ms=int((time.monotonic() - t0) * 1000),
+                         pastas=len(r.pastas), grandes=len(r.grandes), total=r.total, livre=r.livre)
     return r
 
 
@@ -212,9 +221,9 @@ def deb_instalado(caminho):
     pacote, versao = campos.get("Package", ""), campos.get("Version", "")
     if r.returncode != 0 or not re.fullmatch(r"[a-z0-9][a-z0-9.+-]+", pacote):
         return False
-    r = rodar(["dpkg-query", "-W", "-f=${db:Status-Status} ${Version}\n", pacote])
+    r = rodar(["dpkg-query", "-W", "-f=${db:Status-Status} ${Version}\n", pacote], ok=(0, 1))
     tem = [x.split()[1] for x in r.stdout.splitlines() if x.startswith("installed ")]
-    return r.returncode == 0 and any(rodar(["dpkg", "--compare-versions", v, "ge", versao]).returncode == 0 for v in tem)
+    return r.returncode == 0 and any(rodar(["dpkg", "--compare-versions", v, "ge", versao], ok=(0, 1)).returncode == 0 for v in tem)
 
 
 def _comparar_segmento_rpm(a, b):
@@ -292,14 +301,14 @@ def rpm_instalado(caminho):
     pacote, evr = campos[0], campos[1]
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", pacote):
         return False
-    inst = rodar(["rpm", "-q", "--qf", "%{EVR}\n", "--", pacote])
+    inst = rodar(["rpm", "-q", "--qf", "%{EVR}\n", "--", pacote], ok=(0, 1))
     if inst.returncode != 0:
         return False
     versoes = [x.strip() for x in inst.stdout.splitlines() if x.strip()]
     if evr in versoes:
         return True
     if shutil.which("rpmdev-vercmp") and not any(x.startswith("-") for x in (evr, *versoes)):
-        return any(rodar(["rpmdev-vercmp", "--", v, evr]).returncode in (0, 11) for v in versoes)
+        return any(rodar(["rpmdev-vercmp", "--", v, evr], ok=(0, 11, 12)).returncode in (0, 11) for v in versoes)
     return any(comparar_evr(v, evr) >= 0 for v in versoes)
 
 
@@ -346,9 +355,11 @@ def esquecidos(pasta, agora=None):
 
 
 def retratar():
+    t0 = time.monotonic()
     base = casa()
     montagens = limpeza._ler_montagens_ou_none()
     if montagens is None or limpeza._e_remoto_em(base, montagens):
+        registro.aviso("espaco", "sem_montagens" if montagens is None else "home_remota")
         raise Falha("Não foi possível verificar as montagens do sistema ou a pasta pessoal é remota.")
     aparelho, vistos, grandes = os.stat(base).st_dev, set(), []
     disco = shutil.disk_usage(base)
@@ -388,6 +399,10 @@ def retratar():
     downloads = pastas_do_usuario()["DOWNLOAD"]
     if not limpeza._e_remoto_em(downloads, montagens) and os.path.isdir(downloads) and os.path.realpath(downloads) != os.path.realpath(base):
         r.esquecidos = [a for a in esquecidos(downloads) if not limpeza.e_protegido(a.caminho, protegidas)][:100]
+    if registro.depurando():
+        registro.depurar("espaco", "retratar", ms=int((time.monotonic() - t0) * 1000),
+                         pastas=len(r.pastas), grandes=len(r.grandes), esquecidos=len(r.esquecidos),
+                         total=r.total, livre=r.livre, soma=soma)
     return r
 
 
@@ -413,35 +428,48 @@ def desfazer(volta):
     """Traz o arquivo de volta para onde estava. `volta` é o que `para_lixeira` devolveu."""
     nome, caminho = volta
     if limpeza.e_remoto(caminho):
+        registro.aviso("espaco", "desfazer_recusado", motivo="remoto")
         raise Falha("Este arquivo está em uma pasta remota ou na nuvem. O Faxina não mexe em arquivos remotos.")
     guardado = os.path.join(limpeza.pasta_lixeira(), "files", nome.removesuffix(".trashinfo"))
     info_path = os.path.join(limpeza.pasta_lixeira(), "info", nome)
     if limpeza.e_remoto(guardado) or limpeza.e_remoto(info_path):
+        registro.aviso("espaco", "desfazer_recusado", motivo="lixeira_remota")
         raise Falha("A lixeira está em uma pasta remota ou na nuvem. O Faxina não mexe em arquivos remotos.")
     if de_onde(nome) != caminho or not os.path.lexists(guardado):
+        registro.aviso("espaco", "desfazer_recusado", motivo="ausente")
         raise Falha("Ele não está mais na lixeira.")
     if os.path.lexists(caminho):
+        registro.aviso("espaco", "desfazer_recusado", motivo="destino_existe")
         raise Falha("Já existe outro arquivo com o mesmo nome naquela pasta. O seu continua na lixeira.")
     try:
         os.makedirs(os.path.dirname(caminho), exist_ok=True)
         os.rename(guardado, caminho)
         os.unlink(info_path)
     except OSError as e:
+        registro.erro("espaco", "desfazer_falhou", errno=e.errno)
         raise Falha("Não deu para trazer de volta por aqui. Abra a lixeira e restaure por lá.") from e
+    registro.info("espaco", "desfazer_ok")
 
 
 def para_lixeira(caminho):
     """Devolve o que `desfazer` precisa, ou None se só der para restaurar pela lixeira."""
     if limpeza.e_remoto(caminho):
+        registro.aviso("espaco", "lixeira_recusado", motivo="remoto")
         raise Falha("Este arquivo está em uma pasta remota ou na nuvem. O Faxina não apaga arquivos remotos.")
     if not (os.path.realpath(os.path.dirname(caminho)) + os.sep).startswith(os.path.realpath(casa()) + os.sep):
+        registro.aviso("espaco", "lixeira_recusado", motivo="fora_home")
         raise Falha("Só dá para apagar arquivos da sua pasta pessoal.")
     if os.path.isdir(caminho) and not os.path.islink(caminho) and limpeza.tem_montagem(caminho):
+        registro.aviso("espaco", "lixeira_recusado", motivo="montagem")
         raise Falha("Há outro disco ou pasta montada aqui dentro. O Faxina não apaga pastas montadas.")
     if limpeza.e_protegido(caminho, config.protegidas()):
+        registro.aviso("espaco", "lixeira_recusado", motivo="protegido")
         raise Falha("Este arquivo está em uma pasta protegida nas Preferências.")
     antes = anotados_na_lixeira()
     r = rodar(["gio", "trash", "--", caminho], tempo=600)
     if os.path.lexists(caminho):
+        registro.erro("espaco", "lixeira_falhou", motivo="deixou_no_lugar", rc=r.returncode)
         raise Falha(resumo_erro(r))
-    return next(((n, caminho) for n in anotados_na_lixeira() - antes if de_onde(n) == caminho), None)
+    volta = next(((n, caminho) for n in anotados_na_lixeira() - antes if de_onde(n) == caminho), None)
+    registro.info("espaco", "para_lixeira_ok", reversivel=volta is not None)
+    return volta

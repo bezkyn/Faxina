@@ -9,7 +9,7 @@ import subprocess
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from . import arch, fontes
+from . import arch, fontes, registro
 from .fontes import Cancelado, Falha, resumo_erro
 
 OFICIAIS = ("ubuntu.com", "zorinos.com", "zorin.com", "debian.org", "linuxmint.com", "pop-os.org", "system76.com", "elementary.io", "neon.kde.org", "fedoraproject.org")
@@ -176,7 +176,9 @@ def listar(pasta=None):
         try:
             with open(arch.CONFIGURACAO, encoding="utf-8", newline="") as arq:
                 achados = interpretar_pacman(arq.read(), arch.CONFIGURACAO)
-        except (OSError, UnicodeError):
+        except (OSError, UnicodeError) as e:
+            registro.aviso("repositorios", "pacman_conf_ilegivel", erro=type(e).__name__,
+                           errno=getattr(e, "errno", None))
             return []
         return sorted(achados, key=lambda r: (r.oficial, r.nome.casefold()))
     pasta = pasta_padrao() if padrao else pasta
@@ -194,7 +196,9 @@ def listar(pasta=None):
             try:
                 with open(caminho, encoding="utf-8", newline="") as arq:
                     achados += funcao(arq.read(), caminho)
-            except (OSError, UnicodeError):
+            except (OSError, UnicodeError) as e:
+                registro.depurar("repositorios", "arquivo_ilegivel", arquivo=os.path.basename(caminho),
+                                 erro=type(e).__name__)
                 continue  # arquivo restrito ao administrador
     if padrao and fontes.base_fedora() and os.path.isdir(PASTA_DNF5):
         ids_etc = {r.detalhe for r in achados if r.arquivo.endswith(".repo")}
@@ -207,7 +211,9 @@ def listar(pasta=None):
                         if r.detalhe not in ids_etc:
                             r.oficial = True
                             achados.append(r)
-                except (OSError, UnicodeError):
+                except (OSError, UnicodeError) as e:
+                    registro.depurar("repositorios", "arquivo_ilegivel", arquivo=os.path.basename(caminho),
+                                     erro=type(e).__name__)
                     continue
     return sorted(achados, key=lambda r: (r.oficial, r.nome.casefold(), r.detalhe))
 
@@ -296,12 +302,25 @@ def novo_texto(repo, ligar):
 def alternar(repo, ligar, executar=("pkexec",)):
     if repo.oficial:
         raise Falha("Este repositório é oficial do sistema.")
+    arq = os.path.basename(repo.arquivo)
+    registro.info("repositorios", "alternar_inicio", arquivo=arq, ligar=bool(ligar))
     novo = novo_texto(repo, ligar)
     sha = [hashlib.sha256(t.encode()).hexdigest() for t in (repo.original, novo)]
+    env = dict(os.environ, LC_ALL="C.UTF-8", LANGUAGE="")
     r = subprocess.run([*executar, "/bin/sh", "-c", TROCAR, "faxina", repo.arquivo, *sha],
-                       input=novo.encode(), capture_output=True, check=False)
+                       input=novo.encode(), capture_output=True, env=env, timeout=None, check=False)
     if r.returncode == 126:
+        registro.info("repositorios", "alternar_cancelado", arquivo=arq, ligar=bool(ligar))
         raise Cancelado()
     if r.returncode != 0:
-        r.stderr, r.stdout = r.stderr.decode(errors="replace"), ""
+        err_txt = r.stderr.decode(errors="replace") if isinstance(r.stderr, (bytes, bytearray)) else (r.stderr or "")
+        classe = registro.classificar_pkexec(r.returncode, err_txt)
+        nivel = registro.AVISO if classe in ("negado", "sem_agente", "erro_polkit", "ausente") else registro.ERRO
+        registro.registrar(
+            nivel, "repositorios", "alternar_falhou",
+            arquivo=arq, ligar=bool(ligar), classe=classe, rc=r.returncode,
+            err=registro.extrair_erro(err_txt),
+        )
+        r.stderr, r.stdout = err_txt, ""
         raise Falha(resumo_erro(r) if r.stderr.strip() else "O arquivo mudou desde a leitura. Atualize e tente de novo.")
+    registro.info("repositorios", "alternar_ok", arquivo=arq, ligar=bool(ligar))

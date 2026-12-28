@@ -9,7 +9,7 @@ import shutil
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
-from . import fontes
+from . import fontes, registro
 
 CACHES_AUR = {"yay": "*", "paru": "clone/*", "pikaur": "pkg", "pamac": "*"}
 ARQUIVO_MORTO = "https://archive.archlinux.org/packages"
@@ -104,8 +104,8 @@ def listar(pasta="/usr/share/applications"):
     arquivos = {c: d for c, d in arquivos.items() if fontes.aparece_no_menu(d)}
     if not arquivos:
         return []
-    donos = dict(DONO.findall(fontes.rodar(["pacman", "-Qo", "--", *arquivos]).stdout))
-    todos, de_fora, apps = instalados(), set(nomes(fontes.rodar(["pacman", "-Qmq"]).stdout)), {}
+    donos = dict(DONO.findall(fontes.rodar(["pacman", "-Qo", "--", *arquivos], ok=(0, 1)).stdout))
+    todos, de_fora, apps = instalados(), set(nomes(fontes.rodar(["pacman", "-Qmq"], ok=(0, 1)).stdout)), {}
     # Um pacote pode trazer vários atalhos: fica o de nome de arquivo mais curto.
     for caminho in sorted(donos, key=lambda c: (len(c), c)):
         pacote = donos[caminho]
@@ -133,12 +133,14 @@ def prever(app):
     if app.id not in todos:
         return fontes.Previa(bloqueio="Este aplicativo já não está instalado.")
     if fontes.protegido(app.id):
+        registro.aviso("arch", "protegido", pacote=app.id)
         return fontes.Previa(bloqueio=f"A remoção levaria junto partes essenciais do sistema: {app.id}.")
     r = fontes.rodar(["pacman", "-Rc", "--print", "--print-format", "%n", "--", app.id])
     saem = [n for n in nomes(r.stdout) if n in todos]
     if r.returncode != 0 or app.id not in saem:
         return fontes.Previa(bloqueio="O sistema não conseguiu preparar a remoção. " + fontes.resumo_erro(r))
     if ruins := [p for p in saem if fontes.protegido(p)]:
+        registro.aviso("arch", "protegido_dep", pacote=app.id, deps=",".join(ruins[:5]))
         return fontes.Previa(bloqueio=f"A remoção levaria junto partes essenciais do sistema: {', '.join(ruins[:4])}.")
     listas = [todos[n] for n in saem if n != app.id and lista_do_sistema(todos[n])]
     manter = sorted({x for p in listas for x in p.pede if x in todos and todos[x].automatico} - set(saem))
@@ -148,8 +150,8 @@ def prever(app):
 def sobras():
     """[Pacote] que entraram como peça de outro e ninguém usa mais, com as peças deles."""
     atalhos = glob.glob("/usr/share/applications/*.desktop")
-    com_icone = set(nomes(fontes.rodar(["pacman", "-Qoq", "--", *atalhos]).stdout)) if atalhos else set()
-    orfaos = [n for n in nomes(fontes.rodar(["pacman", "-Qdtq"]).stdout) if n not in com_icone]
+    com_icone = set(nomes(fontes.rodar(["pacman", "-Qoq", "--", *atalhos], ok=(0, 1)).stdout)) if atalhos else set()
+    orfaos = [n for n in nomes(fontes.rodar(["pacman", "-Qdtq"], ok=(0, 1)).stdout) if n not in com_icone]
     if not orfaos:
         return []
     r = fontes.rodar(["pacman", "-Rs", "--print", "--print-format", "%n", "--", *orfaos])
@@ -157,7 +159,10 @@ def sobras():
         raise fontes.Falha("Não deu para conferir os pacotes que sobraram. " + fontes.resumo_erro(r))
     todos = instalados()
     saem = [todos[n] for n in nomes(r.stdout) if n in todos]
-    return [] if any(fontes.protegido(p.nome) for p in saem) else saem
+    if any(fontes.protegido(p.nome) for p in saem):
+        registro.aviso("arch", "sobras_protegido", qtd=len(saem))
+        return []
+    return saem
 
 
 # ----- pacotes guardados -----
@@ -192,24 +197,29 @@ def baixados_velhos():
     metodos = metodos_de_limpeza()
     # KeepCurrent sozinho pode remover a própria versão instalada.
     if "KeepInstalled" not in metodos or metodos - {"KeepInstalled", "KeepCurrent"}:
+        registro.aviso("arch", "cache_ignorado", motivo="clean_method")
         return []
     em_uso = {(p.nome, p.versao) for p in instalados().values()}
     if not em_uso:
+        registro.aviso("arch", "cache_ignorado", motivo="sem_instalados")
         return []
     if "KeepCurrent" in metodos:
         r = fontes.rodar(["pacman", "-Sl"])
         if r.returncode or r.stderr or not r.stdout.strip():
+            registro.aviso("arch", "cache_ignorado", motivo="pacman_sl_falhou", rc=r.returncode)
             return []
         for linha in r.stdout.splitlines():
             campos = linha.split()
             if len(campos) < 3:
+                registro.aviso("arch", "cache_ignorado", motivo="pacman_sl_formato")
                 return []
             em_uso.add((campos[1], campos[2]))
     achados = []
     for pasta in pastas_do_pacman():
         try:
             nomes = os.listdir(pasta)
-        except OSError:
+        except OSError as e:
+            registro.aviso("arch", "cache_ignorado", motivo="pasta_ilegivel", errno=e.errno)
             return []  # O pacman limpa todas as pastas. Não ofereça uma revisão incompleta.
         achados.extend(os.path.join(pasta, n) for n in nomes if ".pkg.tar" in n and not n.startswith(".")
                        and not n.endswith((".sig", ".part")) and partes_do_arquivo(n) not in em_uso)
@@ -225,6 +235,8 @@ def achar_guardado(p, pastas_pacman):
     for pasta in pastas:
         for c in sorted(glob.glob(f"{pasta}/{nome}.pkg.tar*")):
             if FIM_DE_PACOTE.search(c) and not c.endswith((".sig", ".part")) and os.path.isfile(c) and not os.path.islink(c):
+                if registro.depurando():
+                    registro.depurar("arch", "guardado_achado", pacote=p.nome, caminho=registro.sanitizar_texto(c))
                 return c
     return ""
 
@@ -250,8 +262,10 @@ def buscar_no_arquivo_morto(p, pasta):
         try:
             baixar(endereco + ".sig", destino + ".sig", 10**6)  # pequena: já diz se a versão existe
             baixar(endereco, destino)
+            registro.depurar("arch", "archive_ok", pacote=p.nome, ext=fim)
             return destino
-        except (OSError, ValueError):
+        except (OSError, ValueError) as e:
+            registro.depurar("arch", "archive_falhou", pacote=p.nome, ext=fim, erro=type(e).__name__)
             for c in (destino, destino + ".sig"):
                 if os.path.exists(c):
                     os.unlink(c)
@@ -275,6 +289,7 @@ def guardar(app, outros, pasta):
         elif not buscar_no_arquivo_morto(p, pasta):
             faltam.append(p.nome)
     if faltam:
+        registro.aviso("arch", "backup_faltam", pacote=app.id, qtd=len(faltam), faltam=",".join(faltam[:5]))
         raise fontes.Falha("Não achei uma cópia de: " + ", ".join(faltam[:5])
                            + ". Confira a internet. Os da AUR só dão para guardar se o yay ou o paru ainda tiver o arquivo que montou.")
     return {"versao": todos[app.id].versao, "automaticos": [p.nome for p in saem if p.automatico]}
@@ -287,7 +302,10 @@ def ja_instalado(caminho):
     if r.returncode != 0 or len(partes) != 2 or partes[0] not in (todos := instalados()):
         return False
     r = fontes.rodar(["vercmp", todos[partes[0]].versao, partes[1]])
-    return r.returncode == 0 and r.stdout.strip() in ("0", "1")
+    ok = r.returncode == 0 and r.stdout.strip() in ("0", "1")
+    if registro.depurando():
+        registro.depurar("arch", "ja_instalado", caminho=registro.sanitizar_texto(caminho), pacote=partes[0], instalado=ok)
+    return ok
 
 
 # ----- atualizações -----
@@ -305,11 +323,12 @@ def interpretar_novidades(saida, tamanhos=""):
 def novidades():
     """Usa uma lista separada. Baixar a lista do sistema sem atualizar em seguida é o que quebra um Arch."""
     if not shutil.which("checkupdates"):
-        r = fontes.rodar(["pacman", "-Qu"])
+        registro.depurar("arch", "fallback_checkupdates")
+        r = fontes.rodar(["pacman", "-Qu"], ok=(0, 1))
         return interpretar_novidades(r.stdout) if r.returncode in (0, 1) else []
     lugar = pasta_das_novidades()
     os.makedirs(os.path.dirname(lugar), mode=0o700, exist_ok=True)
-    r = fontes.rodar(["env", f"CHECKUPDATES_DB={lugar}", "checkupdates", "--nocolor"], tempo=180)
+    r = fontes.rodar(["env", f"CHECKUPDATES_DB={lugar}", "checkupdates", "--nocolor"], tempo=180, ok=(0, 2))
     if r.returncode in (0, 2):
         anotar_busca()
     if r.returncode == 2:  # nada novo
@@ -326,8 +345,8 @@ def anotar_busca():
         with open(pasta_das_novidades() + ".quando", "w", encoding="utf-8"):
             pass
         os.utime(pasta_das_novidades() + ".quando")
-    except OSError:
-        pass
+    except OSError as e:
+        registro.depurar("arch", "anotar_busca_falhou", errno=e.errno)
 
 
 def ultima_busca():
@@ -341,8 +360,12 @@ def ultima_busca():
 def falta_reiniciar(modulos="/usr/lib/modules"):
     """Atualizar o kernel apaga os módulos do que está em uso: até reiniciar, pendrive e Wi-Fi podem não funcionar."""
     try:
-        return bool(os.listdir(modulos)) and not os.path.isdir(os.path.join(modulos, os.uname().release))
-    except OSError:
+        falta = bool(os.listdir(modulos)) and not os.path.isdir(os.path.join(modulos, os.uname().release))
+        if falta:
+            registro.depurar("arch", "falta_reiniciar", release=os.uname().release)
+        return falta
+    except OSError as e:
+        registro.depurar("arch", "falta_reiniciar_erro", errno=e.errno)
         return False
 
 

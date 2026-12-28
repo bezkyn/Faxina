@@ -48,7 +48,7 @@ class Historico(Adw.Bin):
         while filho := self.corpo.get_first_child():
             self.corpo.remove(filho)
         if erro:
-            self.janela.anotar(erro)
+            self.janela.anotar(erro, origem="historico")
             self.estado.set_label("Não deu para ler o histórico.")
             self.estado.set_visible(True)
             return

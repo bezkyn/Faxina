@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-from . import appimage, limpeza, nix
+from . import appimage, limpeza, nix, registro
 from .fontes import Falha, resumo_erro, rodar, tamanho_legivel
 
 ID = "local.faxina.Faxina"
@@ -66,15 +66,23 @@ def _systemctl(*args):
 
 def definir(vez):
     if vez not in VEZES:
+        registro.info("lembrete", "definir", vez="nunca")
         if os.path.exists(os.path.join(pasta(), UNIDADE + ".timer")):
-            rodar(["systemctl", "--user", "disable", "--now", UNIDADE + ".timer"], tempo=30)
+            r = rodar(["systemctl", "--user", "disable", "--now", UNIDADE + ".timer"], tempo=30)
+            if r.returncode != 0:
+                registro.aviso("lembrete", "disable_falhou", rc=r.returncode, err=registro.extrair_erro(r.stderr, r.stdout))
             for fim in (".timer", ".service"):
                 if os.path.exists(c := os.path.join(pasta(), UNIDADE + fim)):
                     os.unlink(c)
-            rodar(["systemctl", "--user", "daemon-reload"], tempo=30)
+            r = rodar(["systemctl", "--user", "daemon-reload"], tempo=30)
+            if r.returncode != 0:
+                registro.aviso("lembrete", "daemon_reload_falhou", rc=r.returncode, err=registro.extrair_erro(r.stderr, r.stdout))
         return
-    if not programa():
+    alvo = programa()
+    if not alvo:
+        registro.aviso("lembrete", "definir_sem_programa", vez=vez)
         raise Falha("Para ter o lembrete, instale o Faxina no seu sistema. Aberto direto pelo Nix, ele não tem um endereço fixo.")
+    registro.info("lembrete", "definir", vez=vez, exec=registro.sanitizar_texto(alvo[-1]))
     os.makedirs(pasta(), exist_ok=True)
     for fim, conteudo in unidades(vez).items():
         with open(os.path.join(pasta(), UNIDADE + fim), "w", encoding="utf-8") as arq:
@@ -83,7 +91,8 @@ def definir(vez):
         _systemctl("daemon-reload")
         _systemctl("enable", UNIDADE + ".timer")
         _systemctl("restart", UNIDADE + ".timer")
-    except Falha:
+    except Falha as e:
+        registro.aviso("lembrete", "definir_rollback", vez=vez, err=registro.sanitizar_texto(str(e)))
         definir("nunca")
         raise
 
@@ -126,9 +135,22 @@ def avisar(soma, espera=2 * 3600):
 
 def principal():
     soma = quanto()
+    notificar = soma >= MINIMO
+    registro.info("lembrete", "principal", bytes=soma, notificar=notificar)
     print(f"Faxina: {tamanho_legivel(soma) or '0 MB'} para limpar")
-    if soma >= MINIMO and avisar(soma):
-        subprocess.Popen([*programa(), "--limpeza"], start_new_session=True)
+    if notificar:
+        try:
+            ver = avisar(soma)
+        except Exception as e:
+            registro.erro("lembrete", "avisar_falhou", exc=e)
+            raise
+        if ver:
+            cmd = [*programa(), "--limpeza"]
+            try:
+                subprocess.Popen(cmd, start_new_session=True)
+            except OSError as e:
+                registro.erro("lembrete", "abrir_falhou", exc=e, cmd=registro.sanitizar_cmd(cmd))
+                raise
     return 0
 
 
