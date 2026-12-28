@@ -22,7 +22,7 @@ from unittest import mock
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-from faxina import appimage, arch, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, instalador, lembrete, lentidao, limpeza, mapa, maquina, metadados, navegadores, nix, novaversao, orfas, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
+from faxina import appimage, arch, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, instalador, lembrete, lentidao, limpeza, mapa, maquina, metadados, navegadores, nix, novaversao, orfas, processos, registro, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
 
 
 def resposta(codigo=0, saida="", erro=""):
@@ -5192,7 +5192,7 @@ class PacotesOrfaos(unittest.TestCase):
             def falso_sem_uso(levantar=False):
                 return [(o, r, "N", "1", 10) for o, r in sorted(estado_fp)]
 
-            def falso_rodar_fp(cmd, tempo=None):
+            def falso_rodar_fp(cmd, tempo=None, **_):
                 chamadas_fp.append(cmd)
                 if "--system" in cmd:
                     estado_fp.discard(("system", "org.s.P/x86_64/1"))
@@ -5450,6 +5450,216 @@ class NixOS(unittest.TestCase):
             self.assertTrue(instalador.procure_por())
         with mock.patch.object(nix, "abre_appimage", return_value=True):
             self.assertTrue(instalador.serve_aqui(f.APPIMAGE))
+
+
+class TestesRegistro(unittest.TestCase):
+    def setUp(self):
+        self.t = tempfile.mkdtemp(prefix="faxina-reg-")
+        self.logs = os.path.join(self.t, "faxina", "logs")
+        registro.desligar()
+
+    def tearDown(self):
+        registro.desligar()
+        shutil.rmtree(self.t, ignore_errors=True)
+
+    def _ler_ativo(self):
+        with open(registro.caminho_atual(), encoding="utf-8") as arq:
+            return arq.read()
+
+    def test_permissoes_e_retencao_cinco_sessoes_e_lembrete_separado(self):
+        caminhos = []
+        for _ in range(7):
+            c = registro.iniciar_sessao(prefixo="sessao", limite=5, pasta=self.logs, nivel=registro.INFO)
+            caminhos.append(c)
+            registro.encerrar(0)
+        restantes = sorted(n for n in os.listdir(self.logs) if n.startswith("sessao-"))
+        self.assertEqual(len(restantes), 5)
+        self.assertEqual(os.path.basename(caminhos[-1]), restantes[-1])
+        self.assertEqual(os.stat(self.logs).st_mode & 0o777, 0o700)
+        self.assertEqual(os.stat(caminhos[-1]).st_mode & 0o777, 0o600)
+        # Execuções do lembrete não expulsam sessões interativas.
+        for _ in range(4):
+            registro.iniciar_sessao(prefixo="lembrete", limite=2, pasta=self.logs, nivel=registro.INFO)
+            registro.encerrar(0)
+        self.assertEqual(len([n for n in os.listdir(self.logs) if n.startswith("sessao-")]), 5)
+        self.assertEqual(len([n for n in os.listdir(self.logs) if n.startswith("lembrete-")]), 2)
+
+    def test_colisao_mesmo_segundo_tenta_sufixo_seq(self):
+        with mock.patch.object(registro.time, "strftime", return_value="20261228-120000"):
+            c1 = registro.iniciar_sessao(prefixo="sessao", limite=5, pasta=self.logs)
+            c2 = registro.iniciar_sessao(prefixo="sessao", limite=5, pasta=self.logs)
+        self.assertTrue(c1 and c2)
+        self.assertNotEqual(c1, c2)
+        self.assertTrue(registro.ativo())
+
+    def test_poda_nunca_remove_sessao_ativa_com_mtime_antigo(self):
+        for i in range(6):
+            c = registro.iniciar_sessao(prefixo="sessao", limite=5, pasta=self.logs)
+            if i < 5:
+                registro.encerrar(0)
+            else:
+                os.utime(c, (1000, 1000))
+                ativo = c
+        self.assertTrue(os.path.exists(ativo))
+        # Mesmo em nova abertura, a sessão recém-criada fica preservada.
+        with mock.patch.object(registro.time, "strftime", return_value="20200101-000000"):
+            nova = registro.iniciar_sessao(prefixo="sessao", limite=5, pasta=self.logs)
+        self.assertTrue(os.path.exists(nova))
+
+    def test_xdg_state_home_relativo_ignorado(self):
+        with mock.patch.dict(os.environ, {"HOME": self.t, "XDG_STATE_HOME": "relativo/logs"}):
+            self.assertEqual(registro.pasta_logs(), os.path.join(self.t, ".local", "state", "faxina", "logs"))
+        with mock.patch.dict(os.environ, {"HOME": self.t, "XDG_STATE_HOME": self.t + "/estado"}):
+            self.assertEqual(registro.pasta_logs(), os.path.join(self.t, "estado", "faxina", "logs"))
+
+    def test_symlink_no_diretorio_rejeitado_sem_excecao(self):
+        alvo = os.path.join(self.t, "real")
+        os.makedirs(alvo)
+        falso_faxina = os.path.join(self.t, "base", "faxina")
+        os.makedirs(os.path.dirname(falso_faxina))
+        os.symlink(alvo, falso_faxina)
+        c = registro.iniciar_sessao(prefixo="sessao", pasta=os.path.join(falso_faxina, "logs"))
+        self.assertEqual(c, "")
+        self.assertFalse(registro.ativo())
+        self.assertEqual(os.listdir(alvo), [])
+
+    def test_redacao_privacidade_e_scripts_e_credenciais(self):
+        real_home = os.path.join(self.t, "home_real")
+        link_home = os.path.join(self.t, "home_link")
+        os.makedirs(real_home)
+        os.symlink(real_home, link_home)
+        with mock.patch.dict(os.environ, {"HOME": link_home}):
+            registro._mods = None  # recalcula regexes para o HOME de teste
+            try:
+                amostra = (
+                    f"{link_home}/Documentos/ImpostoRenda.pdf "
+                    f"{link_home}/sub dir/NotaPrivada.txt "
+                    f"'{link_home}/Meus Docs/Planilha Secreta.xlsx' "
+                    f"file://{quote(real_home)}/Fotos/Ferias%20Segredo.jpg "
+                    "/run/media/ana/PenDrive/Privado.txt "
+                    "/run/user/1000/segredo.sock "
+                    "https://alice:senha123@repo.exemplo/a?token=abc123&sig=xyz "
+                    "Authorization: Bearer eyJ0eXAiOiJKV1Q "
+                    "--password=minhasenha"
+                )
+                saida = registro.sanitizar_texto(amostra, limite=2048)
+                for vazado in ("ImpostoRenda", "NotaPrivada", "sub dir", "Meus Docs", "Planilha Secreta", "Ferias", "Segredo", "PenDrive", "Privado", "senha123", "alice:", "abc123", "xyz", "eyJ0eXAi", "minhasenha", "/run/media/ana"):
+                    self.assertNotIn(vazado, saida)
+                self.assertIn(".pdf", saida)
+                self.assertIn(".txt", saida)
+                self.assertIn(".xlsx", saida)
+                self.assertIn(".jpg", saida)
+                cmd = registro.sanitizar_cmd(["pkexec", "/bin/sh", "-c", "echo segredo_super_longo", "--token", "tok999", "--bypass-check"], rotulo="limpeza")
+                self.assertNotIn("segredo_super_longo", cmd)
+                self.assertNotIn("tok999", cmd)
+                self.assertIn("script:limpeza:", cmd)
+                self.assertIn("--bypass-check", cmd)
+            finally:
+                registro._mods = None
+
+    def test_logfmt_escapa_controle_ansi_bidi_e_surrogates(self):
+        registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+        registro.info("teste", "escape", msg="a b=c \"d\" \\e\r\n\t\x1b[31m\u202efake\udc80\u2028z")
+        registro.encerrar(0)
+        texto = self._ler_ativo()
+        linhas = texto.splitlines()
+        self.assertEqual(len(linhas), 3)
+        linha = linhas[1]
+        for proibido in ("\r", "\t", "\x1b", "\u202e", "\u2028"):
+            self.assertNotIn(proibido, linha)
+        self.assertIn("\\n", linha)
+        self.assertIn("\\u001b", linha)
+        self.assertIn("\\u202e", linha)
+        self.assertIn("\\udc80", linha)
+
+    def test_preslice_e_extrair_erro_preserva_linha_fatal_e_fallback_stdout(self):
+        gigante = ("I: linha normal de progresso\n" * 400000) + "E: Unmet dependencies detected\n"
+        self.assertGreater(len(gigante), 10_000_000)
+        extraido = registro.extrair_erro(stderr=gigante)
+        self.assertIn("Unmet dependencies detected", extraido)
+        self.assertLessEqual(len(extraido), 1024)
+        fb = registro.extrair_erro(stderr="W: aviso inocente\n", stdout="ERROR: disco cheio no espelho\n")
+        self.assertIn("disco cheio no espelho", fb)
+
+    def test_classificar_pkexec_real_vs_sintetico(self):
+        self.assertEqual(registro.classificar_pkexec(0), "ok")
+        self.assertEqual(registro.classificar_pkexec(126, "Error executing command as another user: Request dismissed"), "cancelado")
+        self.assertEqual(registro.classificar_pkexec(127, "Error executing command as another user: Not authorized"), "negado")
+        self.assertEqual(registro.classificar_pkexec(127, "No authentication agent found."), "sem_agente")
+        self.assertEqual(registro.classificar_pkexec(127, "pkexec must be setuid root"), "erro_polkit")
+        self.assertEqual(registro.classificar_pkexec(127, "pkexec não está instalado", sintetico=True), "ausente")
+        self.assertEqual(registro.classificar_pkexec(124, "demorou", sintetico=True), "timeout")
+        self.assertEqual(registro.classificar_pkexec(1, "erro qualquer"), "falha")
+
+    def test_dedup_permite_escalonamento_e_despeja_suprimidos(self):
+        registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.AVISO)
+        for _ in range(10):
+            registro.aviso("emuso", "ler_falhou", exc=PermissionError(13, "sem permissao"), dedup="emuso_ler")
+        # Causa diferente não é suprimida.
+        registro.aviso("emuso", "ler_falhou", exc=TimeoutError("lento"), dedup="emuso_ler")
+        # Nível superior não é suprimido.
+        registro.erro("emuso", "ler_falhou", exc=PermissionError(13, "sem permissao"), dedup="emuso_ler")
+        registro.encerrar(0)
+        texto = self._ler_ativo()
+        self.assertIn("suprimidos=9", texto)
+        self.assertEqual(texto.count("ler_falhou "), 3)
+
+    def test_teto_max_bytes_e_enospc_e_epipe_stderr(self):
+        c = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+        with mock.patch.object(registro, "MAX_BYTES", 512):
+            for i in range(50):
+                registro.info("t", "carga", msg="x" * 100, i=i)
+        registro.encerrar(0)
+        self.assertLessEqual(os.path.getsize(c), 512)
+        # ENOSPC suspende sem exceção.
+        registro.desligar()
+        registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+        with mock.patch.object(registro.os, "write", side_effect=OSError(28, "No space left")):
+            registro.erro("t", "disco_cheio")
+        self.assertFalse(registro.ativo())
+        # EPIPE em stderr não desliga o arquivo.
+        registro.desligar()
+        c2 = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO, espelhar_stderr=True)
+
+        class StderrQuebrado:
+            def write(self, _):
+                raise BrokenPipeError(32, "Broken pipe")
+
+            def flush(self):
+                raise BrokenPipeError(32, "Broken pipe")
+
+        with mock.patch.object(registro.sys, "stderr", StderrQuebrado()):
+            registro.info("t", "apos_epipe")
+        registro.encerrar(0)
+        self.assertTrue(os.path.exists(c2))
+        with open(c2, encoding="utf-8") as arq:
+            self.assertIn("apos_epipe", arq.read())
+
+    def test_concorrencia_sem_deadlock_e_linhas_inteiras(self):
+        registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+
+        def trabalhador(tid):
+            for i in range(40):
+                registro.info("thr", "ev", tid=tid, i=i)
+
+        threads = [threading.Thread(target=trabalhador, args=(t,)) for t in range(12)]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join(timeout=5)
+            self.assertFalse(th.is_alive())
+        registro.encerrar(0)
+        linhas = self._ler_ativo().splitlines()
+        self.assertEqual(len(linhas), 12 * 40 + 2)
+        self.assertTrue(all(x.startswith("20") and " thr ev " in x for x in linhas[1:-1]))
+
+    def test_rodar_ok_esperado_nao_emite_aviso(self):
+        registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.AVISO)
+        with mock.patch.object(f.subprocess, "run", return_value=resposta(100, "pkg 2.0\n")):
+            r = f.rodar(["dnf5", "check-upgrade"], ok=(0, 100))
+        self.assertEqual(r.returncode, 100)
+        registro.encerrar(0)
+        self.assertNotIn("cmd_falhou", self._ler_ativo())
 
 
 if __name__ == "__main__":
