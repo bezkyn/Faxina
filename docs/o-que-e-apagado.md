@@ -61,9 +61,9 @@ Se a pasta pode ter senhas, e-mails, conversas ou jogos salvos, o Faxina avisa e
 
 ## Espaço
 
-Em **Outros discos**, você escolhe qual disco analisar. Dá para ver as pastas e os arquivos grandes, inclusive em discos que só permitem leitura. A análise ignora itens ocultos na raiz, pastas sem acesso e outros discos montados dentro do escolhido.
+Em **Outros discos**, você escolhe qual disco analisar. Dá para ver as pastas e os arquivos grandes, inclusive em discos que só permitem leitura. O mapa inclui os arquivos soltos na raiz. Itens ocultos na raiz, pastas sem acesso e outras montagens ficam fora dessa análise. Se o disco tem mais de um ponto de montagem, escolha outro local no resumo do disco.
 
-Em um disco gravável, **Revisar lixeira deste disco** abre a mesma confirmação da tela Limpeza, só com os itens daquela lixeira. Você escolhe o que apagar e pode sair sem alterar nada. Se o disco ou o item tiver mudado desde a revisão, o Faxina deixa o item no lugar.
+Em um disco gravável, **Revisar lixeira deste disco** abre a mesma confirmação da tela Limpeza, só com os itens daquela lixeira. Use **Ver mais** para conferir itens que ficaram fora da primeira lista. Se o disco ou o conteúdo dos itens tiver mudado desde a revisão, o Faxina preserva o que mudou. O tamanho mostrado é uma estimativa. A conta da lixeira externa desconsidera arquivos com outros links físicos.
 
 Só sai arquivo da sua pasta pessoal, um por um, sempre com confirmação e sempre para a lixeira. Dá para desfazer na hora.
 
@@ -84,6 +84,12 @@ O backup já vem marcado:
 | AUR | O arquivo que o yay ou o paru montou, se ainda existir | Do jeito que estava |
 | Flatpak e Snap | De onde veio e os dados que seriam apagados | Baixa a versão atual e devolve os dados |
 | AppImage e locais | O arquivo e o atalho | Do jeito que estava |
+
+Ao abrir um AppImage em **Aplicativos**, use **Escolher pasta** na confirmação para guardá-lo em outro disco local. A tela mostra o espaço disponível e o caminho final. Depois de guardar em um destino personalizado, o arquivo de origem continua no lugar e o atalho aparece em Aplicativos. **Ver em Espaço** leva à análise do volume, quando ele aparece em Outros discos.
+
+Se faltar espaço para extrair um arquivo compactado, escolha outra pasta para a extração temporária. Pacotes do sistema são instalados nos caminhos do próprio gerenciador de pacotes.
+
+Os novos backups de AppImages registram o volume original. Conecte o mesmo disco para restaurar. Para cópias antigas, o Faxina só restaura automaticamente destinos na montagem atual da pasta pessoal.
 
 Se o backup falhar, a remoção para e você decide. Quando você restaura um aplicativo por completo, o backup dele é apagado.
 
