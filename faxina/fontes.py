@@ -15,7 +15,7 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 
-from . import arch, nix
+from . import arch, nix, registro
 
 DEB, RPM, PACMAN, FLATPAK, SNAP, APPIMAGE, LOCAL = "deb", "rpm", "pacman", "flatpak", "snap", "appimage", "local"
 SISTEMA = (DEB, RPM, PACMAN)
@@ -153,32 +153,89 @@ class Previa:
     manter: list = field(default_factory=list)  # pacman: peças que não podem passar por sobra depois
 
 
-def rodar(args, tempo=60, pasta=None):
+def _logar_cmd(args, r, ms, ok=(0,), *, sintetico=False, erros_cortados=0):
+    eh_pkexec = bool(args) and os.path.basename(str(args[0])) == "pkexec"
+    if r.returncode in ok:
+        if registro.depurando() and ms >= 500:
+            registro.depurar("fontes", "cmd_lento", cmd=registro.sanitizar_cmd(args), rc=r.returncode, ms=ms)
+        return
+    if eh_pkexec:
+        classe = registro.classificar_pkexec(r.returncode, r.stderr, sintetico=sintetico)
+        if classe == "cancelado":
+            registro.info("fontes", "pkexec_cancelado", cmd=registro.sanitizar_cmd(args), ms=ms)
+            return
+        nivel = registro.ERRO if sintetico and classe == "timeout" else registro.AVISO if classe in ("negado", "sem_agente", "erro_polkit", "ausente") else registro.ERRO
+        registro.registrar(
+            nivel, "fontes", "pkexec_falhou",
+            classe=classe, cmd=registro.sanitizar_cmd(args), rc=r.returncode, ms=ms,
+            err=registro.extrair_erro(r.stderr, r.stdout),
+            cortados=erros_cortados or None,
+        )
+        return
+    nivel = registro.ERRO if sintetico and r.returncode == 124 else registro.AVISO
+    campos = {
+        "cmd": registro.sanitizar_cmd(args),
+        "rc": r.returncode,
+        "ms": ms,
+        "err": registro.extrair_erro(r.stderr, r.stdout),
+    }
+    if sintetico:
+        campos["motivo"] = "timeout" if r.returncode == 124 else "ausente" if r.returncode == 127 else "negado"
+    if erros_cortados:
+        campos["cortados"] = erros_cortados
+    registro.registrar(nivel, "fontes", "cmd_falhou", **campos)
+
+
+def rodar(args, tempo=60, pasta=None, ok=(0,)):
     env = dict(os.environ, LC_ALL="C.UTF-8", LANGUAGE="")
+    t0 = time.monotonic()
     try:
-        return subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                              errors="replace", env=env, timeout=tempo, cwd=pasta)
-    except (FileNotFoundError, PermissionError):
-        return subprocess.CompletedProcess(args, 127, "", f"{args[0]} não está instalado")
+        r = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           errors="replace", env=env, timeout=tempo, cwd=pasta)
+        ms = int((time.monotonic() - t0) * 1000)
+        _logar_cmd(args, r, ms, ok=ok)
+        return r
+    except FileNotFoundError:
+        r = subprocess.CompletedProcess(args, 127, "", f"{args[0]} não está instalado")
+        _logar_cmd(args, r, int((time.monotonic() - t0) * 1000), ok=ok, sintetico=True)
+        return r
+    except PermissionError:
+        r = subprocess.CompletedProcess(args, 127, "", f"sem permissão para executar {args[0]}")
+        ms = int((time.monotonic() - t0) * 1000)
+        registro.aviso("fontes", "cmd_sem_permissao", cmd=registro.sanitizar_cmd(args), rc=127, ms=ms)
+        return r
     except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(args, 124, "", f"{args[0]} demorou demais para responder")
+        r = subprocess.CompletedProcess(args, 124, "", f"{args[0]} demorou demais para responder")
+        _logar_cmd(args, r, int((time.monotonic() - t0) * 1000), ok=ok, sintetico=True)
+        return r
 
 
-def rodar_vivo(args, ao_ler):
+def rodar_vivo(args, ao_ler, ok=(0,)):
     """Como `rodar`, mas entrega cada linha assim que ela sai."""
     env, ultimas = dict(os.environ, LC_ALL="C.UTF-8", LANGUAGE=""), collections.deque(maxlen=40)
+    t0 = time.monotonic()
     with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as erros:
         try:
             p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=erros, text=True, errors="replace", env=env)
-        except (FileNotFoundError, PermissionError):
-            return subprocess.CompletedProcess(args, 127, "", f"{args[0]} não está instalado")
+        except FileNotFoundError:
+            r = subprocess.CompletedProcess(args, 127, "", f"{args[0]} não está instalado")
+            _logar_cmd(args, r, int((time.monotonic() - t0) * 1000), ok=ok, sintetico=True)
+            return r
+        except PermissionError:
+            r = subprocess.CompletedProcess(args, 127, "", f"sem permissão para executar {args[0]}")
+            registro.aviso("fontes", "cmd_sem_permissao", cmd=registro.sanitizar_cmd(args), rc=127, ms=int((time.monotonic() - t0) * 1000))
+            return r
         with p.stdout:
             for linha in p.stdout:
                 if not ao_ler(linha):
                     ultimas.append(linha)
         codigo = p.wait()
         erros.seek(0)
-        return subprocess.CompletedProcess(args, codigo, "".join(ultimas), erros.read()[-8000:])
+        bruto_erros = erros.read()
+        cortados = max(0, len(bruto_erros) - 8000)
+        r = subprocess.CompletedProcess(args, codigo, "".join(ultimas), bruto_erros[-8000:])
+        _logar_cmd(args, r, int((time.monotonic() - t0) * 1000), ok=ok, erros_cortados=cortados)
+        return r
 
 
 @functools.lru_cache(maxsize=None)
@@ -368,7 +425,7 @@ def listar_deb(pasta="/usr/share/applications"):
     arquivos = {c: d for c, d in arquivos.items() if aparece_no_menu(d)}
     if not arquivos or not shutil.which("dpkg-query"):
         return []
-    donos = interpretar_donos(rodar(["dpkg-query", "-S", *arquivos]).stdout)
+    donos = interpretar_donos(rodar(["dpkg-query", "-S", *arquivos], ok=(0, 1)).stdout)
     apps = {}
     # Um pacote pode trazer vários atalhos: fica o de nome de arquivo mais curto.
     for caminho in sorted(donos, key=lambda c: (len(c), c)):
@@ -426,7 +483,7 @@ def listar_rpm(pasta="/usr/share/applications"):
     lista_caminhos = list(arquivos)
     donos = interpretar_donos_rpm(
         lista_caminhos,
-        rodar(["rpm", "-qf", "--qf", "[%{FILENAMES}\x1f%{=NAME}\x1e]", "--", *lista_caminhos]).stdout,
+        rodar(["rpm", "-qf", "--qf", "[%{FILENAMES}\x1f%{=NAME}\x1e]", "--", *lista_caminhos], ok=(0, 1)).stdout,
     )
     apps = {}
     for caminho in sorted(donos, key=lambda c: (len(c), c)):
@@ -648,7 +705,7 @@ def prever(app):
     if app.tipo == PACMAN:
         return arch.prever(app)
     if app.tipo == RPM:
-        r = rodar(["dnf5", "remove", "--assumeno", "--", app.id])
+        r = rodar(["dnf5", "remove", "--assumeno", "--", app.id], ok=(0, 1))
         texto = (r.stdout or "") + "\n" + (r.stderr or "")
         abortado = r.returncode == 1 and "Operation aborted by the user" in texto
         if r.returncode != 0 and not abortado:
@@ -730,17 +787,17 @@ def comando(app, apagar_dados=False, manter=()):
 
 def ainda_instalado(app):
     if app.tipo == DEB:
-        r = rodar(["dpkg-query", "-W", "-f=${db:Status-Status}", app.id])
+        r = rodar(["dpkg-query", "-W", "-f=${db:Status-Status}", app.id], ok=(0, 1))
         return r.returncode == 0 and r.stdout.strip() == "installed"
     if app.tipo == RPM:
-        return rodar(["rpm", "-q", "--", app.id]).returncode == 0
+        return rodar(["rpm", "-q", "--", app.id], ok=(0, 1)).returncode == 0
     if app.tipo == PACMAN:
         return app.id in arch.instalados()
     if app.tipo == FLATPAK:
         escopo = f"--{app.escopo}" if app.escopo in ("user", "system") else f"--installation={app.escopo}"
-        return rodar(["flatpak", "info", escopo, app.id]).returncode == 0
+        return rodar(["flatpak", "info", escopo, app.id], ok=(0, 1)).returncode == 0
     if app.tipo == SNAP:
-        return rodar(["snap", "list", app.id]).returncode == 0
+        return rodar(["snap", "list", app.id], ok=(0, 1)).returncode == 0
     return os.path.exists(app.id)
 
 
@@ -779,16 +836,23 @@ def resumo_erro(r):
 def remover(app, apagar_dados=False, esperados=None):
     """Remove e confere o resultado. `esperados` é a lista que a pessoa viu na confirmação."""
     agora = None
+    alvo = app.id if app.tipo in (*SISTEMA, FLATPAK, SNAP) else registro.sanitizar_texto(app.id, limite=120)
     if app.tipo in SISTEMA:
         agora = prever(app)
         if agora.bloqueio:
+            registro.aviso("fontes", "remover_bloqueado", tipo=app.tipo, app_id=alvo, motivo=agora.bloqueio)
             raise Falha(agora.bloqueio)
         if set(agora.outros) - set(esperados or []):
+            registro.aviso("fontes", "remover_drift", tipo=app.tipo, app_id=alvo)
             raise Falha("Os pacotes mudaram desde a confirmação. Tente de novo.")
-    r = rodar(comando(app, apagar_dados, agora.manter if agora else ()), tempo=None)
+    registro.info("fontes", "remover_inicio", tipo=app.tipo, app_id=alvo, apagar_dados=bool(apagar_dados))
+    r = rodar(comando(app, apagar_dados, agora.manter if agora else ()), tempo=None, ok=(0, 126) if app.tipo in (*SISTEMA, SNAP) else (0,))
     if app.tipo in (*SISTEMA, SNAP) and r.returncode == 126:
+        registro.info("fontes", "remover_cancelado", tipo=app.tipo, app_id=alvo)
         raise Cancelado()
     if r.returncode != 0:
         raise Falha(resumo_erro(r))
     if ainda_instalado(app):
+        registro.erro("fontes", "remover_ainda_instalado", tipo=app.tipo, app_id=alvo)
         raise Falha("O comando terminou, mas o aplicativo continua instalado.")
+    registro.info("fontes", "remover_ok", tipo=app.tipo, app_id=alvo)

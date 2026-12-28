@@ -5,6 +5,8 @@ import threading
 
 import gi
 
+from . import registro
+
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Gsk", "4.0")
@@ -172,14 +174,25 @@ def linhas(caixa):
 
 def em_segundo_plano(tarefa, pronto):
     """Roda `tarefa` fora da interface e entrega (resultado, erro) de volta a ela."""
+    nome = getattr(tarefa, "__qualname__", "") or getattr(tarefa, "__name__", "")
+
     def fio():
         try:
             resultado, erro = tarefa(), None
         except Exception as e:  # noqa: BLE001
             resultado, erro = None, e
+            tipo = type(e).__name__
+            if tipo == "Falha":
+                registro.depurar("segundo_plano", "falha", tarefa=nome, msg=str(e))
+            elif tipo != "Cancelado":
+                registro.erro("segundo_plano", "excecao", tarefa=nome, exc=e)
 
         def entregar():
-            pronto(resultado, erro)
+            try:
+                pronto(resultado, erro)
+            except Exception as e:
+                registro.critico("ui", "callback_falhou", tarefa=nome, exc=e)
+                raise
             return GLib.SOURCE_REMOVE
         GLib.idle_add(entregar)
     threading.Thread(target=fio, daemon=True).start()
