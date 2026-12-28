@@ -38,7 +38,8 @@ MAX_CAMPO_ERR = 1024
 MAX_TB = 4096
 
 _FLAGS_SEGREDOS = frozenset({
-    "--token", "--pass", "--password", "--secret", "--apikey", "--api-key", "--auth", "-p",
+    "--token", "--pass", "--passwd", "--password", "--secret", "--key",
+    "--apikey", "--api-key", "--auth", "--sig", "--signature", "-p",
 })
 _MARCADORES_ERRO = (
     "E:", "E ", "error:", "ERROR:", "FATAL", "Conflicting", "Not authorized",
@@ -69,19 +70,20 @@ _inicio_mono = time.monotonic()
 _encerrado = False
 _dedup = collections.OrderedDict()  # chave -> [inicio_janela, contagem_suprimidos, origem, evento, nivel]
 _passos = collections.deque(maxlen=CAP_BREADCRUMBS)
-_mods = None  # (re, hashlib, urllib.parse, regexes compilados) carregados sob demanda
+_autoabrir_lock = threading.Lock()
+_mods = None  # (home_chave, re, hashlib, regexes compilados) carregados sob demanda
 
 
 def _carregar_regex():
     """Importa `re`, `hashlib` e `urllib.parse` somente quando há texto real para sanitizar."""
     global _mods
-    if _mods is not None:
+    home_bruto = os.environ.get("HOME") or os.path.expanduser("~")
+    if _mods is not None and _mods[0] == home_bruto:
         return _mods
     import hashlib
     import re
     import urllib.parse
 
-    home_bruto = os.environ.get("HOME") or os.path.expanduser("~")
     candidatos = set()
     for base in (home_bruto, os.path.realpath(home_bruto) if home_bruto else ""):
         b = base.rstrip("/")
@@ -94,48 +96,71 @@ def _carregar_regex():
     homes_ord = sorted(candidatos, key=len, reverse=True)
     # Não mescla dois caminhos ou URLs separados por espaço (lookahead negativo após espaço).
     sep_cont = r"(?!(?:/|[A-Za-z][A-Za-z0-9+.-]*://))"
+    # Segmentos intermediários com até 4 palavras separadas por espaço antes de `/` ou extensão final.
+    seg_espaco = rf"(?:(?:\s+{sep_cont}[^\s'\"<>)\],;|/]+){{0,4}}/[^\s'\"<>)\],;|]*)"
+    ext_espaco = rf"(?:(?:\s+{sep_cont}[^\s'\"<>)\],;|/]+){{1,4}}\.[A-Za-z0-9]{{1,8}}(?=$|[\s'\"<>)\],;|]))"
     if homes_ord:
-        homes_alt = "|".join(re.escape(h) for h in homes_ord)
+        homes_alt_parts = []
+        for h in homes_ord:
+            esc_h = re.escape(h).replace(r"/", r"/+")
+            homes_alt_parts.append(esc_h)
+            # Cobre caminhos percent-encoded (%2F / %2f / %252F / %252f).
+            for enc in (urllib.parse.quote(h, safe=""), urllib.parse.quote(urllib.parse.quote(h, safe=""), safe="")):
+                if enc != h:
+                    part = re.escape(enc)
+                    for pat, rep in ((r"%252F", r"%252[Ff]"), (r"%2F", r"%2[Ff]")):
+                        part = part.replace(pat, rep)
+                    homes_alt_parts.append(part)
+        homes_alt = "|".join(dict.fromkeys(homes_alt_parts))
         # 1. Caminhos entre aspas (preserva espaços em pastas/arquivos, ex.: OSError, repr).
-        re_home_q = re.compile(rf"(['\"])((?:file://)?(?:{homes_alt})(?:/(?:(?!\1)[^\r\n])*)?)\1")
-        # 2. Caminhos sem aspas (permite espaço seguido de segmento relativo com `/`, sem engolir novo caminho/URL).
+        re_home_q = re.compile(rf"(['\"])((?:file://)?(?:{homes_alt})(?:(?:/|%2[Ff]|%252[Ff])(?:(?!\1)[^\r\n])*)?)\1")
+        # 2. Caminhos sem aspas (sem quantificadores aninhados: inclui %2F/%252F, // e espaços até `/` ou extensão).
         re_home = re.compile(
-            rf"(?:file://)?(?:{homes_alt})(?:/[^\s'\"<>)\],;|]+)*(?:\s+{sep_cont}[^\s'\"<>)\],;|/]+/[^\s'\"<>)\],;|]*)*(?=$|[\s'\"<>)\],;|])"
+            rf"(?:file://)?(?:{homes_alt})(?:(?:/+|%2[Ff]|%252[Ff])[^\s'\"<>)\],;|]*)?"
+            rf"(?:{seg_espaco}|{ext_espaco})?(?=$|[\s'\"<>)\],;|])"
         )
     else:
         re_home_q = None
         re_home = None
     re_run_media_q = re.compile(r"(['\"])((?:file://)?/run/media/[^/\r\n]+(?:/(?:(?!\1)[^\r\n])*)?)\1")
     re_run_media = re.compile(
-        rf"(?:file://)?/run/media/[^/\s'\"<>)\],;|]+(?:/[^\s'\"<>)\],;|]+)*(?:\s+{sep_cont}[^\s'\"<>)\],;|/]+/[^\s'\"<>)\],;|]*)*"
+        rf"(?:file://)?/run/media/[^/\s'\"<>)\],;|]+(?:/+[^\s'\"<>)\],;|]*)?(?:{seg_espaco}|{ext_espaco})?"
     )
     re_run_user_q = re.compile(r"(['\"])((?:file://)?/run/user/\d+(?:/(?:(?!\1)[^\r\n])*)?)\1")
     re_run_user = re.compile(
-        rf"(?:file://)?/run/user/\d+(?:/[^\s'\"<>)\],;|]+)*(?:\s+{sep_cont}[^\s'\"<>)\],;|/]+/[^\s'\"<>)\],;|]*)*"
+        rf"(?:file://)?/run/user/\d+(?:/+[^\s'\"<>)\],;|]*)?(?:{seg_espaco}|{ext_espaco})?"
     )
-    re_url_cred = re.compile(r"(://)[^/\s@'\"<>]+@")
+    re_url_cred = re.compile(r"(://)[^\s/'\"<>]+@")
     re_kv_segredo = re.compile(
-        r"(?i)\b(token|key|secret|password|passwd|sig|signature|auth|apikey|api_key)(=)([^&\s'\"<>]+)"
+        r"(?i)(?<![A-Za-z0-9_-])([A-Za-z0-9_-]*(?:token|key|secret|password|passwd|sig|signature|auth|apikey|api[-_]key)=)([^&\s'\"<>]+)"
     )
-    re_bearer = re.compile(r"(?i)\b(Bearer)\s+\S+")
-    re_flag_segredo = re.compile(r"(?i)(--(?:token|pass|password|secret|key|apikey|api-key|auth)=)(\S+)")
+    re_json_segredo = re.compile(
+        r'(?i)("(?:[A-Za-z0-9_-]*(?:token|key|secret|password|passwd|sig|signature|apikey|api[-_]key))"\s*:\s*")([^"]+)(")'
+    )
+    re_bearer = re.compile(r"(?i)\b(Bearer|Basic)\s+\S+")
+    re_x_api_key = re.compile(r"(?i)(X-API-Key:\s*)(\S+)")
+    re_flag_segredo = re.compile(r"(?i)(--(?:token|pass|passwd|password|secret|key|apikey|api-key|auth|sig|signature)=)(\S+)")
+    re_shell_inline = re.compile(r"(?i)(^|\s)((?:/\S+/)?(?:sh|bash|dash))(\s+(?:-[a-zA-Z]+\s+){0,4}-[a-zA-Z]*c\s+)(.+)")
     re_chave = re.compile(r"[^a-z0-9_]+")
-    re_ext = re.compile(r"^[A-Za-z0-9]{1,8}$")
+    re_ext = re.compile(r"^[A-Za-z0-9]{1,8}\Z")
+    re_prefixo = re.compile(r"^[A-Za-z0-9_-]{1,32}\Z")
+    re_glib_dom = re.compile(r"\):\s+([^\s:]+)-(?:WARNING|CRITICAL|ERROR)\s+\*\*:")
     _mods = (
-        re, hashlib, re_home_q, re_home, re_run_media_q, re_run_media,
-        re_run_user_q, re_run_user, re_url_cred, re_kv_segredo, re_bearer,
-        re_flag_segredo, re_chave, re_ext,
+        home_bruto, re, hashlib, re_home_q, re_home, re_run_media_q, re_run_media,
+        re_run_user_q, re_run_user, re_url_cred, re_kv_segredo, re_json_segredo,
+        re_bearer, re_x_api_key, re_flag_segredo, re_shell_inline,
+        re_chave, re_ext, re_prefixo, re_glib_dom,
     )
     return _mods
 
 
 def _hash8(texto):
-    _, hashlib, *_ = _carregar_regex()
+    hashlib = _carregar_regex()[2]
     return hashlib.sha256(texto.encode("utf-8", errors="backslashreplace")).hexdigest()[:8]
 
 
 def _redigir_bruto(bruto, rotulo):
-    re_ext = _carregar_regex()[-1]
+    re_ext = _carregar_regex()[17]
     bruto = bruto.removeprefix("file://")
     # Não preserva nome do arquivo nem da pasta pessoal; preserva apenas hash curto e extensão segura.
     base = os.path.basename(bruto.rstrip("/"))
@@ -162,13 +187,73 @@ def _pre_fatiar(texto):
     if len(texto) <= MAX_PRESLICE:
         return texto
     cabeca = texto[:HEAD_PRESLICE]
-    cauda = texto[-TAIL_PRESLICE:]
-    # Alinha início da cauda na próxima quebra de linha para não partir um caminho sensível ao meio.
-    pos = cauda.find("\n")
-    if 0 <= pos < 512:
-        cauda = cauda[pos + 1:]
+    corte_ini = len(texto) - TAIL_PRESLICE
+    # Alinha início da cauda para trás ou para frente na fronteira de linha/espaço, evitando partir um caminho.
+    pos_nl = texto.rfind("\n", max(HEAD_PRESLICE, corte_ini - 1024), corte_ini + 1)
+    if pos_nl >= HEAD_PRESLICE:
+        cauda = texto[pos_nl + 1:]
+    else:
+        cauda = texto[corte_ini:]
+        pos = cauda.find("\n")
+        if 0 <= pos < 512:
+            cauda = cauda[pos + 1:]
+        else:
+            pos_sp = cauda.find(" ")
+            if 0 <= pos_sp < 512:
+                cauda = cauda[pos_sp + 1:]
+            else:
+                pos_ws = texto.rfind(" ", max(HEAD_PRESLICE, corte_ini - 1024), corte_ini + 1)
+                if pos_ws >= HEAD_PRESLICE:
+                    cauda = texto[pos_ws + 1:]
+    # Se ainda assim um caminho sensível atravessar a fronteira (ex.: linha única sem espaços), recua para incluí-lo.
+    home = (os.environ.get("HOME") or "").rstrip("/")
+    cauda_ini = len(texto) - len(cauda)
+    for marcador in (home, "/run/media/", "/run/user/"):
+        if not marcador:
+            continue
+        pos_m = texto.rfind(marcador, max(HEAD_PRESLICE, cauda_ini - 256), cauda_ini + len(marcador))
+        if pos_m >= HEAD_PRESLICE and pos_m < cauda_ini:
+            cauda = texto[pos_m:]
+            cauda_ini = pos_m
+        pos_h = cabeca.rfind(marcador, max(0, len(cabeca) - len(marcador) - 16))
+        if pos_h >= 0 and pos_h + len(marcador) >= len(cabeca) - 16:
+            cabeca = cabeca[:pos_h]
     cortados = len(texto) - len(cabeca) - len(cauda)
     return f"{cabeca}\n...[cortado:{cortados}]...\n{cauda}"
+
+
+def _cortar_bytes_escapados(texto, limite_bytes):
+    """Limita `texto` garantindo que a representação escapada em `logfmt` não passe de `limite_bytes` bytes."""
+    if limite_bytes <= 0 or not texto:
+        return ""
+    total = 0
+    for idx, ch in enumerate(texto):
+        c = ord(ch)
+        if ch in ("\\", '"', "\n", "\r", "\t"):
+            tam = 2
+        elif (
+            c < 0x20
+            or (0x7F <= c <= 0x9F)
+            or c in (0x061C, 0x180E, 0xFEFF)
+            or (0x200B <= c <= 0x200F)
+            or (0x2028 <= c <= 0x202E)
+            or (0x2060 <= c <= 0x2064)
+            or (0x2066 <= c <= 0x2069)
+            or (0xD800 <= c <= 0xDFFF)
+        ):
+            tam = 6
+        elif c < 0x80:
+            tam = 1
+        elif c < 0x800:
+            tam = 2
+        elif c < 0x10000:
+            tam = 3
+        else:
+            tam = 4
+        if total + tam > limite_bytes:
+            return texto[:idx]
+        total += tam
+    return texto
 
 
 def sanitizar_texto(texto, limite=MAX_CAMPO_ERR):
@@ -180,9 +265,9 @@ def sanitizar_texto(texto, limite=MAX_CAMPO_ERR):
     # Limita antes de aplicar regex para evitar picos de CPU/RAM.
     s = _pre_fatiar(texto)
     (
-        _, _, re_home_q, re_home, re_run_media_q, re_run_media,
-        re_run_user_q, re_run_user, re_url_cred, re_kv_segredo, re_bearer,
-        re_flag_segredo, _, _,
+        _, _, _, re_home_q, re_home, re_run_media_q, re_run_media,
+        re_run_user_q, re_run_user, re_url_cred, re_kv_segredo, re_json_segredo,
+        re_bearer, re_x_api_key, re_flag_segredo, _, _, _, _, _,
     ) = _carregar_regex()
     if re_home_q is not None:
         s = re_home_q.sub(lambda m: _substituir_caminho_aspas(m, "~"), s)
@@ -193,16 +278,21 @@ def sanitizar_texto(texto, limite=MAX_CAMPO_ERR):
     s = re_run_user_q.sub(lambda m: _substituir_caminho_aspas(m, "/run/user"), s)
     s = re_run_user.sub(lambda m: _substituir_caminho(m, "/run/user"), s)
     s = re_url_cred.sub(r"\1***@", s)
-    s = re_kv_segredo.sub(r"\1\2***", s)
+    s = re_json_segredo.sub(r"\1***\3", s)
+    s = re_kv_segredo.sub(r"\1***", s)
     s = re_bearer.sub(r"\1 ***", s)
+    s = re_x_api_key.sub(r"\1***", s)
     s = re_flag_segredo.sub(r"\1***", s)
-    if limite > 0 and len(s) > limite:
-        omitidos = len(s) - limite
-        sufixo = f"...[+{omitidos}]"
-        if limite > len(sufixo):
-            s = s[:limite - len(sufixo)] + sufixo
-        else:
-            s = s[:limite]
+    if limite > 0:
+        if len(s) > limite:
+            omitidos = len(s) - limite
+            sufixo = f"...[+{omitidos}]"
+            s = s[:limite - len(sufixo)] + sufixo if limite > len(sufixo) else s[:limite]
+        cortado = _cortar_bytes_escapados(s, limite)
+        if len(cortado) < len(s):
+            omitidos = len(s) - len(cortado)
+            sufixo = f"...[+{omitidos}]"
+            s = _cortar_bytes_escapados(cortado, max(0, limite - len(sufixo))) + sufixo if limite > len(sufixo) else cortado
     return s
 
 
@@ -235,10 +325,20 @@ def sanitizar_cmd(args, rotulo=""):
     """Resume um comando de forma segura: esconde scripts inline e caminhos pessoais, mascara segredos."""
     if not args:
         return ""
-    if isinstance(args, (str, bytes)):
-        return sanitizar_texto(args if isinstance(args, str) else args.decode("utf-8", errors="replace"), limite=256)
-    partes = [str(a) for a in args]
-    # Resume scripts inline passados a `sh -c` / `pkexec /bin/sh -c`.
+    re_shell_inline = _carregar_regex()[15]
+    if isinstance(args, (str, bytes, bytearray)):
+        txt = args if isinstance(args, str) else bytes(args).decode("utf-8", errors="surrogateescape")
+        tag = rotulo or "inline"
+        txt = re_shell_inline.sub(
+            lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}script:{tag}:{_hash8(m.group(4))}:{len(m.group(4).encode('utf-8', errors='replace'))}B",
+            txt,
+        )
+        return sanitizar_texto(txt, limite=256)
+    partes = [
+        bytes(a).decode("utf-8", errors="surrogateescape") if isinstance(a, (bytes, bytearray)) else str(a)
+        for a in args
+    ]
+    # Resume scripts inline passados a `sh -c` / `-ec` / `-lc` / `-e -c` / `pkexec /bin/sh -c`.
     out = []
     i = 0
     mascarar_proximo = False
@@ -250,18 +350,33 @@ def sanitizar_cmd(args, rotulo=""):
             i += 1
             continue
         base = os.path.basename(p)
-        if base in ("sh", "bash", "dash") and i + 2 < len(partes) and partes[i + 1] == "-c":
-            script = partes[i + 2]
-            tag = rotulo or "inline"
+        if base in ("sh", "bash", "dash"):
             out.append(base)
-            out.append("-c")
-            out.append(f"script:{tag}:{_hash8(script)}:{len(script.encode('utf-8', errors='replace'))}B")
-            i += 3
-            # Preserva argumentos posicionais seguintes sanitizados (nome do programa + contagem ou tokens).
+            j = i + 1
+            achou_c = False
+            while j < len(partes) and partes[j].startswith("-") and len(partes[j]) > 1 and partes[j][1:].isalpha():
+                out.append(partes[j])
+                if "c" in partes[j][1:]:
+                    achou_c = True
+                    j += 1
+                    break
+                j += 1
+            if achou_c and j < len(partes):
+                script = partes[j]
+                tag = rotulo or "inline"
+                out.append(f"script:{tag}:{_hash8(script)}:{len(script.encode('utf-8', errors='replace'))}B")
+                i = j + 1
+                continue
+            i = j
             continue
-        if p.lower() in _FLAGS_SEGREDOS:
+        pl = p.lower()
+        if pl in _FLAGS_SEGREDOS:
             out.append(p)
             mascarar_proximo = True
+            i += 1
+            continue
+        if p.startswith("-p") and len(p) > 2:
+            out.append("-p***")
             i += 1
             continue
         out.append(sanitizar_texto(p, limite=180))
@@ -342,9 +457,10 @@ def _escapar_valor(valor):
         elif (
             c < 0x20
             or (0x7F <= c <= 0x9F)
-            or (0x2028 <= c <= 0x2029)
-            or c in (0x200E, 0x200F)
-            or (0x202A <= c <= 0x202E)
+            or c in (0x061C, 0x180E, 0xFEFF)
+            or (0x200B <= c <= 0x200F)
+            or (0x2028 <= c <= 0x202E)
+            or (0x2060 <= c <= 0x2064)
             or (0x2066 <= c <= 0x2069)
             or (0xD800 <= c <= 0xDFFF)
         ):
@@ -379,29 +495,40 @@ def _formatar_linha(nivel, origem, evento, campos):
         _escapar_valor(_limpar_chave(origem)),
         _escapar_valor(_limpar_chave(evento)),
     ]
+    chaves_vistas = set()
     for k, v in campos.items():
         if v is None:
             continue
+        base_k = _limpar_chave(k)
+        chave = base_k
+        n = 2
+        while chave in chaves_vistas:
+            chave = f"{base_k}_{n}"
+            n += 1
+        chaves_vistas.add(chave)
         if isinstance(v, str):
-            val = v if k == "cmd" else sanitizar_texto(v, limite=MAX_TB if k == "tb" else MAX_CAMPO_ERR)
+            val = sanitizar_texto(v, limite=MAX_TB if k == "tb" else MAX_CAMPO_ERR)
         else:
             val = v
-        partes.append(f"{_limpar_chave(k)}={_escapar_valor(val)}")
+        partes.append(f"{chave}={_escapar_valor(val)}")
     return " ".join(partes) + "\n"
 
 
-def _formatar_exc(exc):
+def _formatar_exc(exc, tb_override=None):
     if exc is None:
         return "", ""
     import traceback
 
     tipo = type(exc).__name__
-    tb_obj = getattr(exc, "__traceback__", None)
+    tb_obj = tb_override if tb_override is not None else getattr(exc, "__traceback__", None)
     try:
         linhas = traceback.format_exception(type(exc), exc, tb_obj, limit=12)
         texto = "".join(linhas)
     except Exception:  # noqa: BLE001
-        texto = f"{tipo}: {exc}"
+        try:
+            texto = f"{tipo}: {exc}"
+        except Exception:  # noqa: BLE001
+            texto = f"{tipo}: <str() falhou>"
     return tipo, sanitizar_texto(texto, limite=MAX_TB)
 
 
@@ -422,21 +549,39 @@ def pasta_logs():
     return os.path.join(base, "faxina", "logs")
 
 
+def _dir_escrita_insegura(st):
+    return (st.st_mode & 0o002) != 0 or ((st.st_mode & 0o020) != 0 and st.st_gid != os.getegid())
+
+
 def _abrir_dir_seguro(pasta):
-    """Cria e abre o diretório de logs com `O_DIRECTORY|O_NOFOLLOW` em `faxina/` e `logs/`, validando `st_uid`."""
+    """Cria e abre o diretório de logs com `O_DIRECTORY|O_NOFOLLOW` em `base_dir`, `faxina/` e `logs/`, validando `st_uid` e modo."""
+    pasta = os.path.normpath(pasta)
     faxina_dir = os.path.dirname(pasta)
     base_dir = os.path.dirname(faxina_dir)
-    os.makedirs(base_dir, mode=0o700, exist_ok=True)
     flags = os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0)
+    os.makedirs(base_dir, mode=0o700, exist_ok=True)
+    bfd = os.open(base_dir, flags)
+    pfd = -1
+    dfd = -1
     try:
-        os.mkdir(faxina_dir, 0o700)
-    except FileExistsError:
-        pass
-    pfd = os.open(faxina_dir, flags)
+        st_base = os.fstat(bfd)
+        if st_base.st_uid != os.getuid():
+            raise PermissionError("diretório base de logs não pertence ao usuário atual")
+        nome_faxina = os.path.basename(faxina_dir)
+        try:
+            os.mkdir(nome_faxina, 0o700, dir_fd=bfd)
+        except FileExistsError:
+            pass
+        pfd = os.open(nome_faxina, flags, dir_fd=bfd)
+    finally:
+        try:
+            os.close(bfd)
+        except OSError:
+            pass
     try:
         st_pai = os.fstat(pfd)
-        if st_pai.st_uid != os.getuid():
-            raise PermissionError("diretório pai de logs não pertence ao usuário atual")
+        if st_pai.st_uid != os.getuid() or _dir_escrita_insegura(st_pai):
+            raise PermissionError("diretório pai de logs inseguro")
         nome_logs = os.path.basename(pasta)
         try:
             os.mkdir(nome_logs, 0o700, dir_fd=pfd)
@@ -450,9 +595,8 @@ def _abrir_dir_seguro(pasta):
             pass
     try:
         st = os.fstat(dfd)
-        if st.st_uid != os.getuid():
-            os.close(dfd)
-            raise PermissionError("diretório de logs não pertence ao usuário atual")
+        if st.st_uid != os.getuid() or _dir_escrita_insegura(st):
+            raise PermissionError("diretório de logs inseguro")
     except Exception:
         try:
             os.close(dfd)
@@ -462,12 +606,19 @@ def _abrir_dir_seguro(pasta):
     return dfd
 
 
+def _eh_digitos_ascii(s):
+    return bool(s) and s.isascii() and s.isdigit()
+
+
 def _chave_ordenacao(nome, mtime_ns):
-    # Ordena numericamente por (mtime_ns, estampa, pid, seq) para `seq=10` vir depois de `seq=2`.
-    partes = nome[:-4].rsplit("-", 2)
-    if len(partes) == 3 and partes[1].isdigit() and partes[2].isdigit():
-        return (mtime_ns, partes[0], int(partes[1]), int(partes[2]))
-    return (mtime_ns, nome, 0, 0)
+    # Ordena numericamente por (estampa_data, estampa_hora, pid, seq, mtime_ns) sem depender só de mtime.
+    partes = nome[:-4].rsplit("-", 3)
+    if len(partes) == 4 and _eh_digitos_ascii(partes[1]) and _eh_digitos_ascii(partes[2]) and _eh_digitos_ascii(partes[3]):
+        return (int(partes[1]), int(partes[2]), int(partes[3]), mtime_ns)
+    partes3 = nome[:-4].rsplit("-", 2)
+    if len(partes3) == 3 and _eh_digitos_ascii(partes3[1]) and _eh_digitos_ascii(partes3[2]):
+        return (mtime_ns, int(partes3[1]), int(partes3[2]), mtime_ns)
+    return (mtime_ns, 0, 0, mtime_ns)
 
 
 def _proximo_seq(dfd, prefixo, estampa, pid):
@@ -479,7 +630,7 @@ def _proximo_seq(dfd, prefixo, estampa, pid):
             n = entry.name
             if n.startswith(cab) and n.endswith(".log"):
                 suf = n[len(cab):-4]
-                if suf.isdigit():
+                if _eh_digitos_ascii(suf):
                     maior = max(maior, int(suf))
     except OSError:
         return 0
@@ -487,7 +638,9 @@ def _proximo_seq(dfd, prefixo, estampa, pid):
 
 
 def _podar_dir(dfd, prefixo, limite, ativo_nome):
-    """Mantém até `limite` arquivos `<prefixo>-*.log`, nunca removendo a sessão ativa."""
+    """Mantém até `limite` arquivos `<prefixo>-*.log`, nunca removendo a sessão ativa nem diretórios."""
+    import stat as _stat
+
     if limite <= 0:
         return
     outros = []
@@ -498,6 +651,8 @@ def _podar_dir(dfd, prefixo, limite, ativo_nome):
                 continue
             try:
                 st = entry.stat(follow_symlinks=False)
+                if _stat.S_ISDIR(st.st_mode):
+                    continue
                 outros.append((nome, st.st_mtime_ns))
             except OSError:
                 continue
@@ -548,7 +703,7 @@ def _escrever_bytes_travado(dados, forcar_flush=False):
         _suspenso = True
         return
     if len(dados) > restante:
-        aviso = b"log_limite_atingido=true\n"
+        aviso = _formatar_linha(AVISO, "registro", "limite_atingido", {"max_bytes": MAX_BYTES}).encode("utf-8", errors="backslashreplace")
         if restante >= len(aviso):
             try:
                 n = os.write(_fd, aviso)
@@ -616,13 +771,25 @@ def _abrir_arquivo(prefixo="sessao", limite=LIMITE_SESSOES, pasta=None, nivel=No
             _fechar_fd_travado()
             _nivel = DESLIGADO
             _caminho = ""
+            _bytes_escritos = 0
             _suspenso = False
+            _espelhar_stderr = False
+            _erro_stderr = False
             _encerrado = False
             _dedup.clear()
             _passos.clear()
         return ""
 
-    alvo_pasta = pasta or pasta_logs()
+    re_prefixo = _carregar_regex()[18]
+    if not isinstance(prefixo, str) or not re_prefixo.match(prefixo):
+        with _lock:
+            _fechar_fd_travado()
+            _caminho = ""
+            _bytes_escritos = 0
+            _suspenso = True
+        return ""
+
+    alvo_pasta = os.path.normpath(pasta or pasta_logs())
     dfd = -1
     nome_ativo = ""
     novo_fd = -1
@@ -652,6 +819,9 @@ def _abrir_arquivo(prefixo="sessao", limite=LIMITE_SESSOES, pasta=None, nivel=No
             except OSError:
                 pass
         with _lock:
+            _fechar_fd_travado()
+            _caminho = ""
+            _bytes_escritos = 0
             _nivel = nivel
             _suspenso = True
             _espelhar_stderr = bool(espelhar_stderr)
@@ -667,7 +837,15 @@ def _abrir_arquivo(prefixo="sessao", limite=LIMITE_SESSOES, pasta=None, nivel=No
     linha_inicio = _formatar_linha(INFO, "registro", "inicio", _contexto_inicial(contexto))
     dados_inicio = linha_inicio.encode("utf-8", errors="backslashreplace")
 
+    suprimidos_antigos = []
     with _lock:
+        if _fd >= 0 and not _suspenso:
+            for k, v in list(_dedup.items()):
+                ev_linha = _flush_suprimidos_item_travado(k, v)
+                if ev_linha:
+                    suprimidos_antigos.append(ev_linha)
+            for extra in suprimidos_antigos:
+                _escrever_bytes_travado(extra.encode("utf-8", errors="backslashreplace"))
         _fechar_fd_travado()
         _fd = novo_fd
         _caminho = os.path.join(alvo_pasta, nome_ativo)
@@ -680,6 +858,7 @@ def _abrir_arquivo(prefixo="sessao", limite=LIMITE_SESSOES, pasta=None, nivel=No
         _inicio_mono = time.monotonic()
         _encerrado = False
         _dedup.clear()
+        _passos.clear()
         _escrever_bytes_travado(dados_inicio)
         if usar_faulthandler and _fd >= 0 and not _suspenso:
             try:
@@ -738,7 +917,9 @@ def marcar(acao):
     """
     if not acao:
         return
-    if _passos and _passos[-1].endswith(":" + acao):
+    if not isinstance(acao, str):
+        acao = str(acao)
+    if _passos and _passos[-1].split(":", 1)[1] == acao:
         return
     dt_ms = int((time.monotonic() - _inicio_mono) * 1000)
     _passos.append(f"{dt_ms}:{acao}")
@@ -748,8 +929,8 @@ def resumo_arquivo(caminho):
     """Impressão digital segura de um arquivo (modo, nlink, exec, link, bytes) sem vazar caminho nem nome."""
     try:
         st = os.lstat(caminho)
-    except OSError as e:
-        return {"erro": e.errno}
+    except (OSError, TypeError, ValueError) as e:
+        return {"erro": getattr(e, "errno", None) or type(e).__name__}
     import stat as _stat
     eh_link = _stat.S_ISLNK(st.st_mode)
     modo = _stat.S_IMODE(st.st_mode)
@@ -777,29 +958,39 @@ def _flush_suprimidos_item_travado(chave, info_item):
     return _formatar_linha(nivel_item, origem, f"{evento}_suprimidos", campos)
 
 
+_CAMPOS_DISCRIMINA_DEDUP = ("origem_pm", "dominio", "titulo", "motivo", "servico", "classe", "ext", "de", "para")
+
+
 def _registrar_interno(nivel, origem, evento, *, exc=None, dedup="", rc=None,
-                       bloqueante=True, incluir_passos=False, **campos):
+                       bloqueante=True, incluir_passos=False, tb_override=None, **campos):
     if nivel < _nivel:
         return
     if _suspenso and not _espelhar_stderr:
         return
     if getattr(_tls, "em_log", False):
         return
-    # Se houve crash antes de `iniciar_sessao()`, tenta abrir automaticamente (se permitido).
-    if _fd < 0 and _permitir_autoabrir and nivel >= ERRO and _nivel < DESLIGADO:
-        iniciar_sessao(prefixo="sessao", limite=LIMITE_SESSOES, espelhar_stderr=_espelhar_stderr)
+    # Se houve crash antes de `iniciar_sessao()`, tenta abrir automaticamente (serializado, sem bloquear ganchos).
+    if _fd < 0 and _permitir_autoabrir and nivel >= ERRO and _nivel < DESLIGADO and _autoabrir_lock.acquire(blocking=bloqueante):
+        try:
+            if _fd < 0 and not _suspenso and _nivel < DESLIGADO and (bloqueante or not _lock.locked()):
+                iniciar_sessao(prefixo="sessao", limite=LIMITE_SESSOES, espelhar_stderr=_espelhar_stderr)
+        finally:
+            _autoabrir_lock.release()
 
     _tls.em_log = True
     linhas_extra = []
     try:
         # Formatação e sanitização sempre FORA do lock (evita deadlock se str(exc) reentrar).
-        exc_tipo, tb_str = _formatar_exc(exc)
+        exc_tipo, tb_str = _formatar_exc(exc, tb_override=tb_override)
         err_no = getattr(exc, "errno", None) if exc is not None else campos.get("errno")
         rc_val = rc if rc is not None else campos.get("rc")
         if exc_tipo and "exc" not in campos:
             campos["exc"] = exc_tipo
         if exc is not None and "msg" not in campos:
-            msg_exc = str(exc)
+            try:
+                msg_exc = str(exc)
+            except Exception:  # noqa: BLE001
+                msg_exc = f"<str() falhou: {exc_tipo}>"
             if msg_exc:
                 campos["msg"] = msg_exc
         if err_no is not None and "errno" not in campos:
@@ -815,8 +1006,19 @@ def _registrar_interno(nivel, origem, evento, *, exc=None, dedup="", rc=None,
         dados = linha.encode("utf-8", errors="backslashreplace")
 
         agora = time.monotonic()
-        chave_dedup = (origem, evento, nivel, exc_tipo, err_no, rc_val) if dedup is not None else None
-        usar_dedup = bool(dedup) or nivel == AVISO
+        if dedup is None:
+            chave_dedup = None
+            usar_dedup = False
+        elif dedup:
+            chave_dedup = (origem, evento, nivel, exc_tipo, err_no, rc_val, str(dedup))
+            usar_dedup = True
+        elif nivel == AVISO:
+            disc = tuple((k, campos[k]) for k in _CAMPOS_DISCRIMINA_DEDUP if k in campos)
+            chave_dedup = (origem, evento, nivel, exc_tipo, err_no, rc_val, disc)
+            usar_dedup = True
+        else:
+            chave_dedup = None
+            usar_dedup = False
 
         if not _lock.acquire(blocking=bloqueante):
             return
@@ -886,9 +1088,9 @@ def critico(origem, evento, *, exc=None, rc=None, **campos):
 def encerrar(codigo=None):
     """Despeja contagens suprimidas, grava linha `fim`, desabilita `faulthandler` e fecha o `fd`."""
     global _encerrado
-    if getattr(_tls, "em_log", False):
+    if getattr(_tls, "em_encerrar", False):
         return
-    _tls.em_log = True
+    _tls.em_encerrar = True
     try:
         linhas_extra = []
         linha_fim = ""
@@ -918,17 +1120,18 @@ def encerrar(codigo=None):
     except Exception:  # noqa: BLE001, S110
         pass
     finally:
-        _tls.em_log = False
+        _tls.em_encerrar = False
 
 
 def desligar():
     """Encerra e reseta estado global para isolamento entre testes."""
     global _nivel, _suspenso, _espelhar_stderr, _erro_stderr, _permitir_autoabrir
-    global _caminho, _encerrado
+    global _caminho, _bytes_escritos, _encerrado
     encerrar()
     with _lock:
         _fechar_fd_travado()
         _nivel = INFO
+        _bytes_escritos = 0
         _suspenso = False
         _espelhar_stderr = False
         _erro_stderr = False
@@ -939,14 +1142,25 @@ def desligar():
         _passos.clear()
 
 
+def _construir_exc_seguro(exc_type, exc_value):
+    if exc_value is not None:
+        return exc_value
+    if isinstance(exc_type, type):
+        try:
+            return exc_type()
+        except Exception:  # noqa: BLE001
+            return RuntimeError(f"{exc_type.__name__}: <sem instancia>")
+    return RuntimeError("excecao_desconhecida")
+
+
 def _hook_excecao(exc_type, exc_value, exc_tb):
-    if issubclass(exc_type, KeyboardInterrupt):
+    if isinstance(exc_type, type) and issubclass(exc_type, KeyboardInterrupt):
         if _orig_excepthook is not None:
             _orig_excepthook(exc_type, exc_value, exc_tb)
         return
     try:
-        exc = exc_value if exc_value is not None else exc_type()
-        _registrar_interno(CRITICO, "crash", "excecao_nao_tratada", exc=exc, bloqueante=False)
+        exc = _construir_exc_seguro(exc_type, exc_value)
+        _registrar_interno(CRITICO, "crash", "excecao_nao_tratada", exc=exc, tb_override=exc_tb, bloqueante=False)
     finally:
         # Não retém `exc_value` (evita ciclo de referência).
         if _orig_excepthook is not None:
@@ -954,14 +1168,18 @@ def _hook_excecao(exc_type, exc_value, exc_tb):
 
 
 def _hook_thread(args):
-    if issubclass(args.exc_type, KeyboardInterrupt):
+    exc_type = getattr(args, "exc_type", None)
+    if isinstance(exc_type, type) and issubclass(exc_type, KeyboardInterrupt):
         if _orig_thread_hook is not None:
             _orig_thread_hook(args)
         return
     try:
-        nome = args.thread.name if args.thread is not None else "desconhecida"
-        exc = args.exc_value if args.exc_value is not None else args.exc_type()
-        _registrar_interno(CRITICO, "crash", "thread_excecao", thread=nome, exc=exc, bloqueante=False)
+        nome = args.thread.name if getattr(args, "thread", None) is not None else "desconhecida"
+        exc = _construir_exc_seguro(exc_type, getattr(args, "exc_value", None))
+        _registrar_interno(
+            CRITICO, "crash", "thread_excecao",
+            thread=nome, exc=exc, tb_override=getattr(args, "exc_traceback", None), bloqueante=False,
+        )
     finally:
         if _orig_thread_hook is not None:
             _orig_thread_hook(args)
@@ -969,11 +1187,16 @@ def _hook_thread(args):
 
 def _hook_unraisable(unraisable):
     try:
-        exc = unraisable.exc_value
+        exc = getattr(unraisable, "exc_value", None)
         if exc is not None:
+            obj = getattr(unraisable, "object", None)
             _registrar_interno(
                 AVISO, "runtime", "excecao_unraisable",
-                exc=exc, dedup="unraisable", bloqueante=False,
+                exc=exc,
+                err_msg=getattr(unraisable, "err_msg", None),
+                objeto=type(obj).__name__ if obj is not None else None,
+                dedup="unraisable",
+                bloqueante=False,
             )
     finally:
         if _orig_unraisable_hook is not None:
@@ -1028,7 +1251,12 @@ def instalar_glib():
                         msg = (GLib.log_writer_format_fields(nivel_glib, campos, False) or "").strip()
                     except Exception:  # noqa: BLE001
                         msg = ""
-                dom = mapa.get("GLIB_DOMAIN") or "glib"
+                dom = mapa.get("GLIB_DOMAIN") or ""
+                if not dom and msg:
+                    m_dom = _carregar_regex()[19].search(msg)
+                    if m_dom:
+                        dom = m_dom.group(1)
+                dom = dom or "glib"
                 _registrar_interno(lv, "glib", "aviso", dominio=dom, msg=msg, dedup=f"glib:{dom}", bloqueante=False)
             except Exception:  # noqa: BLE001, S110
                 pass
