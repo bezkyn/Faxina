@@ -127,7 +127,7 @@ Se quiser mexer no código, comece pelo [guia de desenvolvimento](docs/desenvolv
 ## Quem faz
 
 - [@bezkyn](https://github.com/bezkyn) idealizou o Faxina e cuida do projeto
-- [@jesga06](https://github.com/jesga06) trouxe o suporte ao Fedora e a ordem dos aplicativos
+- [@jesga06](https://github.com/jesga06) trouxe o suporte ao Fedora, a ordem dos aplicativos, a escolha item por item na Limpeza e a proteção das pastas de rede e da nuvem
 - [@v1cferr](https://github.com/v1cferr) trouxe o suporte ao NixOS
 - [@meursault03](https://github.com/meursault03) ajustou a limpeza e o backup no pacman e trouxe a análise de outros discos
 

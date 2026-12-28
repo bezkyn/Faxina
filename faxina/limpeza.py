@@ -233,8 +233,11 @@ def ocupado(caminho):
     except OSError:
         return 0
     if os.path.isdir(caminho) and not os.path.islink(caminho):
+        pontos = {p for p, _, _ in montagens}
         for pasta, subpastas, arquivos in os.walk(caminho):
             subpastas[:] = [s for s in subpastas if not _e_remoto_em(os.path.join(pasta, s), montagens)]
+            # Um arquivo só é remoto se for, ele mesmo, um ponto de montagem. Perguntar de todos seria lento.
+            arquivos = [a for a in arquivos if os.path.join(pasta, a) not in pontos or not _e_remoto_em(os.path.join(pasta, a), montagens)]
             for nome in subpastas + arquivos:
                 try:
                     total += os.lstat(os.path.join(pasta, nome)).st_blocks * 512

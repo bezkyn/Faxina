@@ -110,6 +110,12 @@ def _ler_regular_seguro(caminho):
         raise
 
 
+def _parar(erro):
+    """Pasta que não dá para ler para o backup: pela metade, ele só pareceria completo."""
+    if not isinstance(erro, FileNotFoundError):
+        raise erro
+
+
 def guardar_pasta(pasta, destino, ignorar=()):
     """Compacta uma pasta de dados. `ignorar` são subpastas de primeiro nível."""
     from . import limpeza
@@ -125,7 +131,7 @@ def guardar_pasta(pasta, destino, ignorar=()):
             tar.addfile(raiz_info)
         if os.path.islink(pasta):
             return
-        for p, subpastas, arqs in os.walk(pasta):
+        for p, subpastas, arqs in os.walk(pasta, onerror=_parar):
             rel_p = os.path.relpath(p, pasta)
             em_topo = rel_p == "."
             subpastas[:] = sorted(
@@ -152,8 +158,8 @@ def guardar_pasta(pasta, destino, ignorar=()):
                 if info.isreg():
                     try:
                         arq = _ler_regular_seguro(full_a)
-                    except OSError:
-                        continue
+                    except FileNotFoundError:
+                        continue  # sumiu no meio do caminho
                     if arq is None:
                         continue
                     with arq:
@@ -306,7 +312,7 @@ def guardar_sobras(sobras, pasta):
     if montagens is None:
         raise Falha("Não foi possível verificar as montagens do sistema.")
     if limpeza._e_remoto_em(pasta, montagens):
-        return []
+        raise Falha("A pasta dos backups está em uma pasta de rede ou na nuvem.")
     entram = []
     vistas = []
     for s in sorted(sobras, key=lambda x: (len(os.path.abspath(x.caminho)), os.path.abspath(x.caminho))):
@@ -326,7 +332,7 @@ def guardar_sobras(sobras, pasta):
     with tarfile.open(f"{pasta}/sobras.tar.gz", "w:gz", compresslevel=3) as tar:
         for s, cam in entram:
             if os.path.isdir(cam) and not os.path.islink(cam):
-                for p, subpastas, arqs in os.walk(cam):
+                for p, subpastas, arqs in os.walk(cam, onerror=_parar):
                     arc_p = os.path.relpath(p, casa)
                     info_p = tar.gettarinfo(p, arcname=arc_p)
                     if info_p is not None:
@@ -353,8 +359,8 @@ def guardar_sobras(sobras, pasta):
                         if info.isreg():
                             try:
                                 arq = _ler_regular_seguro(full)
-                            except OSError:
-                                continue
+                            except FileNotFoundError:
+                                continue  # sumiu no meio do caminho
                             if arq is None:
                                 continue
                             with arq:

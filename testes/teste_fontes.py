@@ -3845,7 +3845,8 @@ class Remotos(unittest.TestCase):
         gravar(mounts_rp, f"/dev/sda1 / ext4 rw 0 0\nsrv:/r1 {rem_par} nfs4 rw 0 0\nsrv:/r2 {rem_par}/.. nfs4 rw 0 0\n")
         with mock.patch.object(limpeza, "_ler_montagens_ou_none", side_effect=lambda m=mounts_rp: orig_ler(mounts_rp)):
             self.assertTrue(limpeza.e_remoto(os.path.join(self.t, "other_top.txt")))
-            self.assertEqual(backups.guardar_sobras([sobras.Sobra(sobras.CONFIGURACOES, loc_s, 4)], rem_par), [])
+            with self.assertRaises(f.Falha):  # sem backup, a remoção não pode seguir
+                backups.guardar_sobras([sobras.Sobra(sobras.CONFIGURACOES, loc_s, 4)], rem_par)
 
     def test_revisao_autofs_sockets_symlink_pasta_e_percorrer(self):
         import socket
@@ -4030,6 +4031,30 @@ class Remotos(unittest.TestCase):
                 self.assertEqual(limpeza.cache_em_uso(raiz=os.path.join(self.t, "sem_proc")), {})
             with mock.patch.object(limpeza, "_ler_montagens_ou_none", return_value=None):
                 self.assertEqual(limpeza.cache_em_uso(raiz=os.path.join(self.t, "sem_proc")), {})
+
+
+@unittest.skipIf(os.geteuid() == 0, "o administrador lê tudo")
+class BackupPelaMetade(ComPastaPropria):
+    """O programa é removido depois do backup: se algo não pôde ser lido, o backup tem que falhar."""
+
+    def test_para_quando_nao_consegue_ler(self):
+        pasta = os.path.join(self.t, ".config", "prog")
+        os.makedirs(os.path.join(pasta, "dentro"))
+        arquivo = os.path.join(pasta, "dentro", "dados.db")
+        with open(arquivo, "w", encoding="utf-8") as arq:
+            arq.write("importante")
+        sobra = sobras.Sobra(sobras.CONFIGURACOES, pasta, 10, False)
+        for alvo in (arquivo, os.path.dirname(arquivo)):
+            modo = os.stat(alvo).st_mode
+            os.chmod(alvo, 0)
+            try:
+                with self.subTest(alvo=alvo):
+                    with self.assertRaises(OSError):
+                        backups.guardar_pasta(pasta, os.path.join(self.t, "p.tar.gz"))
+                    with self.assertRaises(OSError):
+                        backups.guardar_sobras([sobra], self.t)
+            finally:
+                os.chmod(alvo, modo)
 
 
 def _carregar_telas_com_stubs():
