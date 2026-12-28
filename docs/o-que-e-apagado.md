@@ -19,7 +19,7 @@ Entregar a limpeza do computador para um programa pede confiança. Esta página 
 | Cache de aplicativos | Arquivos temporários. Alguns programas abrem mais devagar na primeira vez | |
 | Cache e registros de jogos | Shaders, capas e registros recriáveis de Steam, Lutris, Heroic, Heronite, Bottles e Prism Launcher | |
 | Prefixos de jogos removidos | Pastas Wine/Proton da Steam sem jogo instalado (conferindo `libraryfolders.vdf` e ignorando atalhos não-Steam). Vão para a lixeira | |
-| Pacotes baixados | Instaladores que o apt ou o dnf5 já usou. No Arch, só os de versões antigas | ✓ |
+| Pacotes baixados | Instaladores que o apt ou o dnf5 já usou. No Arch, preserva as versões instaladas e, quando configurado, as dos repositórios. Se o pacman permitir apagar a versão instalada, o Faxina não oferece essa limpeza | ✓ |
 | Pacotes que sobraram (órfãos) | Vieram com programas que você não tem mais. No Arch, quem tem ícone no menu fica | |
 | Peças do Flatpak sem uso | As que o próprio Flatpak diz que nenhum programa usa. Se precisar, ele baixa de novo | |
 | Versões antigas de Snap | Guardadas para voltar atrás | |
@@ -31,6 +31,8 @@ Entregar a limpeza do computador para um programa pede confiança. Esta página 
 | Atalhos quebrados | Itens do menu que abrem programas que não existem mais | |
 
 ### O que fica mesmo dentro do cache
+
+- **Instaladores no Arch.** As pastas do yay, paru, pikaur e pamac ficam guardadas porque podem conter a única cópia para recuperar um programa.
 
 - Modelos de inteligência artificial: huggingface, torch, whisper, ollama, lm-studio, gpt4all e kagglehub. São grandes e demoram para baixar.
 - A pasta do rclone, que pode ter arquivos seus ainda a caminho da nuvem.
@@ -56,6 +58,8 @@ Se o mesmo programa veio do Nix ou do Home Manager, em qualquer sistema, a pasta
 Se a pasta pode ter senhas, e-mails, conversas ou jogos salvos, o Faxina avisa e pede uma confirmação a mais. Se você usa a mesma pasta pessoal em dois sistemas instalados no computador, confira antes: o programa pode estar no outro.
 
 ## Espaço
+
+Em **Outros discos**, você escolhe qual disco analisar. Dá para ver as pastas e os arquivos grandes, inclusive em discos que só permitem leitura. Essa tela não apaga nada. A análise ignora itens ocultos na raiz, pastas sem acesso e outros discos montados dentro do escolhido.
 
 Só sai arquivo da sua pasta pessoal, um por um, sempre com confirmação e sempre para a lixeira. Dá para desfazer na hora.
 

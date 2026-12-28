@@ -1602,7 +1602,8 @@ class Arch(unittest.TestCase):
         pasta = tempfile.TemporaryDirectory()
         self.addCleanup(pasta.cleanup)
         self.t = pasta.name
-        for troca in (mock.patch.object(f, "base_arch", return_value=True), mock.patch.object(arch, "BANCO", self.t + "/local"), mock.patch.object(arch, "CACHE", self.t + "/pkg")):
+        for troca in (mock.patch.object(f, "base_arch", return_value=True), mock.patch.object(arch, "banco_do_pacman", return_value=self.t),
+                      mock.patch.object(arch, "metodos_de_limpeza", return_value={"KeepInstalled"})):
             troca.start()
             self.addCleanup(troca.stop)
         os.makedirs(self.t + "/pkg")
@@ -1678,16 +1679,79 @@ class Arch(unittest.TestCase):
         self.assertEqual(sobrou("solto\n", "solto\nlinux\n"), {})
         for n in ("solto-2.0-1-x86_64.pkg.tar.zst", "solto-1.0-1-x86_64.pkg.tar.zst", "solto-1.0-1-x86_64.pkg.tar.zst.sig"):
             gravar(f"{self.t}/pkg/{n}", "x")
-        self.assertEqual([(i.nome, i.detalhe) for i in limpeza.itens("pacotes")], [("solto", "Versão 1.0-1")])
+        with mock.patch.object(f, "rodar", return_value=resposta(saida=self.t + "/pkg")):
+            self.assertEqual([(i.nome, i.detalhe) for i in limpeza.itens("pacotes")], [("solto", "Versão 1.0-1")])
         c = limpeza.comando_raiz({"pacotes", "sobras"})[3]
         self.assertIn("pacman -Sc --noconfirm", c)
         self.assertNotIn("apt-get", c)
+
+    def test_cache_do_pacman_em_varias_pastas(self):
+        self.pacote("solto", "2.0-1", 3000)
+        outra = self.t + "/disco[2]"
+        velho = "/solto-1.0-1-x86_64.pkg.tar.zst"
+        atual = "/solto-2.0-1-x86_64.pkg.tar.zst"
+        gravar(self.t + "/pkg" + velho, "x")
+        gravar(outra + velho, "x")
+        gravar(outra + atual, "x")
+        conf = f"{self.t}/pkg/\n{outra}/\n{outra}\n"
+        with mock.patch.object(f, "rodar", return_value=resposta(saida=conf)):
+            self.assertCountEqual(arch.baixados_velhos(), [self.t + "/pkg" + velho, outra + velho])
+            os.mkdir(self.t + "/copia")
+            with mock.patch.object(arch, "baixar", side_effect=AssertionError):
+                arch.guardar(f.App(f.PACMAN, "solto", "Solto"), [], self.t + "/copia")
+            self.assertTrue(os.path.isfile(self.t + "/copia" + atual))
+
+    def test_banco_fora_do_padrao(self):
+        self.pacote("editor")
+        with mock.patch.object(arch, "banco_do_pacman", return_value=""):
+            self.assertEqual(arch.instalados(), {})
+        with mock.patch.object(arch, "banco_do_pacman", return_value=self.t + "/[banco]"):
+            os.mkdir(self.t + "/[banco]")
+            os.rename(self.t + "/local", self.t + "/[banco]/local")
+            self.assertIn("editor", arch.instalados())
+
+    def test_metodos_de_limpeza(self):
+        self.pacote("editor")
+        pasta = self.t + "/pkg"
+        for v in ("0.5", "1.0", "2.0"):
+            gravar(f"{pasta}/editor-{v}-1-x86_64.pkg.tar.zst", "x")
+        with mock.patch.object(arch, "pastas_do_pacman", return_value=[pasta]):
+            arch.metodos_de_limpeza.return_value = {"KeepCurrent"}
+            self.assertEqual(arch.baixados_velhos(), [])
+            arch.metodos_de_limpeza.return_value.add("KeepInstalled")
+            with mock.patch.object(f, "rodar", return_value=resposta(saida="extra editor 2.0-1 [installed: 1.0-1]")):
+                self.assertEqual(arch.baixados_velhos(), [pasta + "/editor-0.5-1-x86_64.pkg.tar.zst"])
+            with mock.patch.object(f, "rodar", return_value=resposta(1)):
+                self.assertEqual(arch.baixados_velhos(), [])
+
+    def test_cache_da_aur_fica_para_o_backup(self):
+        self.pacote("editor")
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=self.t + "/cache"):
+            pacote = self.t + "/cache/paru/clone/editor/editor-1.0-1-x86_64.pkg.tar.zst"
+            gravar(pacote, "x")
+            gravar(self.t + "/cache/outro/dado", "ok")
+            self.assertEqual(arch.achar_guardado(arch.instalados()["editor"], []), pacote)
+            self.assertEqual([i.nome for i in limpeza.itens("cache")], ["outro"])
+
+    def test_cache_mudou_ou_nao_deu_para_conferir(self):
+        self.pacote("editor")
+        pasta = self.t + "/pkg"
+        gravar(pasta + "/solto-1.0-1-any.pkg.tar.zst", "x")
+        with mock.patch.object(f, "rodar", return_value=resposta(saida=pasta)):
+            vistos = limpeza.itens("pacotes")
+        self.assertEqual(len(vistos), 1)
+        gravar(pasta + "/outro-1.0-1-any.pkg.tar.zst", "x")
+        for r in (resposta(saida=pasta), resposta(1), resposta(saida=pasta + "\n" + self.t + "/ausente")):
+            with mock.patch.object(f, "rodar", return_value=r), mock.patch.object(limpeza, "rodar") as executar:
+                self.assertRaises(limpeza.NadaApagado, limpeza.limpar, {"pacotes": vistos})
+                executar.assert_not_called()
 
     def test_backup_acha_o_do_yay_e_recusa_sem_copia(self):
         self.pacote("spotify")
         app = f.App(f.PACMAN, "spotify", "Spotify", escopo="aur")
         os.makedirs(self.t + "/copia")
-        with mock.patch.dict(os.environ, HOME=self.t), mock.patch.object(arch, "baixar", side_effect=OSError):
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=""), mock.patch.object(arch, "baixar", side_effect=OSError), \
+                mock.patch.object(arch, "pastas_do_pacman", return_value=[]):
             self.assertRaisesRegex(f.Falha, "Não achei uma cópia de: spotify", arch.guardar, app, [], self.t + "/copia")
             self.assertEqual(os.listdir(self.t + "/copia"), [])
             gravar(self.t + "/.cache/yay/spotify/spotify-1.0-1-x86_64.pkg.tar.zst", "x")
@@ -1950,6 +2014,34 @@ class Confirmacao(unittest.TestCase):
 
 
 class Espaco(unittest.TestCase):
+    def test_discos_locais_sem_varrer_ou_repetir_subvolumes(self):
+        montados = [("/dev/sda", "/mnt/dados", False), ("/dev/sda", "/mnt/dados/fotos", False),
+                    ("/dev/sdb", "/media/dvd", True), ("servidor:/p", "/mnt/rede", False), ("/dev/sdc", "/", False)]
+        with mock.patch.object(limpeza, "montagens", return_value=montados), mock.patch.object(os, "stat") as stat, \
+                mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(total=100, used=40, free=60)), \
+                mock.patch.object(os, "scandir", side_effect=AssertionError):
+            stat.return_value.st_dev = 5
+            self.assertCountEqual(espaco.discos(), [espaco.Disco("/mnt/dados", 5, False, 100, 40, 60),
+                                                     espaco.Disco("/media/dvd", 5, True, 100, 40, 60)])
+
+    def test_analise_de_disco_isolada(self):
+        with tempfile.TemporaryDirectory() as t:
+            gravar(t + "/Jogos/jogo", os.urandom(32768))
+            gravar(t + "/.oculta/dado", os.urandom(4096))
+            gravar(t + "/Jogos/rede/midia", os.urandom(4096))
+            os.symlink(t, t + "/Jogos/link")
+            os.link(t + "/Jogos/jogo", t + "/Jogos/hardlink")
+            disco = espaco.Disco(t, os.stat(t).st_dev, True, 100000, 40000, 60000)
+            montadas = [("/dev/sda", t, True), ("servidor:/p", t + "/Jogos/rede", True)]
+            with mock.patch.object(limpeza, "montagens", return_value=montadas), mock.patch.object(espaco, "GRANDE", 1):
+                r = espaco.analisar_disco(disco)
+                self.assertEqual(len(r.grandes), 1)
+                self.assertTrue(os.path.samefile(r.grandes[0].caminho, t + "/Jogos/jogo"))
+                self.assertEqual([p[0] for p in r.pastas], ["Jogos"])
+                self.assertRaises(InterruptedError, espaco.analisar_disco, disco, lambda: True)
+                montadas.clear()
+                self.assertRaises(OSError, espaco.analisar_disco, disco)
+
     def test_retrato_e_esquecidos(self):
         with tempfile.TemporaryDirectory() as t:
             t = os.path.realpath(t)
@@ -3041,7 +3133,8 @@ class Jogos(unittest.TestCase):
         prefixo = os.path.join(steam, "steamapps", "compatdata", "200")
         gravar(os.path.join(prefixo, "pfx"), "save")
         item = limpeza.Item("Steam: prefixo 200", "", 10, [prefixo])
-        with mock.patch.object(limpeza, "apagar") as apagar, \
+        with mock.patch.object(limpeza, "rodando", return_value=False), \
+                mock.patch.object(limpeza, "apagar") as apagar, \
                 mock.patch.object(limpeza, "rodar", return_value=resposta(0)) as rodar:
             restaram = limpeza.limpar({"jogos_dados": [item]})
             apagar.assert_not_called()
@@ -3049,14 +3142,16 @@ class Jogos(unittest.TestCase):
             self.assertEqual(restaram, 1)  # prefixo ainda existe no mock
 
         # Erro do gio deve contar em restaram.
-        with mock.patch.object(limpeza, "rodar", return_value=resposta(1, erro="falhou")):
+        with mock.patch.object(limpeza, "rodando", return_value=False), \
+                mock.patch.object(limpeza, "rodar", return_value=resposta(1, erro="falhou")):
             self.assertEqual(limpeza.limpar({"jogos_dados": [item]}), 1)
 
         # Symlink deve ser recusado sem chamar gio.
         link = os.path.join(self.t, "link-prefixo")
         os.symlink(prefixo, link)
         item_link = limpeza.Item("Steam: prefixo 201", "", 10, [link])
-        with mock.patch.object(limpeza, "rodar") as rodar:
+        with mock.patch.object(limpeza, "rodando", return_value=False), \
+                mock.patch.object(limpeza, "rodar") as rodar:
             self.assertEqual(limpeza.limpar({"jogos_dados": [item_link]}), 1)
             rodar.assert_not_called()
 
@@ -3162,6 +3257,89 @@ class Jogos(unittest.TestCase):
             juntos = Gio.Resource.new_from_data(GLib.Bytes.new(arq.read()))
         onde = "/local/faxina/icones/scalable/actions/"
         self.assertIn("ph-game-controller-symbolic.svg", juntos.enumerate_children(onde, 0))
+
+    def test_tela_limpeza_nixos_e_nao_mede_no_init(self):
+        raiz = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+        codigo = """
+import importlib, sys, types
+from unittest import mock
+
+class Widget:
+    def __init__(self, **kw):
+        self.visible = True
+        self.active = bool(kw.get("active", False))
+        self.label = kw.get("label", "")
+        self.sensitive = bool(kw.get("sensitive", True))
+    def append(self, _w): pass
+    def add_prefix(self, _w): pass
+    def add_suffix(self, _w): pass
+    def add_named(self, _w, _n): pass
+    def set_activatable_widget(self, _w): pass
+    def set_visible(self, v): self.visible = bool(v)
+    def get_visible(self): return self.visible
+    def set_active(self, v): self.active = bool(v)
+    def get_active(self): return self.active
+    def set_label(self, s): self.label = s
+    def set_sensitive(self, v): self.sensitive = bool(v)
+    def set_hhomogeneous(self, _v): pass
+    def set_child(self, _w): pass
+    def connect(self, *_a): pass
+
+class Bin(Widget):
+    pass
+
+gtk = types.SimpleNamespace(
+    Box=Widget, Button=Widget, CheckButton=Widget, Image=Widget, Stack=Widget,
+    Align=types.SimpleNamespace(CENTER=0), Justification=types.SimpleNamespace(CENTER=0),
+    StackTransitionType=types.SimpleNamespace(CROSSFADE=0),
+)
+adw = types.SimpleNamespace(ActionRow=Widget, Bin=Bin)
+base_stub = types.SimpleNamespace(
+    Adw=adw, Gio=types.SimpleNamespace(), GLib=types.SimpleNamespace(), Gtk=gtk, Pango=types.SimpleNamespace(),
+    coluna=lambda *a, **kw: Widget(**kw),
+    em_segundo_plano=lambda fn, cb: cb(fn(), None),
+    esc=lambda s: s, linhas=lambda *a, **kw: Widget(**kw),
+    lista=lambda *a, **kw: Widget(**kw), pagina=lambda *a, **kw: Widget(**kw),
+    texto=lambda s="", *a, **kw: Widget(label=s, **kw),
+)
+sys.modules["faxina.base"] = base_stub
+sys.modules["faxina.animacao"] = types.SimpleNamespace(Animacao=lambda *a, **kw: Widget(**kw))
+sys.modules["faxina.tela_instalar"] = types.SimpleNamespace(Instalar=Widget)
+sys.modules["faxina.vassoura"] = types.SimpleNamespace(desligar=lambda: None)
+from faxina import fontes, limpeza, orfas
+telas = importlib.import_module("faxina.telas")
+telas.Orfas = lambda *a, **kw: Widget(**kw)
+janela = mock.Mock(ocupado=False)
+janela.telas = {"visao": mock.Mock()}
+with mock.patch.object(fontes, "base_nixos", return_value=True), \
+     mock.patch.object(limpeza, "disponivel", side_effect=AssertionError("disponivel no __init__")) as disp:
+    tela = telas.Limpeza(janela)
+assert disp.call_count == 0
+assert not tela.linhas["jogos_cache"].get_visible()
+assert not tela.linhas["jogos_dados"].get_visible()
+assert not tela.secoes["Jogos"].get_visible()
+assert "pacotes" not in tela.linhas
+chamadas = []
+def rodar_ja(fn, pronto):
+    try:
+        res, erro = fn(), None
+    except Exception as e:
+        res, erro = None, e
+    chamadas.append(erro)
+    pronto(res, erro)
+tamanhos = {c.id: (2048 if c.id == "jogos_cache" else 0) for c in limpeza.categorias()}
+with mock.patch.object(fontes, "base_nixos", return_value=True), \
+     mock.patch.object(telas, "em_segundo_plano", side_effect=rodar_ja), \
+     mock.patch.object(orfas, "procurar", return_value=[]), \
+     mock.patch.object(limpeza, "medir", return_value=tamanhos), \
+     mock.patch.object(limpeza, "disponivel", side_effect=lambda cid: cid == "jogos_cache"):
+    tela.carregar()
+assert chamadas == [None, None], chamadas
+assert tela.linhas["jogos_cache"].get_visible()
+assert not tela.linhas["jogos_dados"].get_visible()
+assert tela.secoes["Jogos"].get_visible()
+"""
+        subprocess.run([sys.executable, "-B", "-c", codigo], cwd=raiz, check=True)
 
     def test_redteam_r1_vdf_acf_glob_unicode_e_legado(self):
         from faxina import jogos

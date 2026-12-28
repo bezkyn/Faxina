@@ -4,7 +4,7 @@
 import os
 import time
 
-from . import backups, config, fontes, historico, inicio, lembrete, limpeza, novaversao, orfas, sobras, vassoura, vistos
+from . import arch, backups, config, fontes, historico, inicio, lembrete, limpeza, novaversao, orfas, sobras, vassoura, vistos
 from .animacao import Animacao
 from .base import Adw, Gio, GLib, Gtk, Pango, coluna, em_segundo_plano, esc, linhas, lista, pagina, texto
 from .tela_instalar import Instalar
@@ -145,7 +145,7 @@ class Limpeza(Adw.Bin):
             linha.add_suffix(valor)
             linha.add_suffix(caixa)
             linha.set_activatable_widget(caixa)
-            ativa = limpeza.disponivel(c.id)
+            ativa = c.id not in ("jogos_cache", "jogos_dados")
             linha.set_visible(ativa)
             if ativa:
                 visiveis[c.grupo] += 1
@@ -220,7 +220,7 @@ class Limpeza(Adw.Bin):
             tamanhos, disponiveis = resultado
             self.tamanhos = tamanhos
             visiveis = {nome: 0 for nome in limpeza.GRUPOS}
-            for c in limpeza.CATEGORIAS:
+            for c in limpeza.categorias():
                 ativa = disponiveis[c.id]
                 self.linhas[c.id].set_visible(ativa)
                 if ativa:
@@ -235,7 +235,7 @@ class Limpeza(Adw.Bin):
             self.janela.telas["visao"].mostrar_limpeza(tamanhos)
             if depois:
                 depois(tamanhos)
-        em_segundo_plano(lambda: (limpeza.medir(), {c.id: limpeza.disponivel(c.id) for c in limpeza.CATEGORIAS}), pronto)
+        em_segundo_plano(lambda: (limpeza.medir(), {c.id: limpeza.disponivel(c.id) for c in limpeza.categorias()}), pronto)
 
     def escolhidas(self):
         return [c for c in limpeza.categorias() if self.caixas[c.id].get_active()]
@@ -932,6 +932,8 @@ class Preferencias:
             self.lista.append(linha)
         for pasta in limpeza.sempre_protegidas():
             porque = {"rclone": "Pode ter arquivos que ainda não subiram para a nuvem", "ms-playwright": "Navegadores de teste"}.get(os.path.basename(pasta), "Modelos de IA")
+            if os.path.basename(pasta) in arch.CACHES_AUR:
+                porque = "Instaladores usados para recuperar programas no Arch"
             linha = Adw.ActionRow(title=esc(os.path.basename(pasta)), subtitle=esc(f"{limpeza.curto(pasta)} · {porque}"))
             linha.add_prefix(Gtk.Image(icon_name="ph-folder-symbolic", pixel_size=22))
             linha.add_suffix(Gtk.Image(icon_name="ph-lock-simple-symbolic", pixel_size=18, tooltip_text="Sempre protegida"))
