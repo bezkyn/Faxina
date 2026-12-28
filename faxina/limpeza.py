@@ -10,6 +10,7 @@ import shutil
 import stat
 import time
 import xml.etree.ElementTree as ET
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from urllib.parse import unquote
 
@@ -908,6 +909,13 @@ def documentos_recentes(arquivo):
     return achados
 
 
+@dataclass(frozen=True)
+class RevisaoExterna:
+    disco: str
+    montagem: tuple
+    arquivos: tuple
+
+
 @dataclass
 class Item:
     nome: str
@@ -917,6 +925,7 @@ class Item:
 
     onde: str = ""  # quando não é o próprio caminho
     dados: tuple = ()
+    externa: RevisaoExterna | None = None
 
     @property
     def local(self):
@@ -988,14 +997,134 @@ def discos_externos(montados="/proc/self/mounts"):
     })
 
 
-def lixeiras_externas():
+def lixeiras_externas(disco=None):
     """[(pasta da lixeira, raiz do disco)]. Só as da própria pessoa."""
     eu, achadas = os.getuid(), []
     for topo in discos_externos():
+        if disco is not None and topo != disco:
+            continue
         for base in (f"{topo}/.Trash-{eu}", f"{topo}/.Trash/{eu}"):
             if os.path.isdir(base) and not os.path.islink(base) and not os.path.islink(os.path.dirname(base)):
                 achadas.append((base, topo))
     return achadas
+
+
+_DIR_SEM_LINK = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def _id_montagem(fd):
+    # st_dev é igual em montagens distintas do mesmo sistema de arquivos.
+    with open(f"/proc/self/fdinfo/{fd}", encoding="ascii") as arq:
+        for linha in arq:
+            if linha.startswith("mnt_id:"):
+                return int(linha.split()[1])
+    raise OSError("Não deu para identificar a montagem")
+
+
+def _identidade_disco(fd):
+    st = os.fstat(fd)
+    return _id_montagem(fd), st.st_dev, st.st_ino
+
+
+def _arquivo_revisado(nome, dir_fd):
+    try:
+        st = os.stat(nome, dir_fd=dir_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    return st.st_dev, st.st_ino, st.st_mode, st.st_ctime_ns
+
+
+def itens_lixeira_externa(disco=None):
+    achados = []
+    for base, topo in lixeiras_externas(disco):
+        try:
+            fd = os.open(topo, _DIR_SEM_LINK)
+            with ExitStack() as abertos:
+                abertos.callback(os.close, fd)
+                identidade = _identidade_disco(fd)
+                revisados = []
+                for item in itens_da_lixeira(base, topo):
+                    with ExitStack() as pais:
+                        try:
+                            arquivos = []
+                            for c in item.caminhos:
+                                if not os.path.lexists(c):
+                                    arquivos.append(None)
+                                    continue
+                                pai, nome = _pai_revisado(pais, fd, topo, c, identidade[0])
+                                arquivos.append(_arquivo_revisado(nome, pai))
+                        except OSError:
+                            continue
+                        if arquivos[0] is not None:
+                            revisados.append((item, tuple(arquivos)))
+                outro = os.open(topo, _DIR_SEM_LINK)
+                abertos.callback(os.close, outro)
+                if _identidade_disco(outro) != identidade:
+                    continue
+        except OSError:
+            continue
+        for item, arquivos in revisados:
+            item.externa = RevisaoExterna(topo, identidade, arquivos)
+            achados.append(item)
+    return sorted(achados, key=lambda i: -i.tamanho)
+
+
+def _pai_revisado(abertos, raiz_fd, disco, caminho, montagem):
+    partes = os.path.relpath(caminho, disco).split(os.sep)
+    bases = [(f".Trash-{os.getuid()}",), (".Trash", str(os.getuid()))]
+    sobra = partes[-2:]
+    if tuple(partes[:-2]) not in bases or sobra[0] not in ("files", "info", "expunged"):
+        raise OSError("Caminho fora da lixeira do disco")
+    fd = raiz_fd
+    for parte in partes[:-1]:
+        fd = os.open(parte, _DIR_SEM_LINK, dir_fd=fd)
+        abertos.callback(os.close, fd)
+        if _id_montagem(fd) != montagem:
+            raise OSError("A lixeira atravessa outra montagem")
+    if os.fstat(fd).st_uid != os.getuid():
+        raise OSError("A pasta da lixeira pertence a outra pessoa")
+    return fd, partes[-1]
+
+
+def _apagar_item_externo(item, pastas):
+    revisao = item.externa
+    if revisao is None:
+        return False
+    montagem, dev, _ = revisao.montagem
+    try:
+        if e_remoto(revisao.disco):
+            return False
+        with ExitStack() as abertos:
+            raiz_fd = os.open(revisao.disco, _DIR_SEM_LINK)
+            abertos.callback(os.close, raiz_fd)
+            if _identidade_disco(raiz_fd) != revisao.montagem or any(e_protegido(c, pastas) for c in item.caminhos):
+                return False
+            alvos = []
+            for c, esperado in zip(item.caminhos, revisao.arquivos, strict=True):
+                if esperado is None:
+                    continue
+                fd, nome = _pai_revisado(abertos, raiz_fd, revisao.disco, c, montagem)
+                atual = _arquivo_revisado(nome, fd)
+                if atual != esperado or (atual and atual[0] != dev):
+                    return False
+                if atual:
+                    alvos.append((fd, nome, esperado))
+            for fd, nome, esperado in alvos:
+                if _arquivo_revisado(nome, fd) != esperado:
+                    return False
+                if stat.S_ISDIR(esperado[2]):
+                    with ExitStack() as pasta:
+                        pasta_fd = os.open(nome, _DIR_SEM_LINK, dir_fd=fd)
+                        pasta.callback(os.close, pasta_fd)
+                        if _id_montagem(pasta_fd) != montagem or os.fstat(pasta_fd).st_ino != esperado[1]:
+                            return False
+                        _apagar_arvore_fd(pasta_fd, dev, montagem)
+                    os.rmdir(nome, dir_fd=fd)
+                else:
+                    os.unlink(nome, dir_fd=fd)
+    except OSError:
+        return False
+    return True
 
 
 def itens_da_lixeira(base, topo=""):
@@ -1003,7 +1132,10 @@ def itens_da_lixeira(base, topo=""):
     if montagens is None or _e_remoto_em(base, montagens):
         return []
     files_dir = os.path.join(base, "files")
-    if _e_remoto_em(files_dir, montagens):
+    if _e_remoto_em(files_dir, montagens) or (topo and os.path.islink(files_dir)):
+        return []
+    info_dir = os.path.join(base, "info")
+    if topo and os.path.islink(info_dir):
         return []
     achados, usados = [], set()
     for c in dentro(files_dir):
@@ -1023,10 +1155,12 @@ def itens_da_lixeira(base, topo=""):
     soltos = []
     for sub in ("info", "expunged"):
         sub_dir = os.path.join(base, sub)
-        if _e_remoto_em(sub_dir, montagens):
+        if _e_remoto_em(sub_dir, montagens) or (topo and os.path.islink(sub_dir)):
             continue
         soltos += [c for c in dentro(sub_dir) if c not in usados and not _e_remoto_em(c, montagens)]
-    if soltos:
+    if topo:
+        achados.extend(Item(os.path.basename(c), "Restos da lixeira", ocupado(c), [c]) for c in soltos)
+    elif soltos:
         achados.append(Item("Restos da lixeira", "Anotações de arquivos que já não existem", sum(map(ocupado, soltos)), soltos,
                             curto(base)))
     return achados
@@ -1164,7 +1298,7 @@ def itens(cat):
     elif cat == "lixeira":
         achados = itens_da_lixeira(pasta_lixeira())
     elif cat == "externa":
-        achados = [i for base, topo in lixeiras_externas() for i in itens_da_lixeira(base, topo)]
+        achados = itens_lixeira_externa()
     elif cat == "programas":
         achados = itens_dos_programas()
     elif cat == "terminal":
@@ -1519,7 +1653,7 @@ def _destravar(topo):
     return liberar
 
 
-def _apagar_arvore_fd(dir_fd, dev_raiz):
+def _apagar_arvore_fd(dir_fd, dev_raiz, montagem=None):
     """Remove recursivamente via dir_fd usando pilha explícita (sem RecursionError)."""
     pilha = [(dir_fd, False, None, None, None)]
     try:
@@ -1548,8 +1682,10 @@ def _apagar_arvore_fd(dir_fd, dev_raiz):
                 if stat.S_ISDIR(st.st_mode):
                     if st.st_dev != dev_raiz:
                         raise OSError("ponto de montagem interno")
-                    sub_fd = os.open(nome, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                    sub_fd = os.open(nome, _DIR_SEM_LINK, dir_fd=fd)
                     pilha.append((sub_fd, True, fd, nome, None))
+                    if montagem is not None and _id_montagem(sub_fd) != montagem:
+                        raise OSError("ponto de montagem interno")
                 else:
                     os.unlink(nome, dir_fd=fd)
             except FileNotFoundError:
@@ -1713,7 +1849,7 @@ def o_que_saiu(grupos, tamanhos):
     return sum(n for _, n in saiu), [nome for nome, n in saiu if n]
 
 
-def limpar(escolhidos):
+def limpar(escolhidos, *, apagados=None):
     """Recebe {categoria: itens mostrados na revisão}. Devolve quantos não puderam ser apagados."""
     pastas = [*sempre_protegidas(), *config.protegidas()]
     if escolhidos.get("sobras") and set(sobras(levantar=True)) - {i.nome for i in escolhidos["sobras"]}:
@@ -1756,6 +1892,13 @@ def limpar(escolhidos):
         if not cat.raiz and cat.id != "flatpaks":
             # Só o que a pessoa viu: o que chegou depois à lixeira fica.
             for item in escolhidos.get(cat.id, []):
+                if cat.id == "externa":
+                    if _apagar_item_externo(item, pastas):
+                        if apagados is not None:
+                            apagados.append(item)
+                    else:
+                        restaram += 1
+                    continue
                 if item.dados[:1] == ("editar",):
                     restaram += (e_remoto(item.caminhos[0])
                                  or e_protegido(item.caminhos[0], pastas)
@@ -1773,7 +1916,7 @@ def limpar(escolhidos):
                 else:
                     saiu = (not e_protegido(c, pastas) and apagar(c) for c in item.caminhos)
                 # Na lixeira, a anotação de onde o arquivo estava só sai se ele saiu.
-                restaram += not all(saiu if cat.id in ("lixeira", "externa") and item.nome != "Restos da lixeira" else list(saiu))
+                restaram += not all(saiu if cat.id == "lixeira" and item.nome != "Restos da lixeira" else list(saiu))
     if falha:
         raise Falha("Os itens do sistema não foram todos limpos. " + falha)
     return restaram

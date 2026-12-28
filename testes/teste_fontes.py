@@ -2550,6 +2550,51 @@ class Rastros(ComPastaPropria):
             self.assertEqual(limpeza.itens("externa"), [])
         self.assertTrue(os.path.exists(topo + "/.Trash-99999/files/de-outra-pessoa"))
 
+    def test_revisar_e_limpar_so_o_disco_escolhido(self):
+        a, b = self.t + "/disco a", self.t + "/disco b"
+        arquivo_a, arquivo_b = (f"{d}/.Trash-{os.getuid()}/files/pasta/exemplo" for d in (a, b))
+        gravar(arquivo_a, "a")
+        gravar(arquivo_b, "b")
+        with mock.patch.object(limpeza, "discos_externos", return_value=[a, b]):
+            i, = limpeza.itens_lixeira_externa(a)
+            apagados = []
+            self.assertEqual(limpeza.limpar({"externa": [i]}, apagados=apagados), 0)
+            self.assertEqual(apagados, [i])
+        self.assertFalse(os.path.exists(arquivo_a))
+        self.assertTrue(os.path.exists(arquivo_b))
+
+    def test_lixeira_externa_recusa_montagem_ou_arquivo_trocado(self):
+        topo = self.t + "/usb"
+        base = f"{topo}/.Trash-{os.getuid()}"
+        c, info = base + "/files/arquivo", base + "/info/arquivo.trashinfo"
+        gravar(c, "original")
+        gravar(info, "[Trash Info]\nPath=arquivo\n")
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            i, = limpeza.itens_lixeira_externa(topo)
+            identificar = limpeza._identidade_disco
+            with mock.patch.object(limpeza, "_identidade_disco", side_effect=lambda fd: (0, *identificar(fd)[1:])):
+                self.assertEqual(limpeza.limpar({"externa": [i]}), 1)
+            self.assertTrue(os.path.exists(c))
+            os.rename(c, c + ".velho")
+            gravar(c, "outro")
+            self.assertEqual(limpeza.limpar({"externa": [i]}), 1)
+        with open(c, encoding="utf-8") as arq:
+            self.assertEqual(arq.read(), "outro")
+        self.assertTrue(os.path.exists(info))
+
+    def test_lixeira_externa_recusa_subpasta_trocada_por_link(self):
+        topo = self.t + "/usb"
+        base = f"{topo}/.Trash-{os.getuid()}"
+        gravar(base + "/files/pasta/arquivo", "lixeira")
+        gravar(self.t + "/fora/pasta/arquivo", "fora")
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            i, = limpeza.itens_lixeira_externa(topo)
+            os.rename(base + "/files", base + "/antes")
+            os.symlink(self.t + "/fora", base + "/files")
+            self.assertEqual(limpeza.limpar({"externa": [i]}), 1)
+            self.assertEqual(limpeza.itens_lixeira_externa(topo), [])
+        self.assertTrue(os.path.exists(self.t + "/fora/pasta/arquivo"))
+
     def test_discos_externos(self):
         gravar(self.t + "/mounts", "/dev/sdb1 /media/ana/MEU\\040PEN vfat rw,nosuid 0 0\n/dev/sdc1 /media/ana/dvd iso9660 ro 0 0\n"
                                    "/dev/sda2 / ext4 rw 0 0\nservidor:/x /mnt/rede nfs rw 0 0\n/dev/sdd1 /mnt/disco ext4 rw 0 0\n")
