@@ -1542,6 +1542,24 @@ class Instalador(unittest.TestCase):
         gravar(a.caminho, b"!<arch>\ndebian-binary   outro")
         self.assertRaisesRegex(f.Falha, "mudou depois que você conferiu", instalador.instalar, a, visto)
 
+    def test_appimage_escolhe_pasta_e_recusa_destino_que_mudou(self):
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_DATA_HOME=self.t + "/data"):
+            origem = self.t + "/Downloads/editor.AppImage"
+            dados = b"\x7fELF" + b"\0" * 4 + b"AI\x02"
+            gravar(origem, dados)
+            a = instalador.Arquivo(origem, tipo=f.APPIMAGE, nome="Editor", tamanho=len(dados), soma=instalador.somar(origem))
+            pasta = self.t + "/Outro disco/Programas"
+            plano = instalador.simular(a, pasta=pasta)
+            self.assertEqual(plano.destino, pasta + "/editor.AppImage")
+            self.assertFalse(plano.bloqueio)
+            with mock.patch.object(instalador, "_de_dentro_do_appimage", return_value=({}, "")):
+                app = instalador.instalar(a, plano)
+                self.assertEqual(app.id, plano.destino)
+                self.assertTrue(app.atalhos)
+                self.assertTrue(os.path.isfile(origem))
+                self.assertTrue(os.path.isfile(plano.destino))
+                self.assertRaises(f.Falha, instalador.instalar, a, plano)
+
     def test_appimage_vai_para_o_lugar_e_para_o_menu(self):
         """Um programa de mentira que sabe extrair, como os de verdade."""
         origem = self.arq("Downloads/Meu $App (1).AppImage", b"x")

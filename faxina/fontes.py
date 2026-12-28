@@ -519,8 +519,11 @@ def pastas_appimage():
 
 def listar_appimage(pastas=None, atalhos=None):
     pastas = pastas_appimage() if pastas is None else pastas
-    atalhos = os.path.expanduser("~/.local/share/applications") if atalhos is None else atalhos
-    por_alvo = {}
+    atalhos = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "applications") if atalhos is None else atalhos
+    from . import limpeza
+
+    montagens = limpeza._ler_montagens_ou_none()
+    por_alvo, instalados_pelo_faxina = {}, []
     for caminho in glob.glob(os.path.join(atalhos, "*.desktop")):
         d = ler_desktop(caminho)
         try:
@@ -528,26 +531,34 @@ def listar_appimage(pastas=None, atalhos=None):
         except ValueError:
             continue
         for parte in partes:
-            if parte.startswith("/"):
-                por_alvo.setdefault(os.path.realpath(parte), []).append((caminho, d))
+            if parte.startswith("/") and montagens is not None and not limpeza._e_remoto_em(parte, montagens):
+                real = os.path.realpath(parte)
+                por_alvo.setdefault(real, []).append((caminho, d))
+                if parte == partes[0] and d.get("X-Faxina-AppImage") == "true":
+                    instalados_pelo_faxina.append(real)
     apps, vistos = [], set()
+    candidatos = list(instalados_pelo_faxina)
     for pasta in pastas:
-        for caminho in sorted(glob.glob(os.path.join(pasta, "*")) + glob.glob(os.path.join(pasta, "*", "*"))):
-            real = os.path.realpath(caminho)
-            if real in vistos or not os.path.isfile(real) or not e_appimage(real):
-                continue
-            vistos.add(real)
-            ligados = por_alvo.get(real, [])
-            nome = re.sub(r"\.appimage$", "", os.path.basename(real), flags=re.I)
-            nome = re.sub(r"[-_.](x86_64|amd64|aarch64|arm64)$", "", nome, flags=re.I)
-            icone = ""
-            if ligados:
-                nome, icone = ligados[0][1]["Name"] or nome, ligados[0][1].get("Icon", "")
-            # O ícone que o Faxina guardou ao instalar sai junto.
-            nosso = [icone] if os.path.dirname(icone).endswith("/faxina/icones") and os.path.isfile(icone) else []
-            apps.append(App(APPIMAGE, real, nome, os.path.getsize(real), icone, atalhos=[c for c, _ in ligados] + nosso,
-                            nomes=[nome, *(n for c, d in ligados for n in nomes_do_atalho(c, d))],
-                            instalado_em=data_instalacao_arquivo(real)))
+        candidatos.extend(sorted(glob.glob(os.path.join(pasta, "*")) + glob.glob(os.path.join(pasta, "*", "*"))))
+    for caminho in candidatos:
+        real = os.path.realpath(caminho)
+        if real in vistos or not os.path.isfile(real) or not e_appimage(real):
+            continue
+        vistos.add(real)
+        ligados = por_alvo.get(real, [])
+        nome = re.sub(r"\.appimage$", "", os.path.basename(real), flags=re.I)
+        nome = re.sub(r"[-_.](x86_64|amd64|aarch64|arm64)$", "", nome, flags=re.I)
+        icone = ""
+        if ligados:
+            nome, icone = ligados[0][1]["Name"] or nome, ligados[0][1].get("Icon", "")
+        nosso = [icone] if os.path.dirname(icone).endswith("/faxina/icones") and os.path.isfile(icone) else []
+        try:
+            t = os.path.getsize(real)
+        except OSError:
+            continue
+        apps.append(App(APPIMAGE, real, nome, t, icone, atalhos=[c for c, _ in ligados] + nosso,
+                        nomes=[nome, *(n for c, d in ligados for n in nomes_do_atalho(c, d))],
+                        instalado_em=data_instalacao_arquivo(real)))
     return apps
 
 
