@@ -374,12 +374,20 @@ class Espaco(Adw.Bin):
             resumo = resumo_disco(disco)
             resumo.add_css_class("cartao")
             self.discos.append(resumo)
+            if not disco.leitura:
+                lixeira = Gtk.Button(label="Revisar lixeira deste disco", halign=Gtk.Align.START)
+                lixeira.connect("clicked", lambda *_: self.janela.telas["limpeza"].revisar_disco(disco, self.voltar_aos_discos))
+                self.discos.append(lixeira)
         aviso = Gtk.Box(spacing=10)
         giro = Gtk.Spinner(spinning=True)
         aviso.append(giro)
         estado = texto("Analisando pastas…" if disco else "Procurando discos…", "apoio", xalign=0, wrap=True)
         aviso.append(estado)
         self.discos.append(aviso)
+        if disco is None:
+            atualizar = Gtk.Button(label="Atualizar lista de discos", halign=Gtk.Align.START)
+            atualizar.connect("clicked", lambda *_: self.ver_discos())
+            self.discos.append(atualizar)
 
         def pronto(resultado, erro):
             if parar.is_set():
@@ -391,7 +399,7 @@ class Espaco(Adw.Bin):
             elif disco:
                 self.discos.remove(aviso)
                 self.mostrar_disco(resultado)
-                self.discos.append(texto("Só para consulta. A análise ignora pastas sem acesso, itens ocultos na raiz e outros discos.",
+                self.discos.append(texto("O mapa ignora pastas sem acesso, itens ocultos na raiz e outras montagens.",
                                          "apoio", "menor", xalign=0, wrap=True))
             elif resultado:
                 estado.set_label("Escolha um disco para ver quais pastas e arquivos ocupam mais espaço.")
@@ -405,9 +413,13 @@ class Espaco(Adw.Bin):
                     discos.append(linha)
                 discos.connect("row-activated", lambda _, linha: self.ver_discos(resultado[linha.get_index()]))
             else:
-                estado.set_label("Nenhum outro disco disponível. Depois de conectar um disco, abra esta tela de novo.")
+                estado.set_label("Nenhum outro disco disponível. Depois de conectar um disco, atualize a lista.")
 
         em_segundo_plano(lambda: espaco.analisar_disco(disco, parar.is_set) if disco else espaco.discos(), pronto)
+
+    def voltar_aos_discos(self):
+        self.janela.abrir("espaco")
+        self.ver_discos()
 
     def mostrar_disco(self, r):
         pastas = [(nome, c, n) for nome, c, n in r.pastas if n]

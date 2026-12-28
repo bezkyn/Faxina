@@ -423,7 +423,20 @@ class Limpeza(Adw.Bin):
             return [(c, limpeza.itens(c.id)) for c in escolhidas]
         em_segundo_plano(juntar, lambda grupos, erro: self.revisar(grupos, erro, ficam))
 
-    def revisar(self, grupos, erro, ficam=()):
+    def revisar_disco(self, disco, depois):
+        if self.janela.ocupado:
+            return
+        self.janela.esperar(True)
+        categoria = next(c for c in limpeza.CATEGORIAS if c.id == "externa")
+
+        def juntar():
+            if os.stat(disco.pasta).st_dev != disco.aparelho:
+                raise OSError("O disco mudou. Abra Outros discos e escolha de novo.")
+            return [(categoria, limpeza.itens_lixeira_externa(disco.pasta))]
+
+        em_segundo_plano(juntar, lambda grupos, erro: self.revisar(grupos, erro, disco=disco.pasta, depois=depois))
+
+    def revisar(self, grupos, erro, ficam=(), *, disco=None, depois=None):
         """Mostra item por item o que vai ser apagado, antes de apagar."""
         self.janela.esperar(False)
         if erro:
@@ -431,10 +444,12 @@ class Limpeza(Adw.Bin):
             return
         grupos = [(c, itens) for c, itens in grupos if itens]
         if not grupos:
-            self.janela.avisar("Nada para apagar.")
+            self.janela.avisar("A lixeira deste disco está vazia ou indisponível." if disco else "Nada para apagar.")
             return
         soma = sum(i.tamanho for _, itens in grupos for i in itens)
         aviso = "Não dá para desfazer."
+        if disco:
+            aviso = f"Lixeira em {disco}. " + aviso
         if any(c.id == "cache" for c, _ in grupos):
             aviso += " Feche os outros aplicativos antes de limpar o cache."
         partes = []
@@ -458,11 +473,19 @@ class Limpeza(Adw.Bin):
         resumo_inicial = (f"Libera {tamanho(soma)}. Abra cada categoria para ajustar os itens."
                           if soma else "Abra cada categoria para ajustar os itens.")
         rotulo_inicial = f"Apagar {tamanho(soma)}" if soma else "Apagar selecionados"
+
+        def confirmar(sel):
+            if f := filtrar(sel):
+                if disco:
+                    self.janela.abrir("limpeza")
+                opcoes = {"depois": depois} if disco else {}
+                self.limpar(f, sum(i.tamanho for _, its in f for i in its), antes_por_cat, **opcoes)
+
         return janela_de_revisao(
             self.janela, resumo_inicial, partes, aviso,
             rotulo_inicial, lambda: None,
             selecionavel=True, tamanhos=tamanhos_grupos, atomicos=atomicos, rotulos_grupo=rotulos_grupo,
-            ao_confirmar=lambda sel: (f := filtrar(sel)) and self.limpar(f, sum(i.tamanho for _, its in f for i in its), antes_por_cat),
+            ao_confirmar=confirmar,
             ficam=[(i.nome, f"{i.detalhe}\n{i.local}", fontes.tamanho_legivel(i.tamanho)) for i in ficam])
 
     def varrer(self, grupos):
@@ -475,7 +498,8 @@ class Limpeza(Adw.Bin):
         self.pilha.set_visible_child_name("faxina")
         self.vassoura.ligar()
 
-    def limpar(self, grupos, antes, antes_por_cat=None):
+    def limpar(self, grupos, antes, antes_por_cat=None, *, depois=None):
+        apagados = []
         selecionado_por_cat = {c.id: sum(i.tamanho for i in itens) for c, itens in grupos}
         self.janela.trabalhar(True)
         self.varrer(grupos)
@@ -505,7 +529,9 @@ class Limpeza(Adw.Bin):
                     if livre and not isinstance(erro, (fontes.Cancelado, limpeza.NadaApagado)):
                         self.janela.registrar(historico.LIMPEZA, f"Liberou {tamanho(livre)}", ", ".join(saiu))
                     return
-                if antes_por_cat:
+                if depois:
+                    livre = sum(i.tamanho for i in apagados)
+                elif antes_por_cat:
                     if restaram:
                         livre = sum(
                             max(0, sum(i.tamanho for i in itens if not any(os.path.lexists(p) for p in i.caminhos)) if any(i.caminhos for i in itens) else 0)
@@ -518,19 +544,27 @@ class Limpeza(Adw.Bin):
                         )
                 else:
                     livre = max(0, antes - sum(tamanhos[c.id] for c, _ in grupos))
-                sobra = " Alguns itens em uso ficaram." if restaram else ""
+                sobra = " Alguns itens mudaram ou não puderam ser apagados." if restaram else ""
                 resumo_fim = f"{tamanho(livre)} liberados"
                 self.fazendo.set_label(resumo_fim)
-                self.oque.set_label("Tudo limpinho!" if not restaram else "Quase tudo limpo. Alguns itens em uso ficaram.")
+                self.oque.set_label("Tudo limpinho!" if not restaram else "Alguns itens ficaram.")
                 if livre:
                     self.janela.registrar(historico.LIMPEZA, f"Liberou {tamanho(livre)}", ", ".join(c.nome for c, _ in grupos))
 
-                def depois():
+                def avisar():
                     self.janela.avisar(f"{resumo_fim}.{sobra}")
-                    self.oferecer_lembrete()
-                voltar(depois)
-            self.carregar(contar, falhou=voltar)
-        em_segundo_plano(lambda: limpeza.limpar({c.id: itens for c, itens in grupos}), pronto)
+                    if depois:
+                        depois()
+                    else:
+                        self.oferecer_lembrete()
+                voltar(avisar)
+            if depois and not erro:
+                contar({})
+                self.carregar()
+            else:
+                self.carregar(contar, falhou=voltar)
+        escolhidos = {c.id: itens for c, itens in grupos}
+        em_segundo_plano(lambda: limpeza.limpar(escolhidos, apagados=apagados) if depois else limpeza.limpar(escolhidos), pronto)
 
     def oferecer_lembrete(self):
         """Pergunta uma vez só, depois da primeira limpeza."""

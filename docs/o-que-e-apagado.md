@@ -61,7 +61,9 @@ Se a pasta pode ter senhas, e-mails, conversas ou jogos salvos, o Faxina avisa e
 
 ## Espaço
 
-Em **Outros discos**, você escolhe qual disco analisar. Dá para ver as pastas e os arquivos grandes, inclusive em discos que só permitem leitura. Essa tela não apaga nada. A análise ignora itens ocultos na raiz, pastas sem acesso e outros discos montados dentro do escolhido.
+Em **Outros discos**, você escolhe qual disco analisar. Dá para ver as pastas e os arquivos grandes, inclusive em discos que só permitem leitura. A análise ignora itens ocultos na raiz, pastas sem acesso e outros discos montados dentro do escolhido.
+
+Em um disco gravável, **Revisar lixeira deste disco** abre a mesma confirmação da tela Limpeza, só com os itens daquela lixeira. Você escolhe o que apagar e pode sair sem alterar nada. Se o disco ou o item tiver mudado desde a revisão, o Faxina deixa o item no lugar.
 
 Só sai arquivo da sua pasta pessoal, um por um, sempre com confirmação e sempre para a lixeira. Dá para desfazer na hora.
 
