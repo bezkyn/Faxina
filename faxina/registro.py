@@ -555,10 +555,14 @@ def _formatar_linha(nivel, origem, evento, campos):
             chave = f"{base_k}_{n}"
             n += 1
         chaves_vistas.add(chave)
-        if isinstance(v, str):
+        if k == "cmd" and isinstance(v, (list, tuple)):
+            val = sanitizar_cmd(v)
+        elif isinstance(v, (bool, int, float)):
+            val = v
+        elif isinstance(v, str):
             val = sanitizar_texto(v, limite=MAX_TB if k == "tb" else MAX_CAMPO_ERR)
         else:
-            val = v
+            val = sanitizar_texto(str(v), limite=MAX_TB if k == "tb" else MAX_CAMPO_ERR)
         partes.append(f"{chave}={_escapar_valor(val)}")
     return " ".join(partes) + "\n"
 
