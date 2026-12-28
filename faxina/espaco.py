@@ -5,6 +5,7 @@ import hashlib
 import os
 import re
 import shutil
+import stat
 import time
 from dataclasses import dataclass, field
 from urllib.parse import unquote
@@ -55,7 +56,7 @@ def pastas_do_usuario(padrao=None):
     return achadas
 
 
-def percorrer(pasta, aparelho, vistos, grandes=None, montagens=None):
+def percorrer(pasta, aparelho, vistos, grandes=None, montagens=None, *, pular=(), parar=None):
     """Soma o espaço de uma pasta, sem seguir links nem entrar em outros discos ou remotos."""
     if montagens is None:
         montagens = limpeza._ler_montagens_ou_none()
@@ -63,12 +64,14 @@ def percorrer(pasta, aparelho, vistos, grandes=None, montagens=None):
         return 0
     total, fila = 0, [pasta]
     while fila:
+        if parar and parar():
+            raise InterruptedError
         try:
             entradas = list(os.scandir(fila.pop()))
         except OSError:
             continue
         for e in entradas:
-            if limpeza._e_remoto_em(e.path, montagens):
+            if e.path in pular:
                 continue
             try:
                 s = e.stat(follow_symlinks=False)
@@ -76,17 +79,84 @@ def percorrer(pasta, aparelho, vistos, grandes=None, montagens=None):
                 continue
             if s.st_dev != aparelho:
                 continue
-            if s.st_nlink > 1 and not e.is_dir(follow_symlinks=False):
+            eh_pasta = stat.S_ISDIR(s.st_mode)
+            if eh_pasta and limpeza._e_remoto_em(e.path, montagens):
+                continue
+            if s.st_nlink > 1 and not eh_pasta:
                 if s.st_ino in vistos:
                     continue
                 vistos.add(s.st_ino)
             tamanho = s.st_blocks * 512
             total += tamanho
-            if e.is_dir(follow_symlinks=False):
+            if eh_pasta:
                 fila.append(e.path)
-            elif grandes is not None and e.is_file(follow_symlinks=False) and tamanho >= GRANDE:
+            elif grandes is not None and stat.S_ISREG(s.st_mode) and tamanho >= GRANDE:
                 grandes.append((e.path, tamanho))
     return total
+
+
+@dataclass(frozen=True)
+class Disco:
+    pasta: str
+    aparelho: int
+    leitura: bool
+    total: int
+    usado: int
+    livre: int
+
+
+def discos():
+    """Consulta a capacidade sem percorrer arquivos. Montagens do mesmo volume compartilham espaço."""
+    achados, vistos = [], set()
+    for origem, pasta, leitura in sorted(limpeza.montagens(), key=lambda m: (len(m[1]), m[1])):
+        if not limpeza.disco_local(origem, pasta) or origem in vistos:
+            continue
+        try:
+            aparelho = os.stat(pasta).st_dev
+            uso = shutil.disk_usage(pasta)
+        except OSError:
+            continue
+        vistos.add(origem)
+        achados.append(Disco(pasta, aparelho, leitura, uso.total, uso.used, uso.free))
+    return achados
+
+
+def analisar_disco(disco, parar=None):
+    """Só leitura. Não mistura o resultado com a análise da pasta pessoal."""
+    base = disco.pasta
+    montagens = limpeza._ler_montagens_ou_none()
+    if montagens is None or limpeza._e_remoto_em(base, montagens):
+        raise OSError
+    montadas = {p for _, p, _ in limpeza.montagens()}
+    if base not in montadas or os.stat(base).st_dev != disco.aparelho:
+        raise OSError
+    vistos, grandes = set(), []
+    r = Retrato(disco.total, disco.livre)
+    with os.scandir(base) as entradas:
+        for e in entradas:
+            if parar and parar():
+                raise InterruptedError
+            if e.path in montadas or e.is_symlink() or e.name.startswith("."):
+                continue
+            try:
+                s = e.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if s.st_dev != disco.aparelho:
+                continue
+            if stat.S_ISDIR(s.st_mode):
+                if limpeza._e_remoto_em(e.path, montagens):
+                    continue
+                n = percorrer(e.path, disco.aparelho, vistos, grandes, montagens, pular=montadas, parar=parar)
+                r.pastas.append((e.name, e.path, n))
+            elif stat.S_ISREG(s.st_mode) and s.st_blocks * 512 >= GRANDE and s.st_ino not in vistos:
+                vistos.add(s.st_ino)
+                grandes.append((e.path, s.st_blocks * 512))
+    if os.stat(base).st_dev != disco.aparelho or base not in {p for _, p, _ in limpeza.montagens()}:
+        raise OSError
+    r.pastas.sort(key=lambda p: -p[2])
+    r.grandes = [Arquivo(c, t, os.path.dirname(c)) for c, t in sorted(grandes, key=lambda g: -g[1])[:100]]
+    return r
 
 
 def ha_quanto(segundos):

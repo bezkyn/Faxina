@@ -36,6 +36,9 @@ def avancado():
     return [item for item in AVANCADO if item[0] != "repositorios" or not fontes.base_nixos()]
 
 
+DISCORD = "https://discord.com/invite/9AKK9VEHWb"
+
+
 class Janela(Adw.ApplicationWindow):
     __gtype_name__ = "FaxinaJanela"
 
@@ -62,6 +65,7 @@ class Janela(Adw.ApplicationWindow):
         opcoes.append("Atualizar", "app.atualizar")
         opcoes.append("Preferências", "app.preferencias")
         opcoes.append("Procurar versão nova", "app.versao")
+        opcoes.append("Conversar no Discord", "app.discord")
         opcoes.append("Sobre o Faxina", "app.sobre")
         barra.pack_end(Gtk.MenuButton(icon_name="ph-list-symbolic", menu_model=opcoes, tooltip_text="Menu principal"))
         lado.add_top_bar(barra)
@@ -308,7 +312,8 @@ class Aplicativo(Adw.Application):
         tema.connect("notify::dark", self.pintar)
         self.pintar(tema)
         for nome, acao, teclas in (("sobre", self.ao_sobre, []), ("preferencias", self.ao_preferencias, ["<Control>comma"]), ("sair", self.ao_sair, ["<Control>q"]),
-                                   ("atualizar", self.ao_atualizar, ["F5", "<Control>r"]), ("limpeza", self.ao_limpeza, []), ("versao", self.ao_versao, [])):
+                                   ("atualizar", self.ao_atualizar, ["F5", "<Control>r"]), ("limpeza", self.ao_limpeza, []), ("versao", self.ao_versao, []),
+                                   ("discord", self.ao_discord, [])):
             a = Gio.SimpleAction.new(nome, None)
             a.connect("activate", acao)
             self.add_action(a)
@@ -493,6 +498,9 @@ class Aplicativo(Adw.Application):
         if janela := self.get_active_window():
             janela.close()
 
+    def ao_discord(self, *_):
+        Gtk.UriLauncher(uri=DISCORD).launch(self.get_active_window(), None, None)
+
     def ao_sobre(self, *_):
         sobre = Adw.AboutDialog(
             application_name="Faxina", application_icon=ID, version=VERSAO,
@@ -502,6 +510,7 @@ class Aplicativo(Adw.Application):
             website="https://github.com/bezkyn/Faxina", issue_url="https://github.com/bezkyn/Faxina/issues",
             developer_name=IDEALIZADOR, copyright=f"© 2026 {IDEALIZADOR}",
         )
+        sobre.add_link("Conversar no Discord", DISCORD)
         sobre.add_credit_section("Idealizado por", [f"@{IDEALIZADOR} https://github.com/{IDEALIZADOR}"])
         sobre.add_credit_section("Contribuíram", [f"@{quem} ({o_que}) https://github.com/{quem}" for quem, o_que in CONTRIBUIDORES])
         sobre.present(self.get_active_window())

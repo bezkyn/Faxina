@@ -298,7 +298,10 @@ def cache_que_fica():
 
 
 def sempre_protegidas():
-    return [os.path.join(pasta_cache(), n) for n in (*MODELOS, *NAO_VOLTAM)]
+    pastas = [os.path.join(pasta_cache(), n) for n in (*MODELOS, *NAO_VOLTAM)]
+    if fontes.base_arch():
+        pastas.extend(os.path.join(pasta_cache(), n) for n in arch.CACHES_AUR if os.path.isdir(os.path.join(pasta_cache(), n)))
+    return pastas
 
 
 def e_protegido(caminho, pastas):
@@ -535,8 +538,8 @@ def origem_na_lixeira(info):
 
 # ---------- lixeira de outros discos ----------
 
-def discos_externos(montados="/proc/self/mounts"):
-    """Onde pendrives e outros discos da pessoa estão montados, se der para escrever neles."""
+def montagens(montados="/proc/self/mounts"):
+    """Origem, pasta e indicação de somente leitura, inclusive para montagens de rede."""
     achados = []
     montagens = _ler_montagens_ou_none(montados)
     if montagens is None:
@@ -555,15 +558,26 @@ def discos_externos(montados="/proc/self/mounts"):
             continue
         ponto = _desescapar_octal(c[1])  # espaços vêm como \040
         tipo = _desescapar_octal(c[2]).casefold()
-        if "\x00" in ponto or "\x00" in tipo or not ponto.startswith("/") or tipo in REMOTOS:
-            continue
-        if ".." in ponto.split("/"):
+        if "\x00" in ponto or "\x00" in tipo or not ponto.startswith("/") or ".." in ponto.split("/"):
             continue
         ponto = _normalizar_ponto(ponto)
-        if ponto.startswith(("/media/", "/run/media/", "/mnt/")) and c[0].startswith("/dev/") and "ro" not in c[3].split(","):
-            if not _e_remoto_em(ponto, montagens):
-                achados.append(ponto)
-    return sorted(set(achados))
+        achados.append((c[0], ponto, "ro" in c[3].split(",")))
+    return achados
+
+
+def disco_local(origem, ponto):
+    return ponto.startswith(("/media/", "/run/media/", "/mnt/")) and origem.startswith("/dev/")
+
+
+def discos_externos(montados="/proc/self/mounts"):
+    """A lixeira só pode usar discos locais que aceitam escrita."""
+    m_remotos = _ler_montagens_ou_none(montados)
+    if m_remotos is None:
+        return []
+    return sorted({
+        p for origem, p, leitura in montagens(montados)
+        if disco_local(origem, p) and not leitura and not _e_remoto_em(p, m_remotos)
+    })
 
 
 def lixeiras_externas():
@@ -788,7 +802,7 @@ REMOTOS = {
     "fuse.rclone", "fuse.sshfs", "sshfs", "fuse.s3fs", "fuse.davfs", "davfs",
     "fuse.gvfsd-fuse", "fuse.curlftpfs", "fuse.gcsfuse", "fuse.webdav", "fuse.onedrive",
     "fuse.kio-fuse", "9p", "ceph", "fuse.ceph", "glusterfs", "fuse.glusterfs",
-    "fuse.google-drive-ocamlfuse", "fuse.dropbox", "autofs",
+    "fuse.google-drive-ocamlfuse", "fuse.dropbox",
 }
 
 
@@ -1074,6 +1088,10 @@ def limpar(escolhidos):
     pastas = [*sempre_protegidas(), *config.protegidas()]
     if "sobras" in escolhidos and set(sobras(levantar=True)) - {i.nome for i in escolhidos["sobras"]}:
         raise NadaApagado("A lista de pacotes mudou desde a revisão. Tente de novo.")
+    if "pacotes" in escolhidos and fontes.base_arch():
+        vistos = {c for item in escolhidos["pacotes"] for c in item.caminhos}
+        if not vistos or vistos != set(arch.baixados_velhos()):
+            raise NadaApagado("A lista de pacotes baixados mudou ou não pôde ser conferida. Tente de novo.")
     # A senha vem primeiro: se ela não vier, nada é apagado.
     falha = ""
     comando = comando_raiz(set(escolhidos), [i.dados for i in escolhidos.get("snaps", [])])

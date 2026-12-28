@@ -2,6 +2,24 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.23.0
+
+Os outros discos agora aparecem no Espaço, e a limpeza no Arch ficou mais cuidadosa. As duas coisas são do [@meursault03](https://github.com/meursault03). 💙
+
+- **Veja o que ocupa os outros discos.** Em Espaço, clique em **Outros discos** e escolha um SSD, HD ou pendrive. Aparecem as maiores pastas e os arquivos grandes. Essa tela só mostra, não apaga nada.
+- **No Arch, a limpeza segue a configuração do pacman.** Se você pediu para ele guardar mais versões dos pacotes, a lista do Faxina respeita isso.
+- **Os instaladores da AUR ficam.** As pastas do yay, paru, pikaur e pamac não saem mais na limpeza do cache, porque podem ter a única cópia para recuperar um programa.
+- **O Faxina tem um Discord.** Está no menu, em **Conversar no Discord**. Apareça para tirar dúvidas e dar ideias.
+
+## 0.22.2
+
+Um conserto para quem usa Arch. Quem achou e corrigiu foi o [@meursault03](https://github.com/meursault03).
+
+- **Pacotes baixados: a lista mostra tudo o que vai sair.** Quem configurou mais de uma pasta para o pacman guardar os pacotes via só a padrão, mas a limpeza passava por todas.
+- Se uma das pastas não puder ser lida, como a de um disco desconectado, o Faxina nem oferece essa limpeza.
+- Se a lista mudar depois que você revisou, ele para sem apagar nada.
+- **O backup procura nas mesmas pastas**, sem baixar de novo o que você já tem.
+
 ## 0.22.1
 
 Um conserto importante na Limpeza. Obrigado ao MatFerrari, que avisou no Reddit. 💙

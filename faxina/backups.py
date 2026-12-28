@@ -107,7 +107,8 @@ def guardar_pasta(pasta, destino, ignorar=()):
     pai = os.path.dirname(pasta)
     with tarfile.open(destino, "w:gz", compresslevel=3) as tar:
         raiz_info = tar.gettarinfo(pasta, arcname=base)
-        tar.addfile(raiz_info)
+        if raiz_info is not None:
+            tar.addfile(raiz_info)
         for p, subpastas, arqs in os.walk(pasta):
             rel_p = os.path.relpath(p, pasta)
             em_topo = rel_p == "."
@@ -119,7 +120,9 @@ def guardar_pasta(pasta, destino, ignorar=()):
             for s in subpastas:
                 full_s = os.path.join(p, s)
                 arc_s = os.path.relpath(full_s, pai)
-                tar.addfile(tar.gettarinfo(full_s, arcname=arc_s))
+                info_s = tar.gettarinfo(full_s, arcname=arc_s)
+                if info_s is not None:
+                    tar.addfile(info_s)
             for n in sorted(arqs):
                 if em_topo and n in ignorar:
                     continue
@@ -128,6 +131,8 @@ def guardar_pasta(pasta, destino, ignorar=()):
                     continue
                 arc_a = os.path.relpath(full_a, pai)
                 info = tar.gettarinfo(full_a, arcname=arc_a)
+                if info is None:
+                    continue
                 if info.isreg():
                     with open(full_a, "rb") as arq:
                         tar.addfile(info, arq)
@@ -285,14 +290,29 @@ def guardar_sobras(sobras, pasta):
         for s in entram:
             if os.path.isdir(s.caminho) and not os.path.islink(s.caminho):
                 for p, subpastas, arqs in os.walk(s.caminho):
-                    subpastas[:] = [d for d in subpastas if not limpeza._e_remoto_em(os.path.join(p, d), montagens)]
                     arc_p = os.path.relpath(p, casa)
-                    tar.addfile(tar.gettarinfo(p, arcname=arc_p))
+                    info_p = tar.gettarinfo(p, arcname=arc_p)
+                    if info_p is not None:
+                        tar.addfile(info_p)
+                    manter = []
+                    for d in sorted(subpastas):
+                        full_d = os.path.join(p, d)
+                        if limpeza._e_remoto_em(full_d, montagens):
+                            continue
+                        if os.path.islink(full_d):
+                            info_d = tar.gettarinfo(full_d, arcname=os.path.relpath(full_d, casa))
+                            if info_d is not None:
+                                tar.addfile(info_d)
+                            continue
+                        manter.append(d)
+                    subpastas[:] = manter
                     for n in arqs:
                         full = os.path.join(p, n)
                         if limpeza._e_remoto_em(full, montagens):
                             continue
                         info = tar.gettarinfo(full, arcname=os.path.relpath(full, casa))
+                        if info is None:
+                            continue
                         if info.isreg():
                             with open(full, "rb") as arq:
                                 tar.addfile(info, arq)

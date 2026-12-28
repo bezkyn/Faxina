@@ -1602,7 +1602,8 @@ class Arch(unittest.TestCase):
         pasta = tempfile.TemporaryDirectory()
         self.addCleanup(pasta.cleanup)
         self.t = pasta.name
-        for troca in (mock.patch.object(f, "base_arch", return_value=True), mock.patch.object(arch, "BANCO", self.t + "/local"), mock.patch.object(arch, "CACHE", self.t + "/pkg")):
+        for troca in (mock.patch.object(f, "base_arch", return_value=True), mock.patch.object(arch, "banco_do_pacman", return_value=self.t),
+                      mock.patch.object(arch, "metodos_de_limpeza", return_value={"KeepInstalled"})):
             troca.start()
             self.addCleanup(troca.stop)
         os.makedirs(self.t + "/pkg")
@@ -1678,16 +1679,79 @@ class Arch(unittest.TestCase):
         self.assertEqual(sobrou("solto\n", "solto\nlinux\n"), {})
         for n in ("solto-2.0-1-x86_64.pkg.tar.zst", "solto-1.0-1-x86_64.pkg.tar.zst", "solto-1.0-1-x86_64.pkg.tar.zst.sig"):
             gravar(f"{self.t}/pkg/{n}", "x")
-        self.assertEqual([(i.nome, i.detalhe) for i in limpeza.itens("pacotes")], [("solto", "Versão 1.0-1")])
+        with mock.patch.object(f, "rodar", return_value=resposta(saida=self.t + "/pkg")):
+            self.assertEqual([(i.nome, i.detalhe) for i in limpeza.itens("pacotes")], [("solto", "Versão 1.0-1")])
         c = limpeza.comando_raiz({"pacotes", "sobras"})[3]
         self.assertIn("pacman -Sc --noconfirm", c)
         self.assertNotIn("apt-get", c)
+
+    def test_cache_do_pacman_em_varias_pastas(self):
+        self.pacote("solto", "2.0-1", 3000)
+        outra = self.t + "/disco[2]"
+        velho = "/solto-1.0-1-x86_64.pkg.tar.zst"
+        atual = "/solto-2.0-1-x86_64.pkg.tar.zst"
+        gravar(self.t + "/pkg" + velho, "x")
+        gravar(outra + velho, "x")
+        gravar(outra + atual, "x")
+        conf = f"{self.t}/pkg/\n{outra}/\n{outra}\n"
+        with mock.patch.object(f, "rodar", return_value=resposta(saida=conf)):
+            self.assertCountEqual(arch.baixados_velhos(), [self.t + "/pkg" + velho, outra + velho])
+            os.mkdir(self.t + "/copia")
+            with mock.patch.object(arch, "baixar", side_effect=AssertionError):
+                arch.guardar(f.App(f.PACMAN, "solto", "Solto"), [], self.t + "/copia")
+            self.assertTrue(os.path.isfile(self.t + "/copia" + atual))
+
+    def test_banco_fora_do_padrao(self):
+        self.pacote("editor")
+        with mock.patch.object(arch, "banco_do_pacman", return_value=""):
+            self.assertEqual(arch.instalados(), {})
+        with mock.patch.object(arch, "banco_do_pacman", return_value=self.t + "/[banco]"):
+            os.mkdir(self.t + "/[banco]")
+            os.rename(self.t + "/local", self.t + "/[banco]/local")
+            self.assertIn("editor", arch.instalados())
+
+    def test_metodos_de_limpeza(self):
+        self.pacote("editor")
+        pasta = self.t + "/pkg"
+        for v in ("0.5", "1.0", "2.0"):
+            gravar(f"{pasta}/editor-{v}-1-x86_64.pkg.tar.zst", "x")
+        with mock.patch.object(arch, "pastas_do_pacman", return_value=[pasta]):
+            arch.metodos_de_limpeza.return_value = {"KeepCurrent"}
+            self.assertEqual(arch.baixados_velhos(), [])
+            arch.metodos_de_limpeza.return_value.add("KeepInstalled")
+            with mock.patch.object(f, "rodar", return_value=resposta(saida="extra editor 2.0-1 [installed: 1.0-1]")):
+                self.assertEqual(arch.baixados_velhos(), [pasta + "/editor-0.5-1-x86_64.pkg.tar.zst"])
+            with mock.patch.object(f, "rodar", return_value=resposta(1)):
+                self.assertEqual(arch.baixados_velhos(), [])
+
+    def test_cache_da_aur_fica_para_o_backup(self):
+        self.pacote("editor")
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=self.t + "/cache"):
+            pacote = self.t + "/cache/paru/clone/editor/editor-1.0-1-x86_64.pkg.tar.zst"
+            gravar(pacote, "x")
+            gravar(self.t + "/cache/outro/dado", "ok")
+            self.assertEqual(arch.achar_guardado(arch.instalados()["editor"], []), pacote)
+            self.assertEqual([i.nome for i in limpeza.itens("cache")], ["outro"])
+
+    def test_cache_mudou_ou_nao_deu_para_conferir(self):
+        self.pacote("editor")
+        pasta = self.t + "/pkg"
+        gravar(pasta + "/solto-1.0-1-any.pkg.tar.zst", "x")
+        with mock.patch.object(f, "rodar", return_value=resposta(saida=pasta)):
+            vistos = limpeza.itens("pacotes")
+        self.assertEqual(len(vistos), 1)
+        gravar(pasta + "/outro-1.0-1-any.pkg.tar.zst", "x")
+        for r in (resposta(saida=pasta), resposta(1), resposta(saida=pasta + "\n" + self.t + "/ausente")):
+            with mock.patch.object(f, "rodar", return_value=r), mock.patch.object(limpeza, "rodar") as executar:
+                self.assertRaises(limpeza.NadaApagado, limpeza.limpar, {"pacotes": vistos})
+                executar.assert_not_called()
 
     def test_backup_acha_o_do_yay_e_recusa_sem_copia(self):
         self.pacote("spotify")
         app = f.App(f.PACMAN, "spotify", "Spotify", escopo="aur")
         os.makedirs(self.t + "/copia")
-        with mock.patch.dict(os.environ, HOME=self.t), mock.patch.object(arch, "baixar", side_effect=OSError):
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=""), mock.patch.object(arch, "baixar", side_effect=OSError), \
+                mock.patch.object(arch, "pastas_do_pacman", return_value=[]):
             self.assertRaisesRegex(f.Falha, "Não achei uma cópia de: spotify", arch.guardar, app, [], self.t + "/copia")
             self.assertEqual(os.listdir(self.t + "/copia"), [])
             gravar(self.t + "/.cache/yay/spotify/spotify-1.0-1-x86_64.pkg.tar.zst", "x")
@@ -1950,6 +2014,34 @@ class Confirmacao(unittest.TestCase):
 
 
 class Espaco(unittest.TestCase):
+    def test_discos_locais_sem_varrer_ou_repetir_subvolumes(self):
+        montados = [("/dev/sda", "/mnt/dados", False), ("/dev/sda", "/mnt/dados/fotos", False),
+                    ("/dev/sdb", "/media/dvd", True), ("servidor:/p", "/mnt/rede", False), ("/dev/sdc", "/", False)]
+        with mock.patch.object(limpeza, "montagens", return_value=montados), mock.patch.object(os, "stat") as stat, \
+                mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(total=100, used=40, free=60)), \
+                mock.patch.object(os, "scandir", side_effect=AssertionError):
+            stat.return_value.st_dev = 5
+            self.assertCountEqual(espaco.discos(), [espaco.Disco("/mnt/dados", 5, False, 100, 40, 60),
+                                                     espaco.Disco("/media/dvd", 5, True, 100, 40, 60)])
+
+    def test_analise_de_disco_isolada(self):
+        with tempfile.TemporaryDirectory() as t:
+            gravar(t + "/Jogos/jogo", os.urandom(32768))
+            gravar(t + "/.oculta/dado", os.urandom(4096))
+            gravar(t + "/Jogos/rede/midia", os.urandom(4096))
+            os.symlink(t, t + "/Jogos/link")
+            os.link(t + "/Jogos/jogo", t + "/Jogos/hardlink")
+            disco = espaco.Disco(t, os.stat(t).st_dev, True, 100000, 40000, 60000)
+            montadas = [("/dev/sda", t, True), ("servidor:/p", t + "/Jogos/rede", True)]
+            with mock.patch.object(limpeza, "montagens", return_value=montadas), mock.patch.object(espaco, "GRANDE", 1):
+                r = espaco.analisar_disco(disco)
+                self.assertEqual(len(r.grandes), 1)
+                self.assertTrue(os.path.samefile(r.grandes[0].caminho, t + "/Jogos/jogo"))
+                self.assertEqual([p[0] for p in r.pastas], ["Jogos"])
+                self.assertRaises(InterruptedError, espaco.analisar_disco, disco, lambda: True)
+                montadas.clear()
+                self.assertRaises(OSError, espaco.analisar_disco, disco)
+
     def test_retrato_e_esquecidos(self):
         with tempfile.TemporaryDirectory() as t:
             t = os.path.realpath(t)
@@ -2976,8 +3068,9 @@ class Remotos(unittest.TestCase):
         self.assertTrue(limpeza.e_remoto("/mnt/tres/arquivo", estranho))
         self.assertEqual(limpeza.ponto_remoto("/mnt/barra/x", estranho), "/mnt/barra")
         for tipo in ("fuse.kio-fuse", "9p", "ceph", "fuse.ceph", "glusterfs", "fuse.glusterfs",
-                     "fuse.google-drive-ocamlfuse", "fuse.dropbox", "autofs"):
+                     "fuse.google-drive-ocamlfuse", "fuse.dropbox"):
             self.assertIn(tipo, limpeza.REMOTOS)
+        self.assertNotIn("autofs", limpeza.REMOTOS)
 
     def test_symlink_em_mountpoint_e_sem_realpath_em_remoto_lexical(self):
         real_pai = os.path.join(self.t, "run")
@@ -3752,6 +3845,86 @@ class Remotos(unittest.TestCase):
         with mock.patch.object(limpeza, "_ler_montagens_ou_none", side_effect=lambda m=mounts_rp: orig_ler(mounts_rp)):
             self.assertTrue(limpeza.e_remoto(os.path.join(self.t, "other_top.txt")))
             self.assertEqual(backups.guardar_sobras([sobras.Sobra(sobras.CONFIGURACOES, loc_s, 4)], rem_par), [])
+
+    def test_revisao_autofs_sockets_symlink_pasta_e_percorrer(self):
+        import socket
+        import tarfile
+
+        # 1. autofs + ext4 no mesmo ponto (x-systemd.automount) não é tratado como remoto.
+        mounts_auto = os.path.join(self.t, "mounts_auto")
+        gravar(mounts_auto, (
+            "/dev/sda1 / ext4 rw 0 0\n"
+            "systemd-1 /mnt/dados autofs rw,relatime 0 0\n"
+            "/dev/sdb1 /mnt/dados ext4 rw,relatime 0 0\n"
+        ))
+        self.assertNotIn("autofs", limpeza.REMOTOS)
+        self.assertFalse(limpeza.e_remoto("/mnt/dados/arquivo", mounts_auto))
+        self.assertEqual(limpeza.discos_externos(mounts_auto), ["/mnt/dados"])
+
+        # 2. guardar_pasta e guardar_sobras ignoram sockets e guardar_sobras inclui symlink para pasta sem seguir.
+        casa_bkp = os.path.join(self.t, "casa_bkp")
+        app_cfg = os.path.join(casa_bkp, ".config", "demo")
+        alvo_dir = os.path.join(casa_bkp, "alvo_dir")
+        os.makedirs(app_cfg, exist_ok=True)
+        os.makedirs(alvo_dir, exist_ok=True)
+        gravar(os.path.join(app_cfg, "ok.txt"), "dados")
+        gravar(os.path.join(alvo_dir, "fora.txt"), "fora")
+        link_dir = os.path.join(app_cfg, "atalho_pasta")
+        os.symlink(alvo_dir, link_dir)
+        sock_path = os.path.join(app_cfg, "ipc.sock")
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            s.bind(sock_path)
+            bkp_dir = os.path.join(self.t, "bkp_out")
+            os.makedirs(bkp_dir, exist_ok=True)
+            tar_pasta = os.path.join(bkp_dir, "dados.tar.gz")
+            with mock.patch.dict(os.environ, HOME=casa_bkp), \
+                    mock.patch.object(limpeza, "_ler_montagens_ou_none", return_value=[("/", "ext4", "/dev/sda1")]):
+                backups.guardar_pasta(app_cfg, tar_pasta)
+                salvas = backups.guardar_sobras([sobras.Sobra(sobras.CONFIGURACOES, app_cfg, 10)], bkp_dir)
+        finally:
+            s.close()
+        self.assertEqual(len(salvas), 1)
+        with tarfile.open(tar_pasta, "r:gz") as tar:
+            nomes_pasta = set(tar.getnames())
+        self.assertIn("demo/ok.txt", nomes_pasta)
+        self.assertIn("demo/atalho_pasta", nomes_pasta)
+        self.assertNotIn("demo/atalho_pasta/fora.txt", nomes_pasta)
+        self.assertNotIn("demo/ipc.sock", nomes_pasta)
+        with tarfile.open(os.path.join(bkp_dir, "sobras.tar.gz"), "r:gz") as tar:
+            nomes_sobras = set(tar.getnames())
+        self.assertIn(".config/demo/ok.txt", nomes_sobras)
+        self.assertIn(".config/demo/atalho_pasta", nomes_sobras)
+        self.assertNotIn(".config/demo/atalho_pasta/fora.txt", nomes_sobras)
+        self.assertNotIn(".config/demo/ipc.sock", nomes_sobras)
+
+        # 3. espaco.percorrer só consulta _e_remoto_em para pastas, não para arquivos comuns.
+        raiz_p = os.path.join(self.t, "perf_dir")
+        sub_p = os.path.join(raiz_p, "sub")
+        os.makedirs(sub_p, exist_ok=True)
+        for i in range(20):
+            gravar(os.path.join(sub_p, f"arq_{i}.txt"), "x" * 64)
+        orig_rem = limpeza._e_remoto_em
+        chamadas = []
+
+        def espionar(caminho, montagens):
+            chamadas.append(caminho)
+            return orig_rem(caminho, montagens)
+
+        m_local = [("/", "ext4", "/dev/sda1")]
+        with mock.patch.object(limpeza, "_e_remoto_em", side_effect=espionar):
+            total = espaco.percorrer(raiz_p, os.stat(raiz_p).st_dev, set(), montagens=m_local)
+        self.assertGreater(total, 0)
+        self.assertEqual(set(chamadas), {raiz_p, sub_p})
+
+        # 4. espaco.analisar_disco falha fechado quando montagens retornam None ou base é remota.
+        disco = espaco.Disco(raiz_p, os.stat(raiz_p).st_dev, True, 1000, 100, 900)
+        with mock.patch.object(limpeza, "_ler_montagens_ou_none", return_value=None):
+            with self.assertRaises(OSError):
+                espaco.analisar_disco(disco)
+        with mock.patch.object(limpeza, "_ler_montagens_ou_none", return_value=[(raiz_p, "fuse.rclone", "remote:")]):
+            with self.assertRaises(OSError):
+                espaco.analisar_disco(disco)
 
     def test_cache_em_uso_ignora_remoto_e_falha_fechado(self):
         fake_home = os.path.join(self.t, "home_cache_uso")
