@@ -8,7 +8,7 @@ import re
 import shutil
 import stat
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from urllib.parse import unquote
 
 from . import arch, config, limpeza
@@ -36,6 +36,7 @@ class Retrato:
     pastas: list = field(default_factory=list)  # (nome, caminho, bytes)
     grandes: list = field(default_factory=list)
     esquecidos: list = field(default_factory=list)
+    arquivos_na_raiz: int = 0
 
 
 def casa():
@@ -110,25 +111,26 @@ class Disco:
     total: int
     usado: int
     livre: int
+    outras_montagens: tuple = ()
 
 
 def discos():
     """Consulta a capacidade sem percorrer arquivos. Montagens do mesmo volume compartilham espaço."""
-    achados, vistos = [], set()
+    por_origem = {}
     m_remotos = limpeza._ler_montagens_ou_none()
     if m_remotos is None:
         return []
-    for origem, pasta, leitura in sorted(limpeza.montagens(), key=lambda m: (len(m[1]), m[1])):
-        if not limpeza.disco_local(origem, pasta) or origem in vistos or limpeza._e_remoto_em(pasta, m_remotos):
+    montagens = {pasta: (origem, leitura) for origem, pasta, leitura in limpeza.montagens()}
+    for pasta, (origem, leitura) in sorted(montagens.items(), key=lambda m: (m[1][1], len(m[0]), m[0])):
+        if not limpeza.disco_local(origem, pasta) or limpeza._e_remoto_em(pasta, m_remotos):
             continue
         try:
             aparelho = os.stat(pasta).st_dev
             uso = shutil.disk_usage(pasta)
         except OSError:
             continue
-        vistos.add(origem)
-        achados.append(Disco(pasta, aparelho, leitura, uso.total, uso.used, uso.free))
-    return achados
+        por_origem.setdefault(origem, []).append(Disco(pasta, aparelho, leitura, uso.total, uso.used, uso.free))
+    return [replace(principal, outras_montagens=tuple(outras)) for principal, *outras in por_origem.values()]
 
 
 def analisar_disco(disco, parar=None):
@@ -166,9 +168,13 @@ def analisar_disco(disco, parar=None):
                     continue
                 n = percorrer(e.path, disco.aparelho, vistos, registrar_grande, montagens, pular=montadas, parar=parar)
                 r.pastas.append((e.name, e.path, n + s.st_blocks * 512))
-            elif stat.S_ISREG(s.st_mode) and s.st_blocks * 512 >= GRANDE and s.st_ino not in vistos:
-                vistos.add(s.st_ino)
-                registrar_grande(e.path, s.st_blocks * 512)
+            elif stat.S_ISREG(s.st_mode) and s.st_ino not in vistos:
+                if s.st_nlink > 1:
+                    vistos.add(s.st_ino)
+                n = s.st_blocks * 512
+                r.arquivos_na_raiz += n
+                if n >= GRANDE:
+                    registrar_grande(e.path, n)
     if os.stat(base).st_dev != disco.aparelho or base not in {os.path.normpath(p) for _, p, _ in limpeza.montagens()}:
         raise OSError
     r.pastas.sort(key=lambda p: -p[2])

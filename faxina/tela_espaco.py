@@ -303,6 +303,7 @@ class Espaco(Adw.Bin):
         self.pilha.add_named(self.montar_sair(), "sair")
         self.parar_disco = threading.Event()
         self.discos = coluna(16)
+        self.volumes = []
         self.pilha.add_named(pagina(self.discos, 850), "discos")
         self.set_child(self.pilha)
         self.connect("map", lambda *_: self.ao_abrir())
@@ -398,15 +399,19 @@ class Espaco(Adw.Bin):
                 estado.set_label("Não deu para ler o disco. Confira se ele ainda está conectado e se você tem acesso.")
             elif disco:
                 self.discos.remove(aviso)
-                self.mostrar_disco(resultado)
+                self.mostrar_disco(resultado, disco)
                 self.discos.append(texto("O mapa ignora pastas sem acesso, itens ocultos na raiz e outras montagens.",
                                          "apoio", "menor", xalign=0, wrap=True))
             elif resultado:
+                self.volumes = resultado
                 estado.set_label("Escolha um disco para ver quais pastas e arquivos ocupam mais espaço.")
                 discos = lista()
                 self.discos.append(discos)
                 for d in resultado:
                     conteudo = resumo_disco(d, margem=16)
+                    if d.outras_montagens:
+                        texto_montagens = texto(f"{len(d.outras_montagens) + 1} locais no mesmo disco", "apoio", "menor", wrap=True)
+                        conteudo.get_last_child().append(texto_montagens)
                     conteudo.append(Gtk.Image(icon_name="go-next-symbolic", css_classes=["apoio"]))
                     linha = Gtk.ListBoxRow(child=conteudo, selectable=False)
                     linha.update_property([Gtk.AccessibleProperty.LABEL], [f"Analisar {d.pasta}, {tamanho(d.livre)} livres"])
@@ -421,10 +426,30 @@ class Espaco(Adw.Bin):
         self.janela.abrir("espaco")
         self.ver_discos()
 
-    def mostrar_disco(self, r):
+    def mostrar_disco(self, r, disco):
+        grupo = next((d for d in self.volumes if d.pasta == disco.pasta or disco in d.outras_montagens), disco)
+        alternativas = [d for d in (grupo, *grupo.outras_montagens) if d.pasta != disco.pasta]
+        if alternativas:
+            opcoes = Gtk.MenuButton(label="Outros locais neste disco", halign=Gtk.Align.START)
+            popover = Gtk.Popover()
+            corpo = coluna(6)
+            for d in alternativas:
+                rotulo = d.pasta + (" · Somente leitura" if d.leitura else "")
+                botao = Gtk.Button(label=rotulo)
+                def abrir(_, d=d):
+                    popover.popdown()
+                    self.ver_discos(d)
+                botao.connect("clicked", abrir)
+                corpo.append(botao)
+            popover.set_child(corpo)
+            opcoes.set_popover(popover)
+            self.discos.append(opcoes)
         pastas = [(nome, c, n) for nome, c, n in r.pastas if n]
+        if r.arquivos_na_raiz:
+            pastas.insert(0, ("Arquivos na raiz", disco.pasta, r.arquivos_na_raiz))
+            pastas.sort(key=lambda p: -p[2])
         if pastas:
-            self.discos.append(texto("Maiores pastas", "chamada", xalign=0))
+            self.discos.append(texto("Ocupação por pasta", "chamada", xalign=0))
             categorias = list(CORES)
             blocos = []
             linhas = lista()

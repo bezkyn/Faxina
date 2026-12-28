@@ -983,7 +983,11 @@ def montagens(montados="/proc/self/mounts"):
 
 
 def disco_local(origem, ponto):
-    return ponto.startswith(("/media/", "/run/media/", "/mnt/")) and origem.startswith("/dev/") and origem != "/dev/fuse"
+    if not origem.startswith("/dev/") or origem == "/dev/fuse" or ponto in ("/", "/home", os.path.expanduser("~")):
+        return False
+    # Pontos internos não são discos para explorar. /run/media é gerenciado pelo desktop.
+    internos = ("/boot", "/dev", "/etc", "/proc", "/sys", "/usr", "/var", "/run")
+    return ponto.startswith("/run/media/") or not any(ponto == p or ponto.startswith(p + "/") for p in internos)
 
 
 def discos_externos(montados="/proc/self/mounts"):

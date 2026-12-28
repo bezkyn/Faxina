@@ -2042,8 +2042,18 @@ class Espaco(unittest.TestCase):
                 mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(total=100, used=40, free=60)), \
                 mock.patch.object(os, "scandir", side_effect=AssertionError):
             stat.return_value.st_dev = 5
-            self.assertCountEqual(espaco.discos(), [espaco.Disco("/mnt/dados", 5, False, 100, 40, 60),
+            self.assertCountEqual(espaco.discos(), [espaco.Disco("/mnt/dados", 5, False, 100, 40, 60,
+                                                                 (espaco.Disco("/mnt/dados/fotos", 5, False, 100, 40, 60),)),
                                                      espaco.Disco("/media/dvd", 5, True, 100, 40, 60)])
+
+    def test_mostra_raiz_customizada_e_prefere_montagem_gravavel(self):
+        montados = [("/dev/sda", "/jogos", False), ("/dev/sdb", "/mnt/a", True), ("/dev/sdb", "/mnt/b", False)]
+        with mock.patch.object(limpeza, "montagens", return_value=montados), mock.patch.object(os, "stat") as stat, \
+                mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(total=100, used=40, free=60)):
+            stat.return_value.st_dev = 5
+            volumes = {d.pasta: d for d in espaco.discos()}
+            self.assertEqual(set(volumes), {"/jogos", "/mnt/b"})
+            self.assertEqual(volumes["/mnt/b"].outras_montagens[0].pasta, "/mnt/a")
 
     def test_analise_de_disco_isolada(self):
         with tempfile.TemporaryDirectory() as t:
@@ -2052,12 +2062,14 @@ class Espaco(unittest.TestCase):
             gravar(t + "/Jogos/rede/midia", os.urandom(4096))
             os.symlink(t, t + "/Jogos/link")
             os.link(t + "/Jogos/jogo", t + "/Jogos/hardlink")
+            gravar(t + "/raiz.bin", os.urandom(8192))
             disco = espaco.Disco(t, os.stat(t).st_dev, True, 100000, 40000, 60000)
             montadas = [("/dev/sda", t, True), ("servidor:/p", t + "/Jogos/rede", True)]
             with mock.patch.object(limpeza, "montagens", return_value=montadas), mock.patch.object(espaco, "GRANDE", 1):
                 r = espaco.analisar_disco(disco)
-                self.assertEqual(len(r.grandes), 1)
+                self.assertEqual(len(r.grandes), 2)
                 self.assertTrue(os.path.samefile(r.grandes[0].caminho, t + "/Jogos/jogo"))
+                self.assertEqual(r.arquivos_na_raiz, os.stat(t + "/raiz.bin").st_blocks * 512)
                 self.assertEqual([p[0] for p in r.pastas], ["Jogos"])
                 self.assertRaises(InterruptedError, espaco.analisar_disco, disco, lambda: True)
                 montadas.clear()
