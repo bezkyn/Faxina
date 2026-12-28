@@ -3926,6 +3926,91 @@ class Remotos(unittest.TestCase):
             with self.assertRaises(OSError):
                 espaco.analisar_disco(disco)
 
+    def test_redteam_v0230_invariantes(self):
+        import tarfile
+
+        # 1. apagar(sym_dir + '/') remove apenas o symlink e preserva o alvo.
+        victim = os.path.join(self.t, "victim_rt")
+        vf = os.path.join(victim, "keep.txt")
+        gravar(vf, "KEEP")
+        sym = os.path.join(self.t, "sym_rt")
+        os.symlink(victim, sym)
+        with mock.patch.object(limpeza, "_ler_montagens_ou_none", return_value=[("/", "ext4", "/dev/sda1")]):
+            self.assertTrue(limpeza.apagar(sym + "/"))
+        self.assertFalse(os.path.lexists(sym))
+        self.assertTrue(os.path.exists(vf))
+
+        # 2. disco_local rejeita /dev/fuse e espaco.discos ignora mount FUSE remoto.
+        self.assertFalse(limpeza.disco_local("/dev/fuse", "/mnt/gdrive"))
+        with mock.patch.object(limpeza, "_ler_montagens_ou_none", return_value=[("/mnt/gdrive", "fuse.rclone", "/dev/fuse")]), \
+                mock.patch.object(limpeza, "montagens", return_value=[("/dev/fuse", "/mnt/gdrive", False)]):
+            self.assertEqual(espaco.discos(), [])
+
+        # 3. autofs ocioso bloqueado sem realpath; davfs2 bloqueado; autofs+ext4 local permitido.
+        m_idle = os.path.join(self.t, "m_idle_rt")
+        gravar(m_idle, "systemd-1 /mnt/nas autofs rw 0 0\nhttps://dav /mnt/dav davfs2 rw 0 0\n")
+        self.assertTrue(limpeza.e_remoto("/mnt/nas/x", m_idle))
+        self.assertTrue(limpeza.e_remoto("/mnt/dav/x", m_idle))
+        m_stack = os.path.join(self.t, "m_stack_rt")
+        gravar(m_stack, "systemd-1 /mnt/k autofs rw 0 0\n/dev/sdb1 /mnt/k ext4 rw 0 0\n")
+        self.assertFalse(limpeza.e_remoto("/mnt/k/x", m_stack))
+
+        # 4. guardar_pasta(sym_root) grava só SYMTYPE sem filhos.
+        real_d = os.path.join(self.t, "real_rt")
+        gravar(os.path.join(real_d, "secret.txt"), "S")
+        sym_r = os.path.join(self.t, "sym_root_rt")
+        os.symlink(real_d, sym_r)
+        tar_p = os.path.join(self.t, "sym_root.tar.gz")
+        with mock.patch.object(limpeza, "_ler_montagens_ou_none", return_value=[("/", "ext4", "/dev/sda1")]):
+            backups.guardar_pasta(sym_r, tar_p)
+        with tarfile.open(tar_p, "r:gz") as tf:
+            self.assertEqual(len(tf.getmembers()), 1)
+            self.assertTrue(tf.getmembers()[0].issym())
+
+        # 5. guardar_sobras recusa ../, deduplica e falha fechado se montagens=None.
+        casa_s = os.path.join(self.t, "casa_s_rt")
+        app_s = os.path.join(casa_s, ".config", "app")
+        sub_s = os.path.join(app_s, "sub")
+        gravar(os.path.join(sub_s, "cfg"), "c")
+        out_s = os.path.join(self.t, "out_s_rt")
+        gravar(os.path.join(out_s, "a"), "a")
+        bkp_s = os.path.join(self.t, "bkp_s_rt")
+        os.makedirs(bkp_s, exist_ok=True)
+        with mock.patch.dict(os.environ, HOME=casa_s), \
+                mock.patch.object(limpeza, "_ler_montagens_ou_none", return_value=[("/", "ext4", "/dev/sda1")]):
+            backups.guardar_sobras([
+                sobras.Sobra(sobras.CONFIGURACOES, out_s, 1),
+                sobras.Sobra(sobras.CONFIGURACOES, app_s, 1),
+                sobras.Sobra(sobras.CONFIGURACOES, sub_s, 1),
+            ], bkp_s)
+        with tarfile.open(os.path.join(bkp_s, "sobras.tar.gz"), "r:gz") as tf:
+            nomes = tf.getnames()
+        self.assertFalse(any(n.startswith("..") for n in nomes))
+        self.assertEqual(len(nomes), len(set(nomes)))
+        with mock.patch.dict(os.environ, HOME=casa_s), \
+                mock.patch.object(limpeza, "_ler_montagens_ou_none", return_value=None):
+            with self.assertRaises(f.Falha):
+                backups.guardar_sobras([sobras.Sobra(sobras.CONFIGURACOES, app_s, 1)], bkp_s)
+
+        # 6. Normalização de barra final em analisar_disco/percorrer + EC-001 (base remota recusada) + EC-004 (_Montagens).
+        mnt = os.path.join(self.t, "mnt_rt")
+        sub = os.path.join(mnt, "sub")
+        gravar(os.path.join(sub, "f"), b"x" * 4096)
+        dev = os.stat(mnt).st_dev
+        with mock.patch.object(limpeza, "_ler_montagens_ou_none", return_value=[("/", "ext4", "/dev/sda1")]), \
+                mock.patch.object(limpeza, "montagens", return_value=[("/dev/sdb1", mnt, False)]):
+            r = espaco.analisar_disco(espaco.Disco(mnt + "/", dev, True, 10000, 100, 9900))
+            self.assertEqual([p[0] for p in r.pastas], ["sub"])
+        self.assertEqual(espaco.percorrer(mnt, dev, set(), montagens=[("/", "ext4", "/dev/sda1")], pular={sub + "/"}), 0)
+        with mock.patch.object(limpeza, "_ler_montagens_ou_none", return_value=[(mnt, "fuse.rclone", "remote:")]), \
+                mock.patch.object(limpeza, "montagens", return_value=[("/dev/fuse", mnt, False)]):
+            with self.assertRaises(OSError):
+                espaco.analisar_disco(espaco.Disco(mnt, dev, True, 10000, 100, 9900))
+        m_mut = limpeza._Montagens([("/", "ext4", "/dev/sda1")])
+        self.assertFalse(limpeza._e_remoto_em(sub, m_mut))
+        m_mut.append((mnt, "fuse.rclone", "remote:"))
+        self.assertTrue(limpeza._e_remoto_em(sub, m_mut))
+
     def test_cache_em_uso_ignora_remoto_e_falha_fechado(self):
         fake_home = os.path.join(self.t, "home_cache_uso")
         rem_bin = os.path.join(fake_home, "bin")

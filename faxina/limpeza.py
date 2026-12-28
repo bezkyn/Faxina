@@ -541,9 +541,6 @@ def origem_na_lixeira(info):
 def montagens(montados="/proc/self/mounts"):
     """Origem, pasta e indicação de somente leitura, inclusive para montagens de rede."""
     achados = []
-    montagens = _ler_montagens_ou_none(montados)
-    if montagens is None:
-        return []
     try:
         with open(montados, encoding="utf-8", errors="surrogateescape") as arq:
             linhas = list(arq)
@@ -566,7 +563,7 @@ def montagens(montados="/proc/self/mounts"):
 
 
 def disco_local(origem, ponto):
-    return ponto.startswith(("/media/", "/run/media/", "/mnt/")) and origem.startswith("/dev/")
+    return ponto.startswith(("/media/", "/run/media/", "/mnt/")) and origem.startswith("/dev/") and origem != "/dev/fuse"
 
 
 def discos_externos(montados="/proc/self/mounts"):
@@ -799,7 +796,7 @@ def itens(cat):
 # Sistemas de arquivos remotos ou em nuvem que nunca devem ser varridos nem apagados.
 REMOTOS = {
     "nfs", "nfs4", "cifs", "smb3", "smbfs", "ncpfs",
-    "fuse.rclone", "fuse.sshfs", "sshfs", "fuse.s3fs", "fuse.davfs", "davfs",
+    "fuse.rclone", "fuse.sshfs", "sshfs", "fuse.s3fs", "fuse.davfs", "davfs", "davfs2",
     "fuse.gvfsd-fuse", "fuse.curlftpfs", "fuse.gcsfuse", "fuse.webdav", "fuse.onedrive",
     "fuse.kio-fuse", "9p", "ceph", "fuse.ceph", "glusterfs", "fuse.glusterfs",
     "fuse.google-drive-ocamlfuse", "fuse.dropbox",
@@ -807,11 +804,71 @@ REMOTOS = {
 
 
 class _Montagens(list):
-    """Lista de montagens com cache preguiçoso de pontos resolvidos para evitar O(N*M) realpath."""
+    """Lista de montagens com cache preguiçoso invalidado em mutações para evitar O(N*M) realpath."""
     def __init__(self, itens):
         super().__init__(itens)
+        self._invalidar()
+
+    def _invalidar(self):
         self._resolvidas = None
-        self._remotos_lex = tuple(_normalizar_ponto(p) for p, t, _ in itens if t in REMOTOS)
+        self._topo = None
+        topo = self._topo_por_ponto()
+        self._remotos_lex = tuple(_normalizar_ponto(p) for p, t, _ in self if _tipo_bloqueado(t.casefold(), _normalizar_ponto(p), topo))
+
+    def _topo_por_ponto(self):
+        if self._topo is None:
+            topo = {}
+            for p, t, _ in self:
+                topo[_normalizar_ponto(p)] = t.casefold()
+            self._topo = topo
+        return self._topo
+
+    def append(self, item):
+        super().append(item)
+        self._invalidar()
+
+    def extend(self, itens):
+        super().extend(itens)
+        self._invalidar()
+
+    def clear(self):
+        super().clear()
+        self._invalidar()
+
+    def insert(self, idx, item):
+        super().insert(idx, item)
+        self._invalidar()
+
+    def pop(self, idx=-1):
+        v = super().pop(idx)
+        self._invalidar()
+        return v
+
+    def __setitem__(self, idx, val):
+        super().__setitem__(idx, val)
+        self._invalidar()
+
+    def __delitem__(self, idx):
+        super().__delitem__(idx)
+        self._invalidar()
+
+    def __iadd__(self, itens):
+        res = super().__iadd__(itens)
+        self._invalidar()
+        return res
+
+    def __imul__(self, n):
+        res = super().__imul__(n)
+        self._invalidar()
+        return res
+
+    def reverse(self):
+        super().reverse()
+        self._invalidar()
+
+    def sort(self, *args, **kwargs):
+        super().sort(*args, **kwargs)
+        self._invalidar()
 
 
 def _desescapar_octal(texto):
@@ -859,7 +916,7 @@ def _candidatos_ponto(ponto, tipo, remotos_lex=()):
         except (OSError, ValueError):
             return (p,)
     try:
-        if tipo in REMOTOS:
+        if tipo in REMOTOS or tipo == "autofs":
             if any(_esta_sob_norm(pai, r) for r in remotos_lex):
                 return (p,)
             real = _normalizar_ponto(os.path.join(os.path.realpath(pai), nome))
@@ -875,11 +932,12 @@ def _resolvidas_de(montagens):
         return montagens._resolvidas
     norm = [(p, t, c) if isinstance(montagens, _Montagens) else (_normalizar_ponto(p), t.casefold(), c)
             for p, t, c in montagens]
+    topo = _topo_de(montagens)
     remotos_set = set(montagens._remotos_lex) if isinstance(montagens, _Montagens) else {
-        p for p, t, _ in norm if t in REMOTOS
+        p for p, t, _ in norm if _tipo_bloqueado(t, p, topo)
     }
     por_indice = {}
-    remotos_idx = sorted((i for i, (_, t, _) in enumerate(norm) if t in REMOTOS),
+    remotos_idx = sorted((i for i, (p, t, _) in enumerate(norm) if _tipo_bloqueado(t, p, topo)),
                          key=lambda i: norm[i][0].count("/"))
     for i in remotos_idx:
         p_norm, tipo_cf, _ = norm[i]
@@ -923,18 +981,35 @@ def ler_montagens(montados="/proc/self/mounts"):
     return _ler_montagens_ou_none(montados) or []
 
 
+def _tipo_bloqueado(tipo_cf, p_norm, topo):
+    """Remoto conhecido ou trigger autofs ocioso (sem fs montado por cima no mesmo ponto)."""
+    return tipo_cf in REMOTOS or (tipo_cf == "autofs" and topo.get(p_norm) == "autofs")
+
+
+def _topo_de(montagens):
+    if isinstance(montagens, _Montagens):
+        return montagens._topo_por_ponto()
+    topo = {}
+    for p, t, _ in montagens:
+        topo[_normalizar_ponto(p)] = t.casefold()
+    return topo
+
+
 def _montagem_mais_proxima_em(caminho, montagens):
     """(ponto, tipo) mais específico que contém `caminho`. Checa lexical antes de realpath."""
     lex = _normalizar_caminho(caminho)
     eh_m = isinstance(montagens, _Montagens)
+    topo = _topo_de(montagens)
     melhor_lex, melhor_lex_len = ("", ""), 0
     for ponto, tipo, _ in montagens:
         p_norm = ponto if eh_m else _normalizar_ponto(ponto)
         tipo_cf = tipo if eh_m else tipo.casefold()
         if _esta_sob_norm(lex, p_norm) and len(p_norm) >= melhor_lex_len:
-            if len(p_norm) > melhor_lex_len or tipo_cf in REMOTOS or melhor_lex[1] not in REMOTOS:
+            bloq = _tipo_bloqueado(tipo_cf, p_norm, topo)
+            melhor_bloq = _tipo_bloqueado(melhor_lex[1], melhor_lex[0], topo)
+            if len(p_norm) > melhor_lex_len or bloq or not melhor_bloq:
                 melhor_lex, melhor_lex_len = (p_norm, tipo_cf), len(p_norm)
-    if melhor_lex[1] in REMOTOS:
+    if _tipo_bloqueado(melhor_lex[1], melhor_lex[0], topo):
         return melhor_lex
     try:
         real = _normalizar_caminho(os.path.realpath(caminho))
@@ -946,12 +1021,13 @@ def _montagem_mais_proxima_em(caminho, montagens):
             if not _esta_sob_norm(real, cand):
                 continue
             l_cand = len(cand)
+            bloq = _tipo_bloqueado(tipo_cf, p_norm, topo)
+            melhor_bloq = _tipo_bloqueado(melhor_real[1], melhor_real[0], topo)
             if l_cand > melhor_real_len:
                 melhor_real, melhor_real_len = (p_norm, tipo_cf), l_cand
-            elif l_cand == melhor_real_len:
-                if tipo_cf in REMOTOS or melhor_real[1] not in REMOTOS:
-                    melhor_real = (p_norm, tipo_cf)
-    if melhor_real[1] in REMOTOS:
+            elif l_cand == melhor_real_len and (bloq or not melhor_bloq):
+                melhor_real = (p_norm, tipo_cf)
+    if _tipo_bloqueado(melhor_real[1], melhor_real[0], topo):
         return melhor_real
     return melhor_real if melhor_real[1] else melhor_lex
 
@@ -964,8 +1040,8 @@ def _montagem_mais_proxima(caminho, montados="/proc/self/mounts"):
 
 
 def _e_remoto_em(caminho, montagens):
-    _, tipo = _montagem_mais_proxima_em(caminho, montagens)
-    return tipo in REMOTOS
+    ponto, tipo = _montagem_mais_proxima_em(caminho, montagens)
+    return _tipo_bloqueado(tipo, ponto, _topo_de(montagens))
 
 
 def _tem_montagem_em(pasta, montagens):
@@ -993,11 +1069,11 @@ def tipo_do_sistema(caminho, montados="/proc/self/mounts"):
 
 def ponto_remoto(caminho, montados="/proc/self/mounts"):
     """Ponto de montagem remoto que contém `caminho`, ou string vazia."""
-    achado = _montagem_mais_proxima(caminho, montados)
-    if achado is None:
+    montagens = _ler_montagens_ou_none(montados)
+    if montagens is None:
         return ""
-    ponto, tipo = achado
-    return ponto if tipo in REMOTOS else ""
+    ponto, tipo = _montagem_mais_proxima_em(caminho, montagens)
+    return ponto if _tipo_bloqueado(tipo, ponto, _topo_de(montagens)) else ""
 
 
 def e_remoto(caminho, montados="/proc/self/mounts"):
@@ -1032,6 +1108,9 @@ def _destravar(topo):
 
 def apagar(caminho):
     """Apaga um item sem seguir links nem mexer em montagens. Devolve False se sobrou algo."""
+    caminho = caminho.rstrip("/") or "/"
+    if caminho == "/":
+        return False
     if os.path.islink(caminho):
         pai = os.path.dirname(os.path.abspath(caminho))
         if e_remoto(pai):

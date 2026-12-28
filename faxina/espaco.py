@@ -58,6 +58,8 @@ def pastas_do_usuario(padrao=None):
 
 def percorrer(pasta, aparelho, vistos, grandes=None, montagens=None, *, pular=(), parar=None):
     """Soma o espaço de uma pasta, sem seguir links nem entrar em outros discos ou remotos."""
+    pasta = os.path.normpath(pasta)
+    pular_norm = {os.path.normpath(p) for p in pular} if pular else ()
     if montagens is None:
         montagens = limpeza._ler_montagens_ou_none()
     if montagens is None or limpeza._e_remoto_em(pasta, montagens):
@@ -71,7 +73,7 @@ def percorrer(pasta, aparelho, vistos, grandes=None, montagens=None, *, pular=()
         except OSError:
             continue
         for e in entradas:
-            if e.path in pular:
+            if pular_norm and os.path.normpath(e.path) in pular_norm:
                 continue
             try:
                 s = e.stat(follow_symlinks=False)
@@ -108,8 +110,11 @@ class Disco:
 def discos():
     """Consulta a capacidade sem percorrer arquivos. Montagens do mesmo volume compartilham espaço."""
     achados, vistos = [], set()
+    m_remotos = limpeza._ler_montagens_ou_none()
+    if m_remotos is None:
+        return []
     for origem, pasta, leitura in sorted(limpeza.montagens(), key=lambda m: (len(m[1]), m[1])):
-        if not limpeza.disco_local(origem, pasta) or origem in vistos:
+        if not limpeza.disco_local(origem, pasta) or origem in vistos or limpeza._e_remoto_em(pasta, m_remotos):
             continue
         try:
             aparelho = os.stat(pasta).st_dev
@@ -123,11 +128,11 @@ def discos():
 
 def analisar_disco(disco, parar=None):
     """Só leitura. Não mistura o resultado com a análise da pasta pessoal."""
-    base = disco.pasta
+    base = os.path.normpath(disco.pasta)
     montagens = limpeza._ler_montagens_ou_none()
     if montagens is None or limpeza._e_remoto_em(base, montagens):
         raise OSError
-    montadas = {p for _, p, _ in limpeza.montagens()}
+    montadas = {os.path.normpath(p) for _, p, _ in limpeza.montagens()}
     if base not in montadas or os.stat(base).st_dev != disco.aparelho:
         raise OSError
     vistos, grandes = set(), []
@@ -152,7 +157,7 @@ def analisar_disco(disco, parar=None):
             elif stat.S_ISREG(s.st_mode) and s.st_blocks * 512 >= GRANDE and s.st_ino not in vistos:
                 vistos.add(s.st_ino)
                 grandes.append((e.path, s.st_blocks * 512))
-    if os.stat(base).st_dev != disco.aparelho or base not in {p for _, p, _ in limpeza.montagens()}:
+    if os.stat(base).st_dev != disco.aparelho or base not in {os.path.normpath(p) for _, p, _ in limpeza.montagens()}:
         raise OSError
     r.pastas.sort(key=lambda p: -p[2])
     r.grandes = [Arquivo(c, t, os.path.dirname(c)) for c, t in sorted(grandes, key=lambda g: -g[1])[:100]]
