@@ -37,7 +37,7 @@ A lógica não sabe que existe janela. Isso deixa os testes rápidos e permite r
 | `espaco.py`, `repetidos.py`, `lentidao.py`, `emuso.py`, `verificacao.py` | O que só olha |
 | `atualizacoes.py`, `servicos.py`, `repositorios.py`, `processos.py`, `inicio.py` | O que conversa com o sistema |
 | `novaversao.py` | Procura, confere e instala a versão nova do próprio Faxina |
-| `config.py`, `historico.py`, `lembrete.py` | Preferências, histórico e aviso |
+| `config.py`, `historico.py`, `lembrete.py`, `registro.py` | Preferências, histórico, aviso e logs de diagnóstico |
 | `janela.py`, `telas*.py`, `tela_*.py`, `base.py` | A interface |
 | `vassoura.py`, `maquina.py`, `animacao.py` | As animações, desenhadas com formas simples |
 | `appimage.py` | Cuidados para rodar de dentro do AppImage |
@@ -49,6 +49,7 @@ A lógica não sabe que existe janela. Isso deixa os testes rápidos e permite r
 - **Na dúvida, não apaga.** Se um arquivo de preferências estiver ilegível, a limpeza para em vez de supor que não há nada protegido.
 - **Texto de tela é para quem nunca abriu um terminal.** Se precisar de termo técnico, explique ao lado.
 - **Correção vem com teste** que falharia sem ela.
+- **Logs de diagnóstico seguem [docs/logs.md](logs.md).** Leia antes de adicionar ou mudar logs, redação de privacidade, `ok=(...)` em `rodar()` ou testes relacionados.
 
 ## Montar os pacotes
 
