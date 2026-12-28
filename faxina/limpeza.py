@@ -1038,7 +1038,29 @@ class EntradaRevisada:
 
 
 def _assinatura(st):
-    return st.st_dev, st.st_ino, st.st_mode, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+    return st.st_dev, st.st_ino, st.st_mode, st.st_size, st.st_mtime_ns, st.st_nlink, st.st_ctime_ns
+
+
+def _identidade_confere(atual, esperado, removidos_lote):
+    if atual == esperado:
+        return True
+    delta = removidos_lote.get(atual[:2], 0)
+    if not delta:
+        return False
+    # A remoção de outro link físico do mesmo inode dentro deste lote altera
+    # apenas st_nlink (na quantidade removida) e st_ctime_ns.
+    return atual[:5] == esperado[:5] and atual[5] == esperado[5] - delta
+
+
+def _entrada_confere(atual, esperado, removidos_lote):
+    if atual is None or (atual.filhos is None) != (esperado.filhos is None):
+        return False
+    if esperado.filhos is None:
+        return _identidade_confere(atual.identidade, esperado.identidade, removidos_lote)
+    if atual.identidade != esperado.identidade or atual.filhos.keys() != esperado.filhos.keys():
+        return False
+    return all(_entrada_confere(atual.filhos[nome], filho, removidos_lote)
+               for nome, filho in esperado.filhos.items())
 
 
 def _ler_entrada(fd, nome, montagem, dev):
@@ -1071,13 +1093,15 @@ def _ler_entrada(fd, nome, montagem, dev):
     return EntradaRevisada(_assinatura(st), tamanho, filhos)
 
 
-def _tirar_entrada(fd, nome, entrada, montagem):
+def _tirar_entrada(fd, nome, entrada, montagem, removidos_lote=None):
     atual = _assinatura(os.stat(nome, dir_fd=fd, follow_symlinks=False))
-    # Remover outro link físico do mesmo inode também altera ctime.
-    if atual[:-1] != entrada.identidade[:-1]:
+    if not _identidade_confere(atual, entrada.identidade, removidos_lote or {}):
         raise OSError("O item mudou")
     if entrada.filhos is None:
         os.unlink(nome, dir_fd=fd)
+        if removidos_lote is not None:
+            chave = atual[:2]
+            removidos_lote[chave] = removidos_lote.get(chave, 0) + 1
         return
     sub = os.open(nome, _DIR_SEM_LINK, dir_fd=fd)
     try:
@@ -1085,7 +1109,7 @@ def _tirar_entrada(fd, nome, entrada, montagem):
             raise OSError("A pasta mudou")
         # Só percorre os nomes que constavam na revisão.
         for filho, revisado in entrada.filhos.items():
-            _tirar_entrada(sub, filho, revisado, montagem)
+            _tirar_entrada(sub, filho, revisado, montagem, removidos_lote)
         if _assinatura(os.stat(nome, dir_fd=fd, follow_symlinks=False))[:3] != atual[:3]:
             raise OSError("A pasta mudou")
         os.rmdir(nome, dir_fd=fd)
@@ -1213,11 +1237,13 @@ def _pai_revisado(abertos, raiz_fd, disco, caminho, montagem):
     return fd, partes[-1]
 
 
-def _apagar_item_externo(item, pastas):
+def _apagar_item_externo(item, pastas, removidos_lote=None):
     revisao = item.externa
     if revisao is None:
         return False
     montagem, dev, _ = revisao.montagem
+    if removidos_lote is None:
+        removidos_lote = {}
     try:
         if e_remoto(revisao.disco):
             return False
@@ -1232,11 +1258,11 @@ def _apagar_item_externo(item, pastas):
                     continue
                 fd, nome = _pai_revisado(abertos, raiz_fd, revisao.disco, c, montagem)
                 atual = _ler_entrada(fd, nome, montagem, dev)
-                if atual != esperado:
+                if not _entrada_confere(atual, esperado, removidos_lote):
                     return False
                 alvos.append((fd, nome, esperado))
             for fd, nome, esperado in alvos:
-                _tirar_entrada(fd, nome, esperado, montagem)
+                _tirar_entrada(fd, nome, esperado, montagem, removidos_lote)
     except (OSError, RecursionError):
         return False
     return True
@@ -2002,12 +2028,13 @@ def limpar(escolhidos, *, apagados=None):
                 tirar_flatpaks(flatpaks_escolhidos, escopos=("user",), conferido=False)
             except Falha as e:
                 falha = f"{falha} {e}".strip()
+    removidos_externa = {}
     for cat in CATEGORIAS:
         if not cat.raiz and cat.id != "flatpaks":
             # Só o que a pessoa viu: o que chegou depois à lixeira fica.
             for item in escolhidos.get(cat.id, []):
                 if cat.id == "externa":
-                    if _apagar_item_externo(item, pastas):
+                    if _apagar_item_externo(item, pastas, removidos_externa):
                         if apagados is not None:
                             apagados.append(item)
                     else:
