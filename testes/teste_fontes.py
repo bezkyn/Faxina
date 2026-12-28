@@ -4374,7 +4374,8 @@ class SelecaoRevisao(unittest.TestCase):
         grupo.remove = grupo.rows.remove
         grupo.rows[-1].suffixes[-1].emit("clicked")
         self.assertEqual(grupo.rows[-1].props["title"], str(telas.MOSTRAR + 1))
-        grupo.rows[-1].suffixes[-1].set_active(False)
+        self.assertFalse(grupo.rows[-1].suffixes[-1].get_active())
+        grupo.rows[-2].suffixes[-1].set_active(True)
         dialogo.child.bottom_bar.children[1].children[-1].emit("clicked")
         self.assertEqual(sel, [{0: set(range(telas.MOSTRAR + 1))}])
 
@@ -4396,6 +4397,9 @@ class SelecaoRevisao(unittest.TestCase):
         linha_extra = grupo_row.rows[-1]
         self.assertEqual(linha_extra.props["title"], "E mais 5 menores")
         caixa_extra = linha_extra.suffixes[0]
+        self.assertFalse(caixa_extra.get_active())
+        self.assertEqual(apagar_btn.get_label(), "Apagar 200 MB")
+        caixa_extra.set_active(True)
 
         for row in grupo_row.rows[:telas.MOSTRAR]:
             row.suffixes[1].set_active(False)

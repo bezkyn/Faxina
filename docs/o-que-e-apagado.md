@@ -63,7 +63,7 @@ Se a pasta pode ter senhas, e-mails, conversas ou jogos salvos, o Faxina avisa e
 
 Em **Outros discos**, você escolhe qual disco analisar. Dá para ver as pastas e os arquivos grandes, inclusive em discos que só permitem leitura. O mapa inclui os arquivos soltos na raiz. Itens ocultos na raiz, pastas sem acesso e outras montagens ficam fora dessa análise. Se o disco tem mais de um ponto de montagem, escolha outro local no resumo do disco.
 
-Em um disco gravável, **Revisar lixeira deste disco** abre a mesma confirmação da tela Limpeza, só com os itens daquela lixeira. Use **Ver mais** para conferir itens que ficaram fora da primeira lista. Se o disco ou o conteúdo dos itens tiver mudado desde a revisão, o Faxina preserva o que mudou. O tamanho mostrado é uma estimativa. A conta da lixeira externa desconsidera arquivos com outros links físicos.
+Em um disco gravável, **Revisar lixeira deste disco** abre a mesma confirmação da tela Limpeza, só com os itens daquela lixeira. Use **Ver mais** para conferir os itens que ficaram fora da primeira lista. Na lixeira, eles começam desmarcados. Se o disco ou o conteúdo dos itens tiver mudado desde a revisão, o Faxina preserva o que mudou. O tamanho mostrado é uma estimativa. A conta da lixeira externa desconsidera arquivos com outros links físicos.
 
 Só sai arquivo da sua pasta pessoal, um por um, sempre com confirmação e sempre para a lixeira. Dá para desfazer na hora.
 

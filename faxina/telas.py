@@ -115,7 +115,7 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
         etiqueta = texto(valor, "apoio", "numero")
         grupo.add_suffix(etiqueta)
         etiquetas_grupo.append(etiqueta)
-        estados.append([True] * len(itens))
+        estados.append([not selecionavel or e_atomico or i < MOSTRAR for i in range(len(itens))])
         grupo_caixas_itens = []
         if selecionavel:
             caixa_g = Gtk.CheckButton(active=True, valign=Gtk.Align.CENTER,
@@ -163,10 +163,10 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
             if selecionavel and not e_atomico:
                 linha_extra = Adw.ActionRow(
                     title=f"E mais {extra_qtd} menores",
-                    subtitle="Abra os itens para conferir um por um",
+                    subtitle="Ficam de fora até você marcar. Use Ver mais para conferir.",
                 )
                 caixa_extra = Gtk.CheckButton(
-                    active=True,
+                    active=False,
                     valign=Gtk.Align.CENTER,
                     tooltip_text="Incluir ou retirar os itens excedentes desta categoria",
                 )
