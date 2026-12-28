@@ -142,18 +142,44 @@ def _raizes_steam():
     return achadas
 
 
+_SENSIVEIS_HOME = (
+    ".ssh", ".gnupg", ".pki", ".aws", ".kube", ".var", ".mozilla", ".thunderbird", ".config", ".local",
+    "Documentos", "Documents", "Downloads", "Imagens", "Pictures",
+    "Música", "Music", "Vídeos", "Videos", "Área de Trabalho", "Desktop",
+)
+
+
+def _heronite_extra_permitido(extra_norm, home_abs, home_real):
+    if extra_norm in ("/", home_abs, home_real) or os.path.realpath(extra_norm) in ("/", home_real):
+        return False
+    extra_real = os.path.realpath(extra_norm)
+    if not (extra_norm.startswith(home_abs + os.sep) and extra_real.startswith(home_real + os.sep)):
+        return False
+    for sub in _SENSIVEIS_HOME:
+        for h in (home_abs, home_real):
+            s = os.path.join(h, sub)
+            if extra_norm == s or extra_norm.startswith(s + os.sep) or extra_real == s or extra_real.startswith(s + os.sep):
+                return False
+    try:
+        if os.lstat(extra_norm).st_uid != os.getuid():
+            return False
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return False
+    return True
+
+
 def _pastas_heronite_com_raiz():
     cache_home = _pasta_cache()
     candidatas = [(os.path.join(cache_home, "heronite"), _raiz_usuario(cache_home))]
     extra = os.environ.get("HERONITE_DATA_DIR", "").strip()
-    if extra and os.path.isabs(extra):
+    if extra and os.path.isabs(extra) and ".." not in extra.split(os.sep):
         extra_norm = os.path.normpath(extra)
         home_abs = os.path.abspath(_casa())
         home_real = os.path.realpath(home_abs)
-        if (extra_norm not in ("/", home_abs, home_real)
-                and ".." not in extra.split(os.sep)
-                and os.path.realpath(extra_norm) not in ("/", home_real)):
-            raiz_extra = home_abs if extra_norm.startswith(home_abs + os.sep) else extra_norm
+        if _heronite_extra_permitido(extra_norm, home_abs, home_real):
+            raiz_extra = home_abs if extra_norm.startswith(home_abs + os.sep) else home_real
             candidatas.append((os.path.join(extra_norm, ".heronite", "cache"), raiz_extra))
     vistas, achadas = set(), []
     for c, raiz in candidatas:
@@ -427,8 +453,12 @@ def appids_instalados(bibliotecas):
         except OSError:
             return None
         for n in nomes:
-            if not (n.startswith("appmanifest_") and n.endswith(".acf")):
+            n_cf = n.casefold()
+            if not (n_cf.startswith("appmanifest_") and n_cf.endswith(".acf")):
                 continue
+            m_acf = re.fullmatch(r"appmanifest_([0-9]+)\.acf", n, re.I)
+            if m_acf is None:
+                return None
             arq_nome = os.path.join(steamapps, n)
             if not _sem_symlink_no_caminho(arq_nome, lib):
                 return None
@@ -442,7 +472,8 @@ def appids_instalados(bibliotecas):
             if len(achados_id) != 1:
                 return None
             norm = _appid_valido(achados_id[0])
-            if norm is None:
+            id_arquivo = _appid_valido(m_acf[1])
+            if norm is None or id_arquivo is None or norm != id_arquivo:
                 return None
             instalados.add(norm)
     return instalados

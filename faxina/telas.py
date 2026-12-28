@@ -235,10 +235,21 @@ class Limpeza(Adw.Bin):
             self.janela.telas["visao"].mostrar_limpeza(tamanhos)
             if depois:
                 depois(tamanhos)
-        em_segundo_plano(lambda: (limpeza.medir(), {c.id: limpeza.disponivel(c.id) for c in limpeza.categorias()}), pronto)
+        def _medir_e_disponiveis():
+            tamanhos, disponiveis = {}, {}
+            for c in limpeza.categorias():
+                if c.id in ("jogos_cache", "jogos_dados"):
+                    achados = limpeza.itens(c.id)
+                    disponiveis[c.id] = bool(achados)
+                    tamanhos[c.id] = sum(i.tamanho for i in achados)
+                else:
+                    disponiveis[c.id] = limpeza.disponivel(c.id)
+                    tamanhos[c.id] = sum(i.tamanho for i in limpeza.itens(c.id)) if disponiveis[c.id] else 0
+            return tamanhos, disponiveis
+        em_segundo_plano(_medir_e_disponiveis, pronto)
 
     def escolhidas(self):
-        return [c for c in limpeza.categorias() if self.caixas[c.id].get_active()]
+        return [c for c in limpeza.categorias() if self.linhas[c.id].get_visible() and self.caixas[c.id].get_active()]
 
     def somar(self):
         if not self.tamanhos:

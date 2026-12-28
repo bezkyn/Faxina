@@ -578,7 +578,7 @@ def montagens(montados="/proc/self/mounts"):
 
 
 def disco_local(origem, ponto):
-    return ponto.startswith(("/media/", "/run/media/", "/mnt/")) and origem.startswith("/dev/")
+    return ponto.startswith(("/media/", "/run/media/", "/mnt/")) and origem.startswith("/dev/") and origem != "/dev/fuse"
 
 
 def discos_externos(montados="/proc/self/mounts"):
@@ -665,12 +665,14 @@ def itens_dos_programas():
 def rodando(nomes, raiz="/proc"):
     alvos_cf = {n.casefold() for n in nomes}
     alvos_comm = alvos_cf | {n[:15] for n in alvos_cf if len(n) > 15}
+    alvos_comm_14 = {n[:14] for n in alvos_cf if len(n) >= 14}
     checar_py = alvos_cf & {"lutris", "bottles"}
     for pid in filter(str.isdigit, os.listdir(raiz)):
         try:
             with open(f"{raiz}/{pid}/comm", encoding="utf-8", errors="replace") as arq:
-                comm = processos.nome_do_processo(arq.read().strip()).casefold()
-            if comm in alvos_comm:
+                comm_bruto = arq.read().strip()
+            comm = processos.nome_do_processo(comm_bruto).casefold()
+            if comm in alvos_comm or (comm_bruto.startswith(".") and len(comm_bruto) == 15 and comm in alvos_comm_14):
                 return True
             if checar_py and comm.startswith("python"):
                 with open(f"{raiz}/{pid}/cmdline", "rb") as arq:
@@ -700,7 +702,7 @@ def rodando(nomes, raiz="/proc"):
                     if arg.startswith("-"):
                         idx += 1
                         continue
-                    base = os.path.basename(arg).removesuffix(".py").casefold()
+                    base = processos.sem_embrulho(os.path.basename(arg)).removesuffix(".py").casefold()
                     if base in checar_py:
                         return True
                     break
@@ -934,6 +936,15 @@ def _apagar_jogo_cache(caminho, raiz):
 
 def apagar(caminho):
     """Apaga um item sem seguir links. Devolve False se sobrou algo."""
+    caminho = caminho.rstrip("/") or "/"
+    if os.path.islink(caminho):
+        try:
+            os.unlink(caminho)
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+        return not os.path.lexists(caminho)
     try:
         if os.path.isdir(caminho) and not os.path.islink(caminho):
             if tem_montagem(caminho):

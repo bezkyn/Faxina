@@ -3327,19 +3327,82 @@ def rodar_ja(fn, pronto):
         res, erro = None, e
     chamadas.append(erro)
     pronto(res, erro)
-tamanhos = {c.id: (2048 if c.id == "jogos_cache" else 0) for c in limpeza.categorias()}
+itens_chamadas = {"jogos_cache": 0, "jogos_dados": 0}
+def fake_itens(cid):
+    if cid in itens_chamadas:
+        itens_chamadas[cid] += 1
+    if cid == "jogos_cache":
+        return [limpeza.Item("Steam: shaders", "", 2048)]
+    return []
 with mock.patch.object(fontes, "base_nixos", return_value=True), \
      mock.patch.object(telas, "em_segundo_plano", side_effect=rodar_ja), \
      mock.patch.object(orfas, "procurar", return_value=[]), \
-     mock.patch.object(limpeza, "medir", return_value=tamanhos), \
-     mock.patch.object(limpeza, "disponivel", side_effect=lambda cid: cid == "jogos_cache"):
+     mock.patch.object(limpeza, "itens", side_effect=fake_itens), \
+     mock.patch.object(limpeza, "disponivel", return_value=True):
     tela.carregar()
-assert chamadas == [None, None], chamadas
-assert tela.linhas["jogos_cache"].get_visible()
-assert not tela.linhas["jogos_dados"].get_visible()
-assert tela.secoes["Jogos"].get_visible()
+    assert chamadas == [None, None], chamadas
+    assert itens_chamadas == {"jogos_cache": 1, "jogos_dados": 1}, itens_chamadas
+    assert tela.linhas["jogos_cache"].get_visible()
+    assert not tela.linhas["jogos_dados"].get_visible()
+    assert tela.secoes["Jogos"].get_visible()
+    assert "jogos_cache" not in [c.id for c in tela.escolhidas()]
+    assert "jogos_dados" not in [c.id for c in tela.escolhidas()]
+    tela.caixas["jogos_dados"].set_active(True)
+    assert "jogos_dados" not in [c.id for c in tela.escolhidas()]
+    tela.caixas["jogos_cache"].set_active(True)
+    assert "jogos_cache" in [c.id for c in tela.escolhidas()]
 """
         subprocess.run([sys.executable, "-B", "-c", codigo], cwd=raiz, check=True)
+
+    def test_redteam_v0230_invariantes(self):
+        from faxina import jogos
+
+        # 1. apagar(sym_dir + '/') remove só o symlink.
+        victim = os.path.join(self.t, "victim_j")
+        vf = os.path.join(victim, "keep.txt")
+        gravar(vf, "KEEP")
+        sym = os.path.join(self.t, "sym_j")
+        os.symlink(victim, sym)
+        self.assertTrue(limpeza.apagar(sym + "/"))
+        self.assertFalse(os.path.lexists(sym))
+        self.assertTrue(os.path.exists(vf))
+
+        # 2. disco_local rejeita /dev/fuse.
+        self.assertFalse(limpeza.disco_local("/dev/fuse", "/mnt/gdrive"))
+
+        # 3. appmanifest case-insensitive + divergência filename vs appid falha fechado.
+        steam = os.path.join(self.t, ".local", "share", "Steam")
+        sa = os.path.join(steam, "steamapps")
+        gravar(os.path.join(sa, "compatdata", "440", "pfx"), b"x" * 4096)
+        gravar(os.path.join(sa, "AppManifest_440.acf"), '"AppState" { "appid" "440" }')
+        with mock.patch.object(limpeza, "rodando", return_value=False):
+            self.assertEqual(jogos.itens_prefixos_orfaos(), [])
+        gravar(os.path.join(sa, "appmanifest_570.acf"), '"AppState" { "appid" "999" }')
+        self.assertIsNone(jogos.appids_instalados([steam]))
+
+        # 4. EC-003: bloco adicional sem `path` em libraryfolders.vdf falha fechado mesmo havendo bloco válido.
+        gravar(os.path.join(sa, "libraryfolders.vdf"), f'"libraryfolders" {{ "0" {{ "path" "{steam}" }} "1" {{ "apps" {{ "440" "1" }} }} }}')
+        self.assertIsNone(jogos.ler_bibliotecas_steam(steam))
+
+        # 5. rodando() detecta wrappers NixOS truncados e python -wrapped.
+        fake_proc = os.path.join(self.t, "proc_nix")
+        gravar(os.path.join(fake_proc, "101", "comm"), ".heroicgameslau\n")
+        gravar(os.path.join(fake_proc, "101", "cmdline"), b"/nix/store/x/bin/.heroicgameslauncher-wrapped\x00")
+        gravar(os.path.join(fake_proc, "102", "comm"), "python3.12\n")
+        gravar(os.path.join(fake_proc, "102", "cmdline"), b"/nix/store/py/bin/python3.12\x00-s\x00/nix/store/l/bin/.lutris-wrapped\x00")
+        self.assertTrue(limpeza.rodando(("heroic", "heroicgameslauncher", "heroic-bin"), raiz=fake_proc))
+        self.assertTrue(limpeza.rodando(("lutris",), raiz=fake_proc))
+
+        # 6. HERONITE_DATA_DIR bloqueia ~/.ssh e diretório externo fora de $HOME.
+        ssh_h = os.path.join(self.t, ".ssh", ".heronite", "cache", "sub")
+        gravar(os.path.join(ssh_h, "f"), b"x" * 4096)
+        with mock.patch.dict(os.environ, HERONITE_DATA_DIR=os.path.join(self.t, ".ssh")):
+            self.assertFalse(jogos.cache_seguro_para_apagar(ssh_h))
+        with tempfile.TemporaryDirectory() as ext:
+            ext_h = os.path.join(ext, ".heronite", "cache", "sub")
+            gravar(os.path.join(ext_h, "f"), b"x" * 4096)
+            with mock.patch.dict(os.environ, HERONITE_DATA_DIR=ext):
+                self.assertFalse(jogos.cache_seguro_para_apagar(ext_h))
 
     def test_redteam_r1_vdf_acf_glob_unicode_e_legado(self):
         from faxina import jogos
