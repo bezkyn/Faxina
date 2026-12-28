@@ -2002,12 +2002,13 @@ class Confirmacao(unittest.TestCase):
             with open(os.path.join(raiz, nome), encoding="utf-8") as arq:
                 return arq.read()
         for nome, chamada, guarda in (("tela_espaco.py", "self.apagar(itens, depois)", "self.janela.perguntar("), ("tela_instalar.py", "self.instalar(a, plano)", "self.cabeca("), ("tela_repetidos.py", "self.mandar(escolhidas)", "self.janela.perguntar("),
-                                      ("tela_triturador.py", "self.triturar(plano, quantos_)", "janela_de_revisao("), ("telas.py", "self.limpar(grupos, soma)", "janela_de_revisao("),
+                                      ("tela_triturador.py", "self.triturar(plano, quantos_)", "janela_de_revisao("), ("telas.py", "self.limpar(f, sum(i.tamanho for _, its in f for i in its), antes_por_cat)", "janela_de_revisao("),
                                       ("telas.py", "self.apagar_backup(b)", "self.janela.perguntar(")):
             s = ler(nome)
             self.assertEqual(s.count(chamada), 1, chamada)
             antes = s[:s.index(chamada)]
             self.assertIn(guarda, antes[antes.rindex("    def "):], chamada)
+        self.assertEqual(ler("telas.py").count("self.limpar("), 1)
         for nome in os.listdir(raiz):
             if nome.startswith("tela") and nome.endswith(".py"):
                 self.assertNotIn("para_lixeira(", ler(nome), nome)
@@ -4029,6 +4030,1180 @@ class Remotos(unittest.TestCase):
                 self.assertEqual(limpeza.cache_em_uso(raiz=os.path.join(self.t, "sem_proc")), {})
             with mock.patch.object(limpeza, "_ler_montagens_ou_none", return_value=None):
                 self.assertEqual(limpeza.cache_em_uso(raiz=os.path.join(self.t, "sem_proc")), {})
+
+
+def _carregar_telas_com_stubs():
+    """Carrega faxina.telas com widgets falsos para testar janela_de_revisao sem display."""
+    import importlib
+    import types
+
+    class Widget:
+        def __init__(self, **kw):
+            self.props = dict(kw)
+            self.handlers = {}
+            self.children = []
+            self.suffixes = []
+            self.rows = []
+            self.label = kw.get("label", "")
+            self.active = bool(kw.get("active", False))
+            self.sensitive = bool(kw.get("sensitive", True))
+            self.inconsistent = False
+            self.closed = False
+            self.presented = False
+            self.on_set_active = None
+
+        def connect(self, sinal, fn, *args):
+            self.handlers.setdefault(sinal, []).append((fn, args))
+
+        def emit(self, sinal):
+            for fn, args in list(self.handlers.get(sinal, ())):
+                fn(self, *args)
+
+        def append(self, w):
+            self.children.append(w)
+
+        def add_prefix(self, _w):
+            pass
+
+        def add_suffix(self, w):
+            self.suffixes.append(w)
+
+        def add_row(self, w):
+            self.rows.append(w)
+
+        def set_activatable_widget(self, w):
+            self.activatable = w
+
+        def set_label(self, txt):
+            self.label = txt
+
+        def get_label(self):
+            return self.label
+
+        def set_active(self, ativo):
+            if self.on_set_active is not None:
+                self.on_set_active(ativo)
+            mudou = self.active != bool(ativo)
+            self.active = bool(ativo)
+            if mudou:
+                self.emit("toggled")
+
+        def get_active(self):
+            return self.active
+
+        def set_inconsistent(self, valor):
+            self.inconsistent = bool(valor)
+
+        def set_sensitive(self, valor):
+            self.sensitive = bool(valor)
+
+        def add_top_bar(self, _w):
+            pass
+
+        def add_bottom_bar(self, w):
+            self.bottom_bar = w
+
+        def set_content(self, w):
+            self.content = w
+
+        def set_child(self, w):
+            self.child = w
+
+        def set_focus(self, _w):
+            pass
+
+        def close(self):
+            self.closed = True
+
+        def present(self, _janela):
+            self.presented = True
+
+    gtk = types.SimpleNamespace(
+        Box=Widget,
+        Button=Widget,
+        CheckButton=Widget,
+        Image=Widget,
+        Align=types.SimpleNamespace(CENTER=0),
+        Justification=types.SimpleNamespace(CENTER=0),
+    )
+    adw = types.SimpleNamespace(
+        ActionRow=Widget,
+        Bin=Widget,
+        Dialog=Widget,
+        ExpanderRow=Widget,
+        HeaderBar=Widget,
+        ToolbarView=Widget,
+    )
+    base = types.ModuleType("faxina.base")
+    base.Adw = adw
+    base.Gio = types.SimpleNamespace()
+    base.GLib = types.SimpleNamespace()
+    base.Gtk = gtk
+    base.Pango = types.SimpleNamespace()
+    base.coluna = lambda _s=0, **kw: Widget(**kw)
+    base.em_segundo_plano = lambda *_a, **_kw: None
+    base.esc = lambda s: s
+    base.linhas = lambda _w: []
+    base.lista = lambda: Widget()
+    base.pagina = lambda w, _m=0: w
+    base.texto = lambda t="", *_c, **kw: Widget(label=t, **kw)
+    animacao = types.ModuleType("faxina.animacao")
+    animacao.Animacao = Widget
+    tela_instalar = types.ModuleType("faxina.tela_instalar")
+    tela_instalar.Instalar = Widget
+    tela_orfas = types.ModuleType("faxina.tela_orfas")
+    tela_orfas.Orfas = Widget
+
+    stubs = {
+        "faxina.base": base,
+        "faxina.animacao": animacao,
+        "faxina.tela_instalar": tela_instalar,
+        "faxina.tela_orfas": tela_orfas,
+    }
+    antigo = sys.modules.pop("faxina.telas", None)
+    try:
+        with mock.patch.dict(sys.modules, stubs):
+            return importlib.import_module("faxina.telas")
+    finally:
+        sys.modules.pop("faxina.telas", None)
+        if antigo is not None:
+            sys.modules["faxina.telas"] = antigo
+
+
+class SelecaoRevisao(unittest.TestCase):
+    def test_filtrar_escolhidos_parcial_atomico_e_ordem(self):
+        cat_cache = next(c for c in limpeza.CATEGORIAS if c.id == "cache")
+        cat_sobras = next(c for c in limpeza.CATEGORIAS if c.id == "sobras")
+        cat_mini = next(c for c in limpeza.CATEGORIAS if c.id == "miniaturas")
+        i1, i2, i3 = limpeza.Item("a", "", 10), limpeza.Item("b", "", 20), limpeza.Item("c", "", 30)
+        grupos = [(cat_cache, [i1, i2]), (cat_sobras, [i1, i3]), (cat_mini, [i2])]
+
+        self.assertEqual(limpeza.filtrar_escolhidos(grupos, {"cache": {1}, "sobras": {0}, "miniaturas": set()}),
+                         [(cat_cache, [i2]), (cat_sobras, [i1, i3])])
+        self.assertEqual(limpeza.filtrar_escolhidos(grupos, {"cache": set(), "sobras": set(), "miniaturas": set()}), [])
+        self.assertEqual(limpeza.filtrar_escolhidos(grupos, {}), [])
+
+    def test_atomicas_cobre_comandos_em_bloco_e_recentes(self):
+        for tabela in (limpeza.COMANDOS_RAIZ, limpeza.COMANDOS_RAIZ_ARCH, limpeza.COMANDOS_RAIZ_FEDORA):
+            for chave in tabela:
+                if chave != "snaps":
+                    self.assertIn(chave, limpeza.ATOMICAS, chave)
+        self.assertIn("recentes", limpeza.ATOMICAS)
+        self.assertIn("falhas", limpeza.ATOMICAS)
+        self.assertNotIn("flatpaks", limpeza.ATOMICAS)
+
+    def test_filtrar_escolhidos_rejeita_indices_invalidos(self):
+        cat_sobras = next(c for c in limpeza.CATEGORIAS if c.id == "sobras")
+        cat_cache = next(c for c in limpeza.CATEGORIAS if c.id == "cache")
+        i1, i2 = limpeza.Item("a", "", 10), limpeza.Item("b", "", 20)
+        grupos = [(cat_sobras, [i1, i2]), (cat_cache, [i1, i2])]
+
+        for invalido in ({-1}, {2}, {99}, {True}, {False}, {"0"}, {None}):
+            with self.subTest(invalido=invalido):
+                self.assertEqual(limpeza.filtrar_escolhidos(grupos, {"sobras": invalido, "cache": invalido}), [])
+        self.assertEqual(limpeza.filtrar_escolhidos(grupos, {"sobras": [True, 1], "cache": [False, 1]}),
+                         [(cat_sobras, [i1, i2]), (cat_cache, [i2])])
+
+    def test_janela_revisao_excedentes_inconsistent_e_totais(self):
+        telas = _carregar_telas_com_stubs()
+        itens = [(f"item {i}", "", "1 MB") for i in range(205)]
+        tamanhos = [[1_000_000] * 205]
+        recebidos = []
+        dialogo = telas.janela_de_revisao(
+            object(), "Resumo", [("icone", "Cache", "205 itens", "205 MB", itens)],
+            "Aviso", "Apagar 205 MB", lambda: recebidos.append("fallback"),
+            selecionavel=True, tamanhos=tamanhos, ao_confirmar=recebidos.append,
+        )
+        resumo_lbl = dialogo.child.content.children[0]
+        grupo_row = dialogo.child.content.children[1].children[0]
+        caixa_g = grupo_row.suffixes[1]
+        apagar_btn = dialogo.child.bottom_bar.children[1].children[1]
+        self.assertEqual(len(grupo_row.rows), telas.MOSTRAR + 1)
+        linha_extra = grupo_row.rows[-1]
+        self.assertEqual(linha_extra.props["title"], "E mais 5 menores")
+        caixa_extra = linha_extra.suffixes[0]
+
+        for row in grupo_row.rows[:telas.MOSTRAR]:
+            row.suffixes[1].set_active(False)
+        self.assertTrue(caixa_extra.get_active())
+        self.assertTrue(caixa_g.get_active())
+        self.assertTrue(caixa_g.inconsistent)
+        self.assertEqual(apagar_btn.get_label(), "Apagar 5 MB")
+
+        apagar_btn.emit("clicked")
+        self.assertEqual(recebidos, [{0: {200, 201, 202, 203, 204}}])
+
+        caixa_extra.set_active(False)
+        self.assertFalse(caixa_g.get_active())
+        self.assertFalse(caixa_g.inconsistent)
+        self.assertFalse(apagar_btn.sensitive)
+        self.assertEqual(apagar_btn.get_label(), "Nada selecionado")
+        self.assertEqual(resumo_lbl.get_label(), "Nenhum item selecionado.")
+
+        caixa_g.set_active(True)
+        self.assertTrue(caixa_extra.get_active())
+        self.assertFalse(caixa_g.inconsistent)
+        self.assertTrue(all(row.suffixes[1].get_active() for row in grupo_row.rows[:telas.MOSTRAR]))
+        self.assertEqual(apagar_btn.get_label(), "Apagar 205 MB")
+
+        caixa_g.set_active(False)
+        self.assertFalse(caixa_extra.get_active())
+        self.assertFalse(any(row.suffixes[1].get_active() for row in grupo_row.rows[:telas.MOSTRAR]))
+
+    def test_janela_revisao_tamanhos_curto_vazio_zero_bytes_e_sem_ao_confirmar(self):
+        telas = _carregar_telas_com_stubs()
+        fazer_chamado = []
+        d_curto = telas.janela_de_revisao(
+            object(), "Resumo", [("icone", "Cache", "3 itens", "10 MB", [("a", "", ""), ("b", "", ""), ("c", "", "")])],
+            "Aviso", "Apagar", lambda: fazer_chamado.append("fazer"),
+            selecionavel=True, tamanhos=[[10_000_000]], ao_confirmar=None,
+        )
+        apagar_curto = d_curto.child.bottom_bar.children[1].children[1]
+        self.assertEqual(apagar_curto.get_label(), "Apagar 10 MB")
+        apagar_curto.emit("clicked")
+        self.assertEqual(fazer_chamado, [])
+        self.assertTrue(d_curto.closed)
+
+        d_vazio = telas.janela_de_revisao(
+            object(), "Resumo", [("icone", "Cache", "0 itens", "0 MB", [])],
+            "Aviso", "Apagar", lambda: fazer_chamado.append("fazer"),
+            selecionavel=True, tamanhos=[[]], ao_confirmar=lambda _s: None,
+        )
+        grupo_vazio = d_vazio.child.content.children[1].children[0]
+        apagar_vazio = d_vazio.child.bottom_bar.children[1].children[1]
+        self.assertFalse(grupo_vazio.suffixes[1].get_active())
+        self.assertFalse(apagar_vazio.sensitive)
+        self.assertEqual(apagar_vazio.get_label(), "Nada selecionado")
+
+        d_zero = telas.janela_de_revisao(
+            object(), "Libera 0 MB. Abra cada categoria para ajustar os itens.",
+            [("icone", "Recentes", "1 item", "0 MB", [("Lista", "", "")])],
+            "Aviso", "Apagar 0 MB", lambda: None,
+            selecionavel=True, tamanhos=[[0]], ao_confirmar=lambda _s: None, atomicos={0},
+        )
+        resumo_zero = d_zero.child.content.children[0]
+        apagar_zero = d_zero.child.bottom_bar.children[1].children[1]
+        self.assertEqual(apagar_zero.get_label(), "Apagar selecionados")
+        self.assertNotIn("0 MB", resumo_zero.get_label())
+
+    def test_janela_revisao_libera_trava_atualizando_apos_excecao(self):
+        telas = _carregar_telas_com_stubs()
+        recebidos = []
+        dialogo = telas.janela_de_revisao(
+            object(), "Resumo", [("icone", "Cache", "2 itens", "2 MB", [("a", "", "1 MB"), ("b", "", "1 MB")])],
+            "Aviso", "Apagar 2 MB", lambda: None,
+            selecionavel=True, tamanhos=[[1_000_000, 1_000_000]], ao_confirmar=recebidos.append,
+        )
+        grupo_row = dialogo.child.content.children[1].children[0]
+        caixa_g = grupo_row.suffixes[1]
+        cb0, cb1 = grupo_row.rows[0].suffixes[1], grupo_row.rows[1].suffixes[1]
+        apagar_btn = dialogo.child.bottom_bar.children[1].children[1]
+
+        def falhar_uma_vez(_ativo):
+            cb0.on_set_active = None
+            raise RuntimeError("falha simulada")
+
+        cb0.on_set_active = falhar_uma_vez
+        with self.assertRaises(RuntimeError):
+            caixa_g.set_active(False)
+
+        cb1.set_active(False)
+        self.assertEqual(apagar_btn.get_label(), "Nada selecionado")
+        cb1.set_active(True)
+        self.assertEqual(apagar_btn.get_label(), "Apagar 1 MB")
+        apagar_btn.emit("clicked")
+        self.assertEqual(recebidos, [{0: {1}}])
+
+    def test_limpeza_revisar_vazio_e_chaves_invalidas(self):
+        telas = _carregar_telas_com_stubs()
+        avisos = []
+        limpos = []
+        tela = object.__new__(telas.Limpeza)
+        tela.janela = mock.Mock(esperar=lambda _v: None, avisar=avisos.append, mostrar_erro=lambda *_a: None)
+        tela.limpar = lambda g, s, a: limpos.append((g, s, a))
+
+        cat_cache = next(c for c in limpeza.CATEGORIAS if c.id == "cache")
+        ret = tela.revisar([(cat_cache, [])], None)
+        self.assertIsNone(ret)
+        self.assertEqual(avisos, ["Nada para apagar."])
+
+        i1, i2 = limpeza.Item("a", "", 0), limpeza.Item("b", "", 0)
+        capturado = {}
+        real_janela = telas.janela_de_revisao
+
+        def espiar(*args, **kwargs):
+            capturado["ao_confirmar"] = kwargs.get("ao_confirmar")
+            return real_janela(*args, **kwargs)
+
+        with mock.patch.object(telas, "janela_de_revisao", side_effect=espiar):
+            dialogo = tela.revisar([(cat_cache, [i1, i2])], None)
+        self.assertEqual(dialogo.child.bottom_bar.children[1].children[1].get_label(), "Apagar selecionados")
+        self.assertNotIn("0 MB", dialogo.child.content.children[0].get_label())
+
+        capturado["ao_confirmar"]({True: set(), -1: set(), 5: set(), "0": set()})
+        self.assertEqual(limpos, [])
+        capturado["ao_confirmar"]({})
+        self.assertEqual(limpos, [])
+
+        limpos.clear()
+        dialogo.child.bottom_bar.children[1].children[1].emit("clicked")
+        self.assertEqual(len(limpos), 1)
+        self.assertEqual(limpos[0][0], [(cat_cache, [i1, i2])])
+
+    def test_limpeza_limpar_limita_espaco_liberado_ao_selecionado(self):
+        telas = _carregar_telas_com_stubs()
+        avisos = []
+        registros = []
+        tela = object.__new__(telas.Limpeza)
+        tela.janela = mock.Mock(trabalhar=lambda _v: None, avisar=avisos.append,
+                                registrar=lambda *a: registros.append(a))
+        tela.varrer = lambda _g: None
+        tela.fazendo = mock.Mock()
+        tela.oque = mock.Mock()
+        tela.pilha = mock.Mock()
+        tela.vassoura = mock.Mock(desligar=lambda fim: fim())
+        tela.somar = lambda: None
+        tela.oferecer_lembrete = lambda: None
+
+        cat_cache = next(c for c in limpeza.CATEGORIAS if c.id == "cache")
+        item_100 = limpeza.Item("selecionado", "", 100_000_000)
+
+        # Irmão não marcado (900 MB) sumiu fora do Faxina durante a limpeza.
+        tela.carregar = lambda depois, falhou=None: depois({"cache": 0})
+        with mock.patch.object(telas, "em_segundo_plano", side_effect=lambda fn, cb: cb(fn(), None)), \
+                mock.patch.object(telas.limpeza, "limpar", return_value=0):
+            tela.limpar([(cat_cache, [item_100])], 100_000_000, {"cache": 1_000_000_000})
+
+        self.assertEqual(avisos, ["100 MB liberados."])
+        tela.fazendo.set_label.assert_called_with("100 MB liberados")
+        self.assertEqual(registros[0][1], "Liberou 100 MB")
+
+        # Limpeza parcial (apenas 50 MB dos 100 MB selecionados saíram).
+        avisos.clear()
+        registros.clear()
+        tela.carregar = lambda depois, falhou=None: depois({"cache": 950_000_000})
+        with mock.patch.object(telas, "em_segundo_plano", side_effect=lambda fn, cb: cb(fn(), None)), \
+                mock.patch.object(telas.limpeza, "limpar", return_value=0):
+            tela.limpar([(cat_cache, [item_100])], 100_000_000, {"cache": 1_000_000_000})
+
+        self.assertEqual(avisos, ["50 MB liberados."])
+        tela.fazendo.set_label.assert_called_with("50 MB liberados")
+        self.assertEqual(registros[0][1], "Liberou 50 MB")
+
+    def test_css_checkbutton_indeterminate(self):
+        from faxina import base
+        for escuro in (False, True):
+            with self.subTest(escuro=escuro):
+                folha = base.css(escuro)
+                self.assertIn(".faxina checkbutton > check:indeterminate", folha)
+                self.assertIn(
+                    ".faxina checkbutton > check:checked, .faxina checkbutton > check:indeterminate "
+                    "{ background: #1c71d8; border-color: #1c71d8; color: #ffffff; }",
+                    folha,
+                )
+
+    def test_autoteste_revisao_vazia_nao_quebra(self):
+        import importlib
+        import types
+
+        fechados = []
+
+        class DialogoFake:
+            def __init__(self, nome):
+                self.nome = nome
+
+            def force_close(self):
+                fechados.append(self.nome)
+
+        class JanelaBase:
+            pass
+
+        class AppBase:
+            pass
+
+        def vazio_mod(nome, **atributos):
+            m = types.ModuleType(nome)
+            for k, v in atributos.items():
+                setattr(m, k, v)
+            return m
+
+        base_stub = vazio_mod(
+            "faxina.base",
+            Adw=types.SimpleNamespace(Application=AppBase, ApplicationWindow=JanelaBase),
+            Gdk=types.SimpleNamespace(),
+            GLib=types.SimpleNamespace(SOURCE_CONTINUE=True, SOURCE_REMOVE=False),
+            Graphene=types.SimpleNamespace(),
+            Gtk=types.SimpleNamespace(),
+            Pango=types.SimpleNamespace(),
+            css=lambda _e: "",
+            esc=lambda s: s,
+            linhas=lambda _w: [],
+            texto=lambda *a, **kw: None,
+        )
+        stubs = {
+            "gi.repository": types.SimpleNamespace(Gio=types.SimpleNamespace()),
+            "faxina.base": base_stub,
+            "faxina.telas": vazio_mod(
+                "faxina.telas",
+                Aplicativos=type("Aplicativos", (), {}),
+                Inicializacao=type("Inicializacao", (), {}),
+                Limpeza=type("Limpeza", (), {}),
+                Preferencias=lambda _j: types.SimpleNamespace(dialogo=DialogoFake("preferencias")),
+                aplicar_tema=lambda *_a: None,
+            ),
+            "faxina.tela_espaco": vazio_mod("faxina.tela_espaco", Espaco=object),
+            "faxina.tela_historico": vazio_mod("faxina.tela_historico", Historico=object),
+            "faxina.tela_lentidao": vazio_mod(
+                "faxina.tela_lentidao",
+                Lentidao=lambda _j: types.SimpleNamespace(dialogo=DialogoFake("lentidao"), mostrar=lambda *_a: None),
+            ),
+            "faxina.telas_inicio": vazio_mod("faxina.telas_inicio", Atualizacoes=object, Computador=object, VisaoGeral=object),
+            "faxina.tela_privacidade": vazio_mod("faxina.tela_privacidade", Privacidade=object),
+            "faxina.tela_triturador": vazio_mod("faxina.tela_triturador", Triturador=object),
+            "faxina.telas_sistema": vazio_mod("faxina.telas_sistema", Processos=object, Repositorios=object, Servicos=object),
+        }
+        antigo = sys.modules.pop("faxina.janela", None)
+        try:
+            with mock.patch.dict(sys.modules, stubs):
+                janela_mod = importlib.import_module("faxina.janela")
+        finally:
+            sys.modules.pop("faxina.janela", None)
+            if antigo is not None:
+                sys.modules["faxina.janela"] = antigo
+
+        tela_limpeza = mock.Mock(tamanhos={"cache": 1}, lendo=False)
+        tela_limpeza.revisar.return_value = None
+        tela_apps = mock.Mock(carregando=False, abrir_instalar=lambda: None)
+        janela_fake = mock.Mock(telas={"apps": tela_apps, "limpeza": tela_limpeza}, abrir=lambda _k: None)
+
+        app = object.__new__(janela_mod.Aplicativo)
+        app.passos = iter([])
+        app.atual = "computador"
+        app.voltas = 1000
+        app.tentativas = 0
+        app.abertos = []
+        app.fotografar = lambda *_a: True
+
+        with mock.patch.object(janela_mod.limpeza, "itens", return_value=[]):
+            app.conferir(janela_fake)
+            self.assertEqual(app.atual, "revisao")
+            self.assertEqual(app.abertos, [])
+
+            app.conferir(janela_fake)
+            self.assertEqual(app.atual, "preferencias")
+            app.conferir(janela_fake)
+            self.assertEqual(app.atual, "lentidao")
+            # Mesmo se algum diálogo for None, o fechamento não pode quebrar.
+            app.abertos.append(None)
+            app.conferir(janela_fake)
+            self.assertEqual(app.atual, "instalar")
+            self.assertEqual(fechados, ["lentidao", "preferencias"])
+
+
+class DevCache(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.t = os.path.realpath(t.name)
+        env = mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=self.t + "/.cache", XDG_CONFIG_HOME=self.t + "/.config")
+        env.start()
+        self.addCleanup(env.stop)
+        for var in ("PIP_CACHE_DIR", "UV_CACHE_DIR", "NPM_CONFIG_CACHE", "CARGO_HOME", "GOCACHE", "GRADLE_USER_HOME"):
+            os.environ.pop(var, None)
+
+    def test_detecta_dev_cache_sem_duplicar_nem_tocar_bin_ou_modelos(self):
+        gravar(os.path.join(self.t, ".cache", "pip", "whl.bin"), b"p" * 4000)
+        gravar(os.path.join(self.t, ".npm", "_cacache", "obj"), b"n" * 4000)
+        gravar(os.path.join(self.t, ".cargo", "registry", "cache", "c.crate"), b"r" * 4000)
+        gravar(os.path.join(self.t, ".cargo", "bin", "rustc"), b"b" * 4000)
+        gravar(os.path.join(self.t, ".cache", "huggingface", "m.bin"), b"m" * 4000)
+        gravar(os.path.join(self.t, ".cache", "comum", "x.bin"), b"x" * 4000)
+
+        dev = limpeza.itens("dev_cache")
+        nomes_dev = {i.nome for i in dev}
+        self.assertEqual(nomes_dev, {"Python (pip)", "Node (npm)", "Rust (cargo)"})
+        self.assertFalse(any(".cargo/bin" in c for i in dev for c in i.caminhos))
+        self.assertEqual({i.nome for i in limpeza.itens("cache")}, {"comum"})
+        self.assertTrue(limpeza.disponivel("dev_cache"))
+        cat = next(c for c in limpeza.CATEGORIAS if c.id == "dev_cache")
+        self.assertIn("poetry", cat.descricao.lower())
+
+    def test_sem_symlink_ate_bloqueia_todos_os_pais(self):
+        fora = os.path.join(self.t, "fora")
+        casos = [
+            ("cache", ".cache", "pip/a.bin", ".cache/pip"),
+            ("pypoetry", ".cache/pypoetry", "cache/a.bin", ".cache/pypoetry/cache"),
+            ("npm", ".npm", "_cacache/a.bin", ".npm/_cacache"),
+            ("cargo", ".cargo", "registry/cache/a.crate", ".cargo/registry/cache"),
+            ("cargo_registry", ".cargo/registry", "cache/a.crate", ".cargo/registry/cache"),
+            ("gradle", ".gradle", "caches/a.jar", ".gradle/caches"),
+        ]
+        for rotulo, link_rel, arquivo_rel, alvo_rel in casos:
+            with self.subTest(rotulo):
+                home = os.path.join(self.t, f"h_{rotulo}")
+                os.makedirs(home, exist_ok=True)
+                destino = os.path.join(fora, rotulo)
+                sentinela = os.path.join(destino, arquivo_rel)
+                gravar(sentinela, b"s" * 4096)
+                link = os.path.join(home, link_rel)
+                os.makedirs(os.path.dirname(link), exist_ok=True)
+                os.symlink(destino, link)
+                alvo = os.path.join(home, alvo_rel)
+                with mock.patch.dict(os.environ, HOME=home, XDG_CACHE_HOME=os.path.join(home, ".cache"),
+                                     XDG_CONFIG_HOME=os.path.join(home, ".config")):
+                    self.assertFalse(limpeza._sem_symlink_ate(alvo, home))
+                    self.assertEqual(limpeza.itens("dev_cache"), [])
+                    self.assertFalse(limpeza.disponivel("dev_cache"))
+                    item = limpeza.Item(rotulo, "", 4096, [alvo], alvo)
+                    self.assertEqual(limpeza.limpar({"dev_cache": [item]}), 1)
+                self.assertTrue(os.path.exists(sentinela))
+
+    def test_flatpak_e_arquivo_regular_homonimo_nao_sao_ocultados(self):
+        for nome in ("pip", "uv", "pypoetry", "yarn", "pnpm", "go-build"):
+            gravar(os.path.join(self.t, ".var", "app", "org.exemplo.App", "cache", nome, "x"), b"f" * 100)
+        arq_pip = os.path.join(self.t, ".cache", "pip")
+        gravar(arq_pip, b"r" * 100)
+
+        cache_itens = limpeza.itens("cache")
+        flatpak = next(i for i in cache_itens if i.nome == "org.exemplo.App")
+        self.assertEqual(
+            {os.path.basename(c) for c in flatpak.caminhos},
+            {"pip", "uv", "pypoetry", "yarn", "pnpm", "go-build"},
+        )
+        self.assertIn(arq_pip, [c for i in cache_itens for c in i.caminhos])
+        self.assertEqual(limpeza.itens("dev_cache"), [])
+        self.assertFalse(limpeza.disponivel("dev_cache"))
+
+    def test_pypoetry_desce_sem_ocultar_virtualenvs_nem_artifacts(self):
+        gravar(os.path.join(self.t, ".cache", "pypoetry", "cache", "pkg.whl"), b"c" * 4096)
+        gravar(os.path.join(self.t, ".cache", "pypoetry", "virtualenvs", "env1", "py"), b"v" * 100)
+        gravar(os.path.join(self.t, ".cache", "pypoetry", "artifacts", "a.whl"), b"a" * 100)
+
+        dev = limpeza.itens("dev_cache")
+        self.assertEqual([i.nome for i in dev], ["Python (poetry)"])
+        self.assertEqual(dev[0].caminhos, [os.path.join(self.t, ".cache", "pypoetry", "cache")])
+
+        cache_caminhos = {c for i in limpeza.itens("cache") for c in i.caminhos}
+        self.assertNotIn(os.path.join(self.t, ".cache", "pypoetry", "cache"), cache_caminhos)
+        self.assertIn(os.path.join(self.t, ".cache", "pypoetry", "virtualenvs"), cache_caminhos)
+        self.assertIn(os.path.join(self.t, ".cache", "pypoetry", "artifacts"), cache_caminhos)
+
+    def test_disponivel_respeita_vazio_symlink_e_protegidas(self):
+        # Pasta vazia (sem arquivos, mesmo em ext4/overlayfs).
+        pip_dir = os.path.join(self.t, ".cache", "pip")
+        os.makedirs(pip_dir)
+        self.assertFalse(limpeza.disponivel("dev_cache"))
+
+        # Symlink na folha.
+        destino = os.path.join(self.t, "real_uv")
+        gravar(os.path.join(destino, "x"), b"u" * 4096)
+        os.makedirs(os.path.join(self.t, ".cache"), exist_ok=True)
+        os.symlink(destino, os.path.join(self.t, ".cache", "uv"))
+        self.assertFalse(limpeza.disponivel("dev_cache"))
+
+        # Pasta válida mas protegida.
+        gravar(os.path.join(pip_dir, "pkg.whl"), b"p" * 4096)
+        self.assertTrue(limpeza.disponivel("dev_cache"))
+        config.proteger(pip_dir)
+        self.assertFalse(limpeza.disponivel("dev_cache"))
+        self.assertEqual(limpeza.itens("dev_cache"), [])
+
+    def test_demonstracao_disponivel_isolado(self):
+        codigo = """
+from faxina import demonstracao as d, limpeza
+d.ativar()
+assert limpeza.disponivel("dev_cache") is True
+assert limpeza.disponivel("flatpaks") is True
+assert limpeza.disponivel("inexistente") is False
+assert all(limpeza.disponivel(c.id) for c in limpeza.CATEGORIAS)
+"""
+        r = subprocess.run([sys.executable, "-B", "-c", codigo],
+                           cwd=os.path.dirname(os.path.dirname(os.path.realpath(__file__))),
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_variaveis_de_ambiente_customizadas(self):
+        custom = os.path.join(self.t, "custom")
+        env = {
+            "PIP_CACHE_DIR": os.path.join(custom, "pip"),
+            "UV_CACHE_DIR": os.path.join(custom, "uv"),
+            "NPM_CONFIG_CACHE": os.path.join(custom, "npm"),
+            "CARGO_HOME": os.path.join(custom, "cargo"),
+            "GOCACHE": os.path.join(custom, "go"),
+            "GRADLE_USER_HOME": os.path.join(custom, "gradle"),
+        }
+        gravar(os.path.join(env["PIP_CACHE_DIR"], "p.bin"), b"1" * 1024)
+        gravar(os.path.join(env["PIP_CACHE_DIR"], "CACHEDIR.TAG"), limpeza._CACHEDIR_SIG)
+        gravar(os.path.join(env["UV_CACHE_DIR"], "u.bin"), b"2" * 1024)
+        gravar(os.path.join(env["UV_CACHE_DIR"], "CACHEDIR.TAG"), limpeza._CACHEDIR_SIG)
+        gravar(os.path.join(env["NPM_CONFIG_CACHE"], "_cacache", "n.bin"), b"3" * 1024)
+        gravar(os.path.join(env["NPM_CONFIG_CACHE"], "_logs", "debug.log"), b"l" * 1024)
+        gravar(os.path.join(env["NPM_CONFIG_CACHE"], "_npx", "pkg.js"), b"x" * 1024)
+        gravar(os.path.join(env["CARGO_HOME"], "registry", "cache", "c.crate"), b"4" * 1024)
+        gravar(os.path.join(env["GOCACHE"], "g.bin"), b"5" * 1024)
+        gravar(os.path.join(env["GOCACHE"], "CACHEDIR.TAG"), limpeza._CACHEDIR_SIG)
+        gravar(os.path.join(env["GRADLE_USER_HOME"], "caches", "j.jar"), b"6" * 1024)
+        with mock.patch.dict(os.environ, env):
+            achados = {i.nome: i.caminhos[0] for i in limpeza.itens("dev_cache")}
+        self.assertEqual(achados, {
+            "Python (pip)": env["PIP_CACHE_DIR"],
+            "Python (uv)": env["UV_CACHE_DIR"],
+            "Node (npm)": os.path.join(env["NPM_CONFIG_CACHE"], "_cacache"),
+            "Rust (cargo)": os.path.join(env["CARGO_HOME"], "registry", "cache"),
+            "Go (build)": env["GOCACHE"],
+            "Java (gradle)": os.path.join(env["GRADLE_USER_HOME"], "caches"),
+        })
+        # Caminhos relativos são ignorados.
+        with mock.patch.dict(os.environ, PIP_CACHE_DIR="relativo/pip"):
+            alvos = dict(limpeza.dev_cache_alvos())
+        self.assertEqual(alvos["Python (pip)"], os.path.join(self.t, ".cache", "pip"))
+
+    def test_aplicar_selecao_soma_apenas_uma_vez(self):
+        import types
+        from faxina import telas
+
+        class CaixaFalsa:
+            def __init__(self, obj):
+                self.obj = obj
+                self.ativo = False
+
+            def set_active(self, valor):
+                if self.ativo != valor:
+                    self.ativo = valor
+                    if not self.obj._ajustando_selecao:
+                        self.obj.somar()
+
+            def get_active(self):
+                return self.ativo
+
+        class LinhaFalsa:
+            def __init__(self):
+                self.visivel = True
+
+            def set_visible(self, valor):
+                self.visivel = valor
+
+        falsa = types.SimpleNamespace(_ajustando_selecao=False, chamadas=0)
+        falsa.somar = lambda: setattr(falsa, "chamadas", falsa.chamadas + 1)
+        falsa.caixas = {c.id: CaixaFalsa(falsa) for c in limpeza.CATEGORIAS}
+        falsa.linhas = {c.id: LinhaFalsa() for c in limpeza.CATEGORIAS}
+        falsa.secoes = {g: LinhaFalsa() for g in limpeza.GRUPOS}
+
+        with mock.patch.object(limpeza, "disponivel", side_effect=lambda cid: cid != "dev_cache"):
+            telas.Limpeza.aplicar_selecao(falsa, padrao=True)
+            self.assertEqual(falsa.chamadas, 1)
+            self.assertFalse(falsa._ajustando_selecao)
+            telas.Limpeza.aplicar_selecao(falsa, padrao=False)
+            self.assertEqual(falsa.chamadas, 2)
+            self.assertFalse(falsa._ajustando_selecao)
+            # Reavaliação de disponibilidade desmarca categoria indisponível e oculta seção vazia.
+            falsa.caixas["dev_cache"].ativo = True
+            telas.Limpeza._atualizar_disponibilidade(falsa)
+            self.assertFalse(falsa.linhas["dev_cache"].visivel)
+            self.assertFalse(falsa.secoes["Desenvolvimento"].visivel)
+            self.assertFalse(falsa.caixas["dev_cache"].ativo)
+            # Exceção durante set_active restaura _ajustando_selecao via finally.
+            with mock.patch.object(falsa.caixas["lixeira"], "set_active", side_effect=RuntimeError("boom")):
+                with self.assertRaises(RuntimeError):
+                    telas.Limpeza.aplicar_selecao(falsa, padrao=True)
+            self.assertFalse(falsa._ajustando_selecao)
+
+    def test_pastas_vazias_ignoradas_com_blocos_de_diretorio_ext4(self):
+        import stat as stat_mod
+        os.makedirs(os.path.join(self.t, ".cache", "pip"))
+        os.makedirs(os.path.join(self.t, ".cache", "pypoetry", "cache", "subvazio"))
+        os.makedirs(os.path.join(self.t, ".npm", "_cacache"))
+        os.makedirs(os.path.join(self.t, ".cargo", "registry", "cache"))
+
+        lstat_real = os.lstat
+
+        def lstat_ext4(caminho, *args, **kwargs):
+            st = lstat_real(caminho, *args, **kwargs)
+            if stat_mod.S_ISDIR(st.st_mode):
+                return os.stat_result(tuple(st), {"st_blksize": st.st_blksize, "st_blocks": 8, "st_rdev": st.st_rdev})
+            return st
+
+        with mock.patch("os.lstat", side_effect=lstat_ext4):
+            self.assertEqual(limpeza.ocupado(os.path.join(self.t, ".cache", "pip")), 4096)
+            self.assertEqual(limpeza.itens("dev_cache"), [])
+            self.assertFalse(limpeza.disponivel("dev_cache"))
+            gravar(os.path.join(self.t, ".cache", "uv", "pkg.whl"), b"u" * 4096)
+            self.assertEqual([i.nome for i in limpeza.itens("dev_cache")], ["Python (uv)"])
+            self.assertTrue(limpeza.disponivel("dev_cache"))
+
+    def test_env_abs_e_xdg_cache_fazem_strip_e_exigem_absoluto(self):
+        abs_pip = os.path.join(self.t, "pip-custom")
+        abs_cache = os.path.join(self.t, "cache-custom")
+        abs_dados = os.path.join(self.t, "dados-custom")
+        with mock.patch.dict(os.environ, PIP_CACHE_DIR="   ", XDG_CACHE_HOME="relativo/cache", XDG_DATA_HOME="relativo/dados"):
+            self.assertEqual(limpeza._env_abs("PIP_CACHE_DIR"), "")
+            self.assertEqual(limpeza.pasta_cache(), os.path.join(self.t, ".cache"))
+            self.assertEqual(limpeza.pasta_dados(), os.path.join(self.t, ".local", "share"))
+        with mock.patch.dict(os.environ, XDG_CACHE_HOME="   ", XDG_DATA_HOME="   "):
+            self.assertEqual(limpeza.pasta_cache(), os.path.join(self.t, ".cache"))
+            self.assertEqual(limpeza.pasta_dados(), os.path.join(self.t, ".local", "share"))
+        with mock.patch.dict(os.environ, PIP_CACHE_DIR=f"  {abs_pip}  ", XDG_CACHE_HOME=f"  {abs_cache}  ", XDG_DATA_HOME=f"  {abs_dados}  "):
+            self.assertEqual(limpeza._env_abs("PIP_CACHE_DIR"), abs_pip)
+            self.assertEqual(limpeza.pasta_cache(), abs_cache)
+            self.assertEqual(limpeza.pasta_dados(), abs_dados)
+
+    def test_home_symlink_permitido_mas_subpastas_bloqueadas(self):
+        real_home = os.path.join(self.t, "real-home")
+        link_home = os.path.join(self.t, "link-home")
+        gravar(os.path.join(real_home, ".cache", "pip", "a.whl"), b"p" * 4096)
+        os.symlink(real_home, link_home)
+        alvo = os.path.join(link_home, ".cache", "pip")
+        with mock.patch.dict(
+            os.environ,
+            HOME=link_home,
+            XDG_CACHE_HOME=os.path.join(link_home, ".cache"),
+            XDG_CONFIG_HOME=os.path.join(link_home, ".config"),
+        ):
+            self.assertTrue(limpeza._sem_symlink_ate(alvo, link_home))
+            self.assertEqual([i.nome for i in limpeza.itens("dev_cache")], ["Python (pip)"])
+            self.assertTrue(limpeza.disponivel("dev_cache"))
+
+        # .cache symlink dentro de HOME symlink continua bloqueado.
+        fora = os.path.join(self.t, "fora-cache")
+        gravar(os.path.join(fora, "pip", "b.whl"), b"p" * 4096)
+        home2 = os.path.join(self.t, "real-home2")
+        link_home2 = os.path.join(self.t, "link-home2")
+        os.makedirs(home2)
+        os.symlink(fora, os.path.join(home2, ".cache"))
+        os.symlink(home2, link_home2)
+        with mock.patch.dict(
+            os.environ,
+            HOME=link_home2,
+            XDG_CACHE_HOME=os.path.join(link_home2, ".cache"),
+            XDG_CONFIG_HOME=os.path.join(link_home2, ".config"),
+        ):
+            self.assertFalse(limpeza._sem_symlink_ate(os.path.join(link_home2, ".cache", "pip"), link_home2))
+            self.assertEqual(limpeza.itens("dev_cache"), [])
+            self.assertFalse(limpeza.disponivel("dev_cache"))
+
+    def test_icone_ph_code_symbolic_no_gresource(self):
+        from gi.repository import Gio, GLib
+        dados = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "dados")
+        with open(os.path.join(dados, "icones.gresource"), "rb") as arq:
+            juntos = Gio.Resource.new_from_data(GLib.Bytes.new(arq.read()))
+        onde = "/local/faxina/icones/scalable/actions/"
+        self.assertIn("ph-code-symbolic.svg", juntos.enumerate_children(onde, 0))
+
+
+class PacotesOrfaos(unittest.TestCase):
+    def test_disponivel_snaps_e_flatpaks(self):
+        with mock.patch.object(f, "snap_responde", return_value=False):
+            self.assertFalse(limpeza.disponivel("snaps"))
+        with mock.patch.object(f, "snap_responde", return_value=True), \
+                mock.patch.object(limpeza, "snaps_antigos", return_value=[]):
+            self.assertFalse(limpeza.disponivel("snaps"))
+        with mock.patch.object(f, "snap_responde", return_value=True), \
+                mock.patch.object(limpeza, "snaps_antigos", return_value=[("core22", "1", "9")]):
+            self.assertTrue(limpeza.disponivel("snaps"))
+        with mock.patch.object(limpeza.shutil, "which", return_value=None):
+            self.assertFalse(limpeza.disponivel("flatpaks"))
+        with mock.patch.object(limpeza.shutil, "which", return_value="/usr/bin/flatpak"), \
+                mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=[]):
+            self.assertFalse(limpeza.disponivel("flatpaks"))
+        with mock.patch.object(limpeza.shutil, "which", return_value="/usr/bin/flatpak"), \
+                mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=[("system", "org.gnome.Platform/x86_64/46", "GNOME", "46", 10)]):
+            self.assertTrue(limpeza.disponivel("flatpaks"))
+
+    def test_m9_comando_raiz_snaps_vazios(self):
+        with mock.patch.object(f, "base_fedora", return_value=False), \
+                mock.patch.object(f, "base_debian", return_value=True), \
+                mock.patch.object(f, "base_arch", return_value=False):
+            c_ruins = limpeza.comando_raiz({"snaps"}, snaps=[("--", "9"), ("-x", "1"), ("core22",), ("core22", "9", "extra"), "impar"])
+            self.assertEqual(c_ruins, [])
+            c_misto = limpeza.comando_raiz({"snaps"}, snaps=[("--", "9"), ("-x", "1"), ("core22", "x12")])
+            self.assertEqual(c_misto[-3:], ["faxina", "core22", "x12"])
+            self.assertEqual(subprocess.run(["sh", "-n", "-c", c_misto[3]], check=False).returncode, 0)
+
+    def test_m9_medir_pula_indisponivel(self):
+        chamadas = []
+
+        def falso_itens(cat_id):
+            chamadas.append(cat_id)
+            return []
+
+        def falso_disponivel(cat_id):
+            return cat_id != "snaps"
+
+        with mock.patch.object(limpeza, "disponivel", side_effect=falso_disponivel), \
+                mock.patch.object(limpeza, "itens", side_effect=falso_itens):
+            tamanhos, contagens = limpeza.medir_com_contagens()
+        self.assertEqual(set(tamanhos), {c.id for c in limpeza.CATEGORIAS})
+        self.assertNotIn("snaps", chamadas)
+        self.assertEqual(tamanhos["snaps"], 0)
+        self.assertEqual(contagens["snaps"], 0)
+        from faxina import demonstracao
+        self.assertNotIn("configs_deb", demonstracao.ITENS)
+        self.assertIn("flatpaks", demonstracao.ITENS)
+        self.assertIn("dev_cache", demonstracao.ITENS)
+
+    def test_flatpak_polkit_rc1_e_ordem_com_raiz(self):
+        fp_item = limpeza.Item("GNOME 46", "", 10, onde="org.gnome.Platform", dados=("system", "org.gnome.Platform/x86_64/46"))
+        sem_uso = [("system", "org.gnome.Platform/x86_64/46", "GNOME 46", "46", 10)]
+        for msg in (
+            "error: Flatpak system operation Uninstall not allowed for user",
+            "Authentication dialog was dismissed",
+            "polkit authorization failed",
+            "Operation cancelled",
+        ):
+            with mock.patch.object(f, "base_debian", return_value=True), \
+                    mock.patch.object(f, "base_arch", return_value=False), \
+                    mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=sem_uso), \
+                    mock.patch.object(limpeza, "rodar", side_effect=[resposta(0), resposta(1, "", msg)]) as rodar, \
+                    mock.patch.object(limpeza, "apagar") as apagar:
+                with self.assertRaisesRegex(f.Falha, "Peças do Flatpak.*ficou como estava") as ctx:
+                    limpeza.limpar({
+                        "falhas": [limpeza.Item("crash", "", 1, ["/var/crash/a"])],
+                        "flatpaks": [fp_item],
+                        "lixeira": [limpeza.Item("a", "", 1, ["/nada"])],
+                    })
+                self.assertNotIsInstance(ctx.exception, limpeza.NadaApagado)
+                self.assertEqual(rodar.call_args_list[1].args[0], [
+                    "flatpak", "uninstall", "-y", "--noninteractive", "--system", "runtime/org.gnome.Platform/x86_64/46"
+                ])
+                apagar.assert_not_called()
+        with mock.patch.object(f, "base_debian", return_value=True), \
+                mock.patch.object(f, "base_arch", return_value=False), \
+                mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=sem_uso), \
+                mock.patch.object(limpeza, "rodar", return_value=resposta(126)) as rodar, \
+                mock.patch.object(limpeza, "apagar") as apagar:
+            self.assertRaises(f.Cancelado, limpeza.limpar, {"falhas": [limpeza.Item("crash", "", 1, ["/var/crash/a"])], "flatpaks": [fp_item]})
+            self.assertEqual(rodar.call_args_list[0].args[0][0], "pkexec")
+            apagar.assert_not_called()
+        with mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=sem_uso), \
+                mock.patch.object(limpeza, "rodar", return_value=resposta(1, "", "Failed to lock repo")):
+            self.assertRaisesRegex(f.Falha, "Failed to lock repo", limpeza.limpar, {"flatpaks": [fp_item]})
+
+    def test_redteam_v0230_invariantes(self):
+      with tempfile.TemporaryDirectory() as _t:
+        self_t = os.path.realpath(_t)
+        # 1. apagar(sym_dir + '/') remove só o symlink.
+        victim = os.path.join(self_t, "victim_p23")
+        vf = os.path.join(victim, "keep.txt")
+        gravar(vf, "KEEP")
+        sym = os.path.join(self_t, "sym_p23")
+        os.symlink(victim, sym)
+        self.assertTrue(limpeza.apagar(sym + "/"))
+        self.assertFalse(os.path.lexists(sym))
+        self.assertTrue(os.path.exists(vf))
+
+        # 2. disco_local rejeita /dev/fuse.
+        self.assertFalse(limpeza.disco_local("/dev/fuse", "/mnt/gdrive"))
+
+        # 3. _pasta_xdg rejeita '/', $HOME e raízes de sistema.
+        home = os.path.join(self_t, "home_p23")
+        os.makedirs(home, exist_ok=True)
+        for ruim in ("/", home, "/usr", "/var", "/tmp", os.path.dirname(home)):
+            with mock.patch.dict(os.environ, HOME=home, XDG_CACHE_HOME=ruim):
+                self.assertEqual(limpeza.pasta_cache(), os.path.join(home, ".cache"), ruim)
+
+        # 4. dev_cache rejeita ~/Projetos, ~/.cargo/bin, dir externo sem CACHEDIR.TAG e ~/.cache/yay.
+        proj = os.path.join(home, "Projetos")
+        cbin = os.path.join(home, ".cargo", "bin")
+        yay = os.path.join(home, ".cache", "yay")
+        ext = os.path.join(self_t, "ext_data")
+        for d in (proj, cbin, yay, ext):
+            gravar(os.path.join(d, "k"), "K")
+        with mock.patch.dict(os.environ, HOME=home, XDG_CACHE_HOME=home + "/.cache"):
+            for d in (proj, cbin, yay, ext):
+                self.assertFalse(limpeza._dev_cache_caminho_permitido(d), d)
+
+        # 5. dev_cache respeita cache_em_uso().
+        pip_d = os.path.join(home, ".cache", "pip")
+        gravar(os.path.join(pip_d, "mytool"), "bin")
+        gravar(os.path.join(home, ".local", "share", "applications", "mytool.desktop"),
+               f"[Desktop Entry]\nName=MyTool\nExec={pip_d}/mytool\n")
+        empty_proc = os.path.join(self_t, "empty_proc_p23")
+        os.makedirs(empty_proc, exist_ok=True)
+        orig_ceu = limpeza.cache_em_uso
+        with mock.patch.dict(os.environ, HOME=home, XDG_CACHE_HOME=home + "/.cache"), \
+                mock.patch.object(limpeza, "cache_em_uso", side_effect=lambda: orig_ceu(raiz=empty_proc)):
+            self.assertEqual(list(limpeza.itens("dev_cache")), [])
+            self.assertEqual(limpeza.limpar({"dev_cache": [limpeza.Item("Python (pip)", "", 10, [pip_d])]}), 1)
+            self.assertTrue(os.path.exists(os.path.join(pip_d, "mytool")))
+
+        # 6. _flatpak_cancelado: sem FP em stdout; reconhece rc=126 (EC-002), rc=127, Operation not allowed, permissão negada.
+        self.assertFalse(limpeza._flatpak_cancelado(resposta(1, "Uninstalling org.example.Dismissed", "Disk full")))
+        self.assertTrue(limpeza._flatpak_cancelado(resposta(126, "", "")))
+        self.assertTrue(limpeza._flatpak_cancelado(resposta(127, "", "polkit agent missing")))
+        self.assertTrue(limpeza._flatpak_cancelado(resposta(1, "", "error: Operation not allowed")))
+        self.assertTrue(limpeza._flatpak_cancelado(resposta(1, "", "Erro: permissão negada")))
+
+        # 7. EC-005: limpar com lista vazia em 'sobras' ou 'pacotes' não levanta NadaApagado.
+        with mock.patch.object(f, "base_arch", return_value=True), \
+                mock.patch.object(limpeza, "rodar", return_value=resposta(0)):
+            self.assertEqual(limpeza.limpar({"sobras": [], "pacotes": []}), 0)
+
+    def test_redteam_r1_dev_cache_home_cache_mantido_e_symlinks_externos(self):
+        with tempfile.TemporaryDirectory() as t_base:
+            t_base = os.path.realpath(t_base)
+            home = os.path.join(t_base, "home")
+            ext_cache = os.path.join(t_base, "xdg_cache")
+            os.makedirs(home)
+            os.makedirs(ext_cache)
+            gravar(os.path.join(home, ".ssh", "id_ed25519"), b"SECRET")
+            gravar(os.path.join(home, "Documentos", "tese.pdf"), b"PDF")
+            gravar(os.path.join(home, ".local", "share", "data.db"), b"DB")
+            gravar(os.path.join(ext_cache, "keyring", "k"), b"KEY")
+            gravar(os.path.join(ext_cache, "dconf", "user"), b"DC")
+            with mock.patch.dict(os.environ, HOME=home, XDG_CACHE_HOME=ext_cache, XDG_CONFIG_HOME=home + "/.config"):
+                for var, alvo in (
+                    ("PIP_CACHE_DIR", home),
+                    ("UV_CACHE_DIR", os.path.join(home, ".ssh")),
+                    ("GOCACHE", os.path.join(home, "Documentos")),
+                    ("PIP_CACHE_DIR", os.path.join(home, ".local", "share")),
+                    ("PIP_CACHE_DIR", os.path.join(ext_cache, "keyring")),
+                    ("UV_CACHE_DIR", os.path.join(ext_cache, "dconf")),
+                    ("PIP_CACHE_DIR", ext_cache),
+                ):
+                    with mock.patch.dict(os.environ, {var: alvo}):
+                        self.assertEqual(limpeza.itens("dev_cache"), [], (var, alvo))
+                        item = limpeza.Item("x", "", 10, [alvo])
+                        self.assertEqual(limpeza.limpar({"dev_cache": [item]}), 1, (var, alvo))
+                self.assertTrue(os.path.exists(os.path.join(home, ".ssh", "id_ed25519")))
+                self.assertTrue(os.path.exists(os.path.join(home, "Documentos", "tese.pdf")))
+
+            # Symlinks fora de HOME (todos os 6 env vars).
+            real_v = os.path.join(t_base, "real_victim")
+            for var, sub in (
+                ("PIP_CACHE_DIR", "sub"),
+                ("UV_CACHE_DIR", "sub"),
+                ("GOCACHE", "sub"),
+                ("NPM_CONFIG_CACHE", "_cacache"),
+                ("CARGO_HOME", "registry/cache"),
+                ("GRADLE_USER_HOME", "caches"),
+            ):
+                alvo_real = os.path.join(real_v, var)
+                sentinela = os.path.join(alvo_real, sub, "keep.bin")
+                gravar(sentinela, b"k" * 4096)
+                link = os.path.join(t_base, f"link_{var}")
+                os.symlink(alvo_real, link)
+                env_val = os.path.join(link, sub) if var in ("PIP_CACHE_DIR", "UV_CACHE_DIR", "GOCACHE") else link
+                with mock.patch.dict(os.environ, HOME=home, XDG_CACHE_HOME=ext_cache,
+                                     XDG_CONFIG_HOME=home + "/.config", **{var: env_val}):
+                    self.assertEqual(limpeza.itens("dev_cache"), [], var)
+                self.assertTrue(os.path.exists(sentinela))
+
+            # Overlap/disjuncao entre entradas dev_cache: pai amplo e descartado.
+            ov_pip = os.path.join(ext_cache, "ov_root", "pip")
+            gravar(os.path.join(ov_pip, "w.whl"), b"w" * 4096)
+            gravar(os.path.join(ext_cache, "ov_root", "other.bin"), b"o" * 4096)
+            with mock.patch.dict(os.environ, HOME=home, XDG_CACHE_HOME=ext_cache,
+                                 GOCACHE=os.path.join(ext_cache, "ov_root"), PIP_CACHE_DIR=ov_pip, UV_CACHE_DIR=ov_pip):
+                nomes = [i.nome for i in limpeza.itens("dev_cache")]
+                self.assertEqual(nomes, ["Python (pip)"])
+
+            # ~/.cache symlink: alvos("cache") nao deve expor pip pelo symlink.
+            h2 = os.path.join(t_base, "h2")
+            os.makedirs(h2)
+            out_c = os.path.join(t_base, "out_c")
+            gravar(os.path.join(out_c, "pip", "a.whl"), b"a" * 4096)
+            os.symlink(out_c, os.path.join(h2, ".cache"))
+            with mock.patch.dict(os.environ, HOME=h2, XDG_CACHE_HOME=os.path.join(h2, ".cache")):
+                self.assertEqual(limpeza.itens("dev_cache"), [])
+                self.assertEqual(limpeza.alvos("cache"), [])
+
+    def test_redteam_r1_flatpak_ptbr_http401_parcial_e_filtrar(self):
+        fp_item = limpeza.Item("GNOME 46", "", 10, onde="org.gnome.Platform", dados=("system", "org.gnome.Platform/x86_64/46"))
+        sem_uso = [("system", "org.gnome.Platform/x86_64/46", "GNOME 46", "46", 10)]
+        for msg in ("erro: Autorização falhou", "Operação cancelada pelo usuário",
+                    "erro: Autenticação é necessária para desinstalar org.gnome.Platform",
+                    "GDBus.Error:org.freedesktop.PolicyKit1.Error.NotAuthorized"):
+            self.assertTrue(limpeza._flatpak_cancelado(resposta(1, "", msg)), msg)
+        self.assertFalse(limpeza._flatpak_cancelado(resposta(1, "", "HTTP 401 authentication required")))
+
+        # pkexec conclui e flatpak --system nega: não deve virar NadaApagado nem apagar itens locais.
+        seq = [resposta(0, "", ""), resposta(1, "", "erro: Autorização falhou")]
+        with mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=sem_uso), \
+                mock.patch.object(limpeza, "comando_raiz", return_value=["pkexec", "true"]), \
+                mock.patch.object(limpeza, "rodar", side_effect=seq), \
+                mock.patch.object(limpeza, "apagar") as apagar:
+            with self.assertRaises(f.Falha) as ctx:
+                limpeza.limpar({"flatpaks": [fp_item], "falhas": [limpeza.Item("crash", "", 1)]})
+            self.assertNotIsInstance(ctx.exception, limpeza.NadaApagado)
+            apagar.assert_not_called()
+
+        # filtrar_escolhidos() resiliente a None / nao-iteravel.
+        c = next(x for x in limpeza.CATEGORIAS if x.id == "dev_cache")
+        it = limpeza.Item("a", "", 10)
+        self.assertEqual(limpeza.filtrar_escolhidos([(c, [it])], None), [])
+        self.assertEqual(limpeza.filtrar_escolhidos([(c, [it])], {"dev_cache": None}), [])
+        self.assertEqual(limpeza.filtrar_escolhidos([(c, [it])], {"dev_cache": 42}), [])
+
+    def test_r2_env_dotdot_symlink_home_xdg_flatpak_toctou_e_mutantes(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = os.path.realpath(t)
+            real_home = os.path.join(t, "real_home")
+            link_home = os.path.join(t, "link_home")
+            os.makedirs(real_home)
+            os.symlink(real_home, link_home)
+            vitima_pai = os.path.join(t, "vitima_pai")
+            vitima = os.path.join(vitima_pai, "precious")
+            gravar(os.path.join(vitima, "keep.txt"), "MANTER")
+            link_vp = os.path.join(t, "link_vp")
+            os.symlink(vitima_pai, link_vp)
+            outro = os.path.join(t, "outro")
+            os.makedirs(outro)
+
+            # 1. _env_abs() rejeita '..' (sem resolver symlinks antes de _sem_symlink_ate).
+            with mock.patch.dict(os.environ, HOME=real_home, XDG_CACHE_HOME=real_home + "/.cache",
+                                 PIP_CACHE_DIR=f"{outro}/../link_vp/precious"):
+                self.assertEqual(limpeza._env_abs("PIP_CACHE_DIR"), "")
+                self.assertFalse(any("precious" in c for _, c in limpeza.dev_cache_alvos()))
+                self.assertTrue(os.path.exists(os.path.join(vitima, "keep.txt")))
+
+            # 2. HOME symlinked: dedup, sobreposição e exclusão em alvos("cache") via realpath.
+            go_sub = os.path.join(real_home, ".cache", "go-build", "sub")
+            gravar(os.path.join(real_home, ".cache", "go-build", "a"), "1")
+            gravar(os.path.join(go_sub, "b"), "2")
+            gravar(os.path.join(real_home, ".cache", "pip", "p"), "3")
+            with mock.patch.dict(os.environ, HOME=link_home, XDG_CACHE_HOME=link_home + "/.cache",
+                                 PIP_CACHE_DIR=go_sub, UV_CACHE_DIR=real_home + "/.cache/pip"):
+                entradas = limpeza._dev_cache_entradas()
+                self.assertFalse(any(os.path.realpath(c) == os.path.realpath(os.path.join(link_home, ".cache", "go-build")) for _, c, _ in entradas))
+                self.assertTrue(any(os.path.realpath(c) == os.path.realpath(go_sub) for _, c, _ in entradas))
+                self.assertEqual([os.path.realpath(c) for c in limpeza.alvos("cache") if os.path.basename(c) == "pip"], [])
+
+            # 3. _dev_cache_seguro() falha fechado para caminhos fora de _dev_cache_entradas().
+            proj = os.path.join(real_home, "my_projects")
+            gravar(os.path.join(proj, "repo.txt"), "CODIGO")
+            ext_arb = os.path.join(t, "ext_arb")
+            gravar(os.path.join(ext_arb, "dado.txt"), "DADO")
+            with mock.patch.dict(os.environ, HOME=real_home, XDG_CACHE_HOME=real_home + "/.cache"):
+                self.assertFalse(limpeza._dev_cache_seguro(proj))
+                self.assertFalse(limpeza._dev_cache_seguro(ext_arb))
+                rest = limpeza.limpar({"dev_cache": [limpeza.Item("fake", "", 10, [proj]), limpeza.Item("fake2", "", 10, [ext_arb])]})
+                self.assertEqual(rest, 2)
+                self.assertTrue(os.path.exists(os.path.join(proj, "repo.txt")))
+                self.assertTrue(os.path.exists(os.path.join(ext_arb, "dado.txt")))
+
+            # 4. XDG_{CONFIG,DATA,STATE}_HOME symlinked + subárvore + ancestral + ~/.cache padrão + .var/.aws/.kube/.gnupg.
+            real_cfg = os.path.join(t, "real_cfg")
+            link_cfg = os.path.join(t, "link_cfg")
+            os.makedirs(real_cfg)
+            os.symlink(real_cfg, link_cfg)
+            real_state = os.path.join(t, "real_state")
+            link_state = os.path.join(t, "link_state")
+            os.makedirs(real_state)
+            os.symlink(real_state, link_state)
+            ext_root = os.path.join(t, "ext_root")
+            ext_data = os.path.join(ext_root, "share")
+            os.makedirs(ext_data)
+            ext_cache = os.path.join(t, "ext_cache")
+            os.makedirs(ext_cache)
+            with mock.patch.dict(os.environ, HOME=real_home, XDG_CACHE_HOME=ext_cache,
+                                 XDG_DATA_HOME=ext_data, XDG_CONFIG_HOME=link_cfg, XDG_STATE_HOME=link_state):
+                for proibido in (
+                    real_cfg, os.path.join(real_cfg, "sub"),
+                    real_state, os.path.join(real_state, "sub"),
+                    ext_data, os.path.join(ext_data, "sub"), ext_root,
+                    os.path.dirname(real_home), os.path.dirname(ext_cache),
+                    os.path.join(real_home, ".cache", "keyring"),
+                    os.path.join(real_home, ".cache", "huggingface"),
+                    os.path.join(real_home, ".gnupg"),
+                    os.path.join(real_home, ".var"),
+                    os.path.join(real_home, ".aws"),
+                    os.path.join(real_home, ".kube"),
+                ):
+                    self.assertFalse(limpeza._dev_cache_caminho_permitido(proibido), proibido)
+
+            # 5. _flatpak_cancelado(): strings reais do flatpak.mo (pt_BR/EN) e sem falso positivo em erro de FS/HTTP/ref.
+            self.assertTrue(limpeza._flatpak_cancelado(resposta(1, "", "error: Authorization failed")))
+            self.assertTrue(limpeza._flatpak_cancelado(resposta(1, "", "erro: Autenticação é necessária para desinstalar org.a.B")))
+            self.assertTrue(limpeza._flatpak_cancelado(resposta(1, "", "erro: GDBus.Error:org.freedesktop.Flatpak.Error.PermissionDenied: Denied")))
+            self.assertFalse(limpeza._flatpak_cancelado(resposta(1, "", "erro: Autenticação necessária para remoto “flathub”\n")))
+            self.assertFalse(limpeza._flatpak_cancelado(resposta(1, "", "erro: open(/var/lib/flatpak/repo/lock): Permission denied")))
+            self.assertFalse(limpeza._flatpak_cancelado(resposta(1, "", "error: Could not connect to policykit daemon")))
+            self.assertFalse(limpeza._flatpak_cancelado(resposta(1, "", "erro: Failed to uninstall runtime/org.example.Cancelled/x86_64/1: disk full")))
+
+            # 6. Anti-TOCTOU dir_fd: troca de pai por symlink após _dev_cache_seguro não apaga vítima externa.
+            py_cache = os.path.join(real_home, ".cache", "pypoetry", "cache")
+            gravar(os.path.join(py_cache, "wheel"), "W")
+            ext_vit = os.path.join(t, "ext_vit")
+            gravar(os.path.join(ext_vit, "cache", "KEEP.txt"), "VIVA")
+            with mock.patch.dict(os.environ, HOME=real_home, XDG_CACHE_HOME=real_home + "/.cache"):
+                self.assertTrue(limpeza._dev_cache_seguro(py_cache))
+                py_pai = os.path.join(real_home, ".cache", "pypoetry")
+                shutil.rmtree(py_pai)
+                os.symlink(ext_vit, py_pai)
+                self.assertFalse(limpeza._apagar_dev_cache(py_cache, real_home))
+                self.assertTrue(os.path.exists(os.path.join(ext_vit, "cache", "KEEP.txt")))
+
+            # 7. _dev_cache_seguro() bloqueia mountpoint / tem_montagem.
+            os.unlink(py_pai)
+            gravar(os.path.join(py_cache, "w"), "1")
+            with mock.patch.dict(os.environ, HOME=real_home, XDG_CACHE_HOME=real_home + "/.cache"):
+                with mock.patch.object(limpeza.os.path, "ismount", return_value=True):
+                    self.assertFalse(limpeza._dev_cache_seguro(py_cache))
+                with mock.patch.object(limpeza, "tem_montagem", return_value=True):
+                    self.assertFalse(limpeza._dev_cache_seguro(py_cache))
+
+            # 8. External PIP_CACHE_DIR com CACHEDIR.TAG continua podendo ser limpo via dir_fd; sem tag é recusado.
+            ext_pip = os.path.join(t, "ext_pip")
+            gravar(os.path.join(ext_pip, "http", "x"), "1")
+            with mock.patch.dict(os.environ, HOME=real_home, XDG_CACHE_HOME=real_home + "/.cache", PIP_CACHE_DIR=ext_pip):
+                self.assertFalse(limpeza._dev_cache_seguro(ext_pip))
+                gravar(os.path.join(ext_pip, "CACHEDIR.TAG"), limpeza._CACHEDIR_SIG)
+                self.assertTrue(limpeza._dev_cache_seguro(ext_pip))
+                self.assertEqual(limpeza.limpar({"dev_cache": [limpeza.Item("Python (pip)", "", 1, [ext_pip])]}), 0)
+                self.assertFalse(os.path.exists(ext_pip))
+
+            # 9. flatpak --user após pkexec deve chamar tirar_flatpaks com conferido=False.
+            fp_u = limpeza.Item("App", "", 10, onde="org.a.B", dados=("user", "org.a.B/x86_64/1"))
+            with mock.patch.object(limpeza, "flatpaks_sem_uso", return_value=[("user", "org.a.B/x86_64/1", "App", "1", 10)]), \
+                    mock.patch.object(limpeza, "tirar_flatpaks") as tf:
+                limpeza.limpar({"flatpaks": [fp_u]})
+                tf.assert_called_once_with([fp_u], escopos=("user",), conferido=False)
+
+            # Dual system + user flatpak: system removido primeiro não falha a revalidação de user.
+            fp_s = limpeza.Item("Sys", "", 10, onde="org.s.P", dados=("system", "org.s.P/x86_64/1"))
+            estado_fp = {("system", "org.s.P/x86_64/1"), ("user", "org.a.B/x86_64/1")}
+            chamadas_fp = []
+
+            def falso_sem_uso(levantar=False):
+                return [(o, r, "N", "1", 10) for o, r in sorted(estado_fp)]
+
+            def falso_rodar_fp(cmd, tempo=None):
+                chamadas_fp.append(cmd)
+                if "--system" in cmd:
+                    estado_fp.discard(("system", "org.s.P/x86_64/1"))
+                if "--user" in cmd:
+                    estado_fp.discard(("user", "org.a.B/x86_64/1"))
+                return resposta(0)
+
+            with mock.patch.object(limpeza, "flatpaks_sem_uso", side_effect=falso_sem_uso), \
+                    mock.patch.object(limpeza, "rodar", side_effect=falso_rodar_fp):
+                self.assertEqual(limpeza.limpar({"flatpaks": [fp_s, fp_u]}), 0)
+            self.assertEqual(estado_fp, set())
+            self.assertEqual(len(chamadas_fp), 2)
+
+            # Mata M5: dedup por realpath quando PIP e UV apontam para o mesmo alvo via link/real.
+            with mock.patch.dict(os.environ, HOME=link_home, XDG_CACHE_HOME=link_home + "/.cache",
+                                 PIP_CACHE_DIR=link_home + "/.cache/pip", UV_CACHE_DIR=real_home + "/.cache/pip"):
+                pip_uv = [n for n, c, _ in limpeza._dev_cache_entradas() if os.path.realpath(c) == os.path.realpath(os.path.join(real_home, ".cache", "pip"))]
+                self.assertEqual(len(pip_uv), 1)
+
+            # _apagar_arvore_fd ignora FileNotFoundError por item e remove o resto.
+            rot_dir = os.path.join(real_home, ".cache", "pip_rot")
+            gravar(os.path.join(rot_dir, "a_first"), "1")
+            gravar(os.path.join(rot_dir, "b_second"), "2")
+            gravar(os.path.join(rot_dir, "c_third"), "3")
+            orig_lstat_fd = os.lstat
+
+            def lstat_sumiu(nome, *a, **kw):
+                if nome == "b_second":
+                    os.unlink(os.path.join(rot_dir, "b_second"))
+                    raise FileNotFoundError("sumiu")
+                return orig_lstat_fd(nome, *a, **kw)
+
+            with mock.patch.dict(os.environ, HOME=real_home, XDG_CACHE_HOME=real_home + "/.cache"), \
+                    mock.patch.object(limpeza.os, "lstat", side_effect=lstat_sumiu):
+                self.assertTrue(limpeza._apagar_dev_cache(rot_dir, real_home))
+            self.assertFalse(os.path.exists(rot_dir))
 
 
 class NixOS(unittest.TestCase):

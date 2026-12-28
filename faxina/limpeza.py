@@ -7,6 +7,7 @@ import platform
 import re
 import shlex
 import shutil
+import stat
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -27,7 +28,7 @@ class Categoria:
     grupo: str
 
 
-GRUPOS = ("Arquivos", "Sistema", "Rastros")
+GRUPOS = ("Arquivos", "Sistema", "Rastros", "Desenvolvimento")
 CATEGORIAS = [
     Categoria("lixeira", "ph-trash-symbolic", "Lixeira", "Arquivos que você já apagou", True, False, "Arquivos"),
     Categoria("externa", "ph-usb-symbolic", "Lixeira de pendrives e HDs externos",
@@ -51,6 +52,8 @@ CATEGORIAS = [
     Categoria("terminal", "ph-terminal-window-symbolic", "Histórico do terminal", "Comandos que você já digitou", False, False, "Rastros"),
     Categoria("atalhos", "ph-link-break-symbolic", "Atalhos quebrados",
               "Itens do menu que abrem programas que não existem mais", False, False, "Rastros"),
+    Categoria("dev_cache", "ph-code-symbolic", "Caches de desenvolvimento",
+              "Downloads recriáveis de pip, uv, poetry, npm, yarn, pnpm, cargo, go e gradle", False, False, "Desenvolvimento"),
 ]
 
 # Downloads grandes que ficam em ~/.cache, mas não são recriados sozinhos.
@@ -71,6 +74,39 @@ COMANDOS_RAIZ = {
     "falhas": "/usr/bin/find /var/crash -xdev -mindepth 1 -maxdepth 1 -type f -delete || r=1",
     "registros": "/usr/bin/" + TIRAR_REGISTROS,
 }
+NOME_SNAP = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+REV_SNAP = re.compile(r"^x?\d+$")
+MARCAS_CANCELADO_FLATPAK = (
+    "not allowed",
+    "not authorized",
+    "notauthorized",
+    "authorization failed",
+    "autorização falhou",
+    "autorizacao falhou",
+    "authentication failed",
+    "autenticação cancelada",
+    "authentication cancelled",
+    "authentication canceled",
+    "autenticação é necessária para desinstalar",
+    "authentication is required to uninstall",
+    "permissiondenied",
+    "permissão negada",
+    "permissao negada",
+    "não autorizado",
+    "nao autorizado",
+    "access denied",
+    "request dismissed",
+    "dialog was dismissed",
+    "operation cancelled",
+    "operation canceled",
+    "cancelled by user",
+    "canceled by user",
+    "operação cancelada",
+    "cancelado pelo usuário",
+    "cancelada pelo usuário",
+    "polkit agent",
+    "authentication agent",
+)
 COMANDOS_RAIZ_ARCH = {
     "sobras": arch.TIRAR_SOBRAS,
     "pacotes": "/usr/bin/pacman -Sc --noconfirm || r=1",
@@ -89,6 +125,36 @@ COMANDOS_RAIZ_NIXOS = {
 FORA_DO_NIXOS = ("pacotes", "sobras", "snaps")
 
 RAIZ = {c.id for c in CATEGORIAS if c.raiz}
+# Categorias limpas em bloco único (sem desmarcar itens individuais).
+ATOMICAS = {"falhas", "pacotes", "recentes", "registros", "sobras"}
+# Categorias que só aparecem quando há algo aplicável no computador.
+DINAMICAS = {"dev_cache", "snaps", "flatpaks"}
+
+
+def filtrar_escolhidos(grupos, selecao):
+    """Filtra [(categoria, itens)] conforme {categoria.id: índices marcados}.
+
+    Categorias em ATOMICAS são mantidas inteiras (se ao menos um índice válido estiver marcado)
+    ou removidas por completo.
+    """
+    if not isinstance(selecao, dict):
+        return []
+    filtrados = []
+    for cat, lista_itens in grupos:
+        if cat.id not in selecao:
+            continue
+        brutos = selecao[cat.id]
+        if not isinstance(brutos, (list, tuple, set, frozenset)):
+            continue
+        marcados = {idx for idx in brutos if isinstance(idx, int) and not isinstance(idx, bool) and 0 <= idx < len(lista_itens)}
+        if cat.id in ATOMICAS:
+            if marcados and lista_itens:
+                filtrados.append((cat, list(lista_itens)))
+        else:
+            escolhidos = [item for idx, item in enumerate(lista_itens) if idx in marcados]
+            if escolhidos:
+                filtrados.append((cat, escolhidos))
+    return filtrados
 
 
 def categorias():
@@ -100,12 +166,57 @@ def casa(*partes):
     return os.path.join(os.path.expanduser("~"), *partes)
 
 
+_RAIZES_SISTEMA = ("/", "/usr", "/etc", "/var", "/opt", "/boot", "/dev", "/proc", "/sys", "/tmp", "/run", "/lib", "/lib64", "/bin", "/sbin", "/home", "/root")
+_CACHEDIR_SIG = b"Signature: 8a477f597d28d172789f06886806bc55"
+
+
+def _env_abs(nome):
+    valor = os.environ.get(nome, "").strip()
+    if not valor or not os.path.isabs(valor):
+        return ""
+    if ".." in valor.split(os.sep):
+        return ""
+    return os.path.abspath(valor)
+
+
+def _pasta_xdg(nome, *padrao):
+    valor = _env_abs(nome)
+    if not valor:
+        return casa(*padrao)
+    norm = os.path.normpath(valor)
+    home_abs = os.path.abspath(casa())
+    home_real = os.path.realpath(home_abs)
+    real = os.path.realpath(norm)
+    if norm in _RAIZES_SISTEMA or real in _RAIZES_SISTEMA or norm in (home_abs, home_real) or real in (home_abs, home_real):
+        return casa(*padrao)
+    if _esta_dentro(home_abs, norm) or _esta_dentro(home_real, real):
+        return casa(*padrao)
+    return norm
+
+
+def _tem_cachedir_tag(caminho):
+    tag = os.path.join(caminho, "CACHEDIR.TAG")
+    try:
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        fd = os.open(tag, flags)
+    except OSError:
+        return False
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return False
+        return os.read(fd, len(_CACHEDIR_SIG)) == _CACHEDIR_SIG
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
 def pasta_cache():
-    return os.environ.get("XDG_CACHE_HOME") or casa(".cache")
+    return _pasta_xdg("XDG_CACHE_HOME", ".cache")
 
 
 def pasta_dados():
-    return os.environ.get("XDG_DATA_HOME") or casa(".local", "share")
+    return _pasta_xdg("XDG_DATA_HOME", ".local", "share")
 
 
 def pasta_lixeira():
@@ -124,13 +235,28 @@ def ocupado(caminho):
     if os.path.isdir(caminho) and not os.path.islink(caminho):
         for pasta, subpastas, arquivos in os.walk(caminho):
             subpastas[:] = [s for s in subpastas if not _e_remoto_em(os.path.join(pasta, s), montagens)]
-            arquivos = [a for a in arquivos if not _e_remoto_em(os.path.join(pasta, a), montagens)]
             for nome in subpastas + arquivos:
                 try:
                     total += os.lstat(os.path.join(pasta, nome)).st_blocks * 512
                 except OSError:
                     pass
     return total
+
+
+def tem_conteudo(caminho):
+    """Verdadeiro se `caminho` for arquivo/link ou pasta com ao menos uma entrada não-diretório."""
+    try:
+        st = os.lstat(caminho)
+    except OSError:
+        return False
+    if not stat.S_ISDIR(st.st_mode):
+        return True
+    for pasta, subpastas, arquivos in os.walk(caminho):
+        if arquivos:
+            return True
+        if any(os.path.islink(os.path.join(pasta, d)) for d in subpastas):
+            return True
+    return False
 
 
 def dentro(pasta):
@@ -205,8 +331,270 @@ def alvos(cat):
         base = pasta_cache()
         if _e_remoto_em(base, montagens):
             return []
-        return [c for c in dentro(base) if mantivel(c, montagens)]
+        dev_caminhos = {}
+        for _, c, b in _dev_cache_entradas():
+            dev_caminhos[os.path.abspath(c)] = b
+            dev_caminhos[os.path.realpath(c)] = b
+        achados = []
+        for c in dentro(base):
+            achados.extend(_expandir_cache(c, dev_caminhos, montagens))
+        return achados
     raise ValueError(cat)
+
+
+def _esta_dentro(caminho, base):
+    base_abs = os.path.abspath(base)
+    caminho_abs = os.path.abspath(caminho)
+    try:
+        return os.path.commonpath([base_abs, caminho_abs]) == base_abs
+    except ValueError:
+        return False
+
+
+def _dev_cache_caminho_permitido(caminho, exige_tag_externo=True):
+    """Recusa raízes amplas ($HOME, XDG_*), pastas sensíveis, protegidas/AUR e externos sem CACHEDIR.TAG."""
+    c_abs = os.path.abspath(caminho)
+    c_real = os.path.realpath(caminho)
+    home = os.path.abspath(casa())
+    home_real = os.path.realpath(home)
+    cache = os.path.abspath(pasta_cache())
+    cache_real = os.path.realpath(cache)
+    cache_padrao = os.path.abspath(casa(".cache"))
+    cache_padrao_real = os.path.realpath(cache_padrao)
+    dados = os.path.abspath(pasta_dados())
+    dados_real = os.path.realpath(dados)
+    cfg = os.path.abspath(_pasta_xdg("XDG_CONFIG_HOME", ".config"))
+    cfg_real = os.path.realpath(cfg)
+    state = os.path.abspath(_pasta_xdg("XDG_STATE_HOME", ".local", "state"))
+    state_real = os.path.realpath(state)
+
+    proibidas_exatas = {
+        *_RAIZES_SISTEMA,
+        home, home_real,
+        cache, cache_real,
+        cache_padrao, cache_padrao_real,
+        dados, dados_real,
+        cfg, cfg_real,
+        state, state_real,
+    }
+    if c_abs in proibidas_exatas or c_real in proibidas_exatas:
+        return False
+    # Não pode ser ancestral de $HOME nem das raízes XDG.
+    for alvo_p, alvo_r in ((home, home_real), (cache, cache_real), (cache_padrao, cache_padrao_real),
+                           (dados, dados_real), (cfg, cfg_real), (state, state_real)):
+        if _esta_dentro(alvo_p, c_abs) or _esta_dentro(alvo_r, c_real):
+            return False
+    # Não pode ficar dentro de XDG_DATA_HOME, XDG_CONFIG_HOME nem XDG_STATE_HOME.
+    for base_p, base_r in ((dados, dados_real), (cfg, cfg_real), (state, state_real)):
+        if _esta_dentro(c_abs, base_p) or _esta_dentro(c_real, base_r):
+            return False
+    # Dentro de pasta_cache() ou ~/.cache padrão, respeita CACHE_MANTIDO, MODELOS, NAO_VOLTAM e CACHES_AUR.
+    dentro_cache = False
+    for base_c, alvo_c in ((cache, c_abs), (cache_real, c_real),
+                           (cache_padrao, c_abs), (cache_padrao_real, c_real)):
+        if _esta_dentro(alvo_c, base_c):
+            dentro_cache = True
+            primeiro = os.path.relpath(alvo_c, base_c).split(os.sep)[0]
+            if primeiro.startswith(CACHE_MANTIDO) or primeiro in (*MODELOS, *NAO_VOLTAM, *arch.CACHES_AUR):
+                return False
+    # Pastas pessoais e de credenciais dentro de $HOME nunca são caches de desenvolvimento.
+    for sub in (".ssh", ".gnupg", ".pki", ".aws", ".kube", ".var", ".mozilla", ".thunderbird", ".config", ".local",
+                "Documentos", "Documents", "Downloads", "Imagens", "Pictures",
+                "Música", "Music", "Vídeos", "Videos", "Área de Trabalho", "Desktop"):
+        for h in (home, home_real):
+            s = os.path.join(h, sub)
+            if _esta_dentro(c_abs, s) or _esta_dentro(c_real, s):
+                return False
+    # Se existir no disco, precisa pertencer ao usuário atual.
+    try:
+        st = os.lstat(c_abs)
+    except FileNotFoundError:
+        st = None
+    except OSError:
+        return False
+    if st is not None and st.st_uid != os.getuid():
+        return False
+    # Caminhos sem sufixo fixo fora de pasta_cache()/~/.cache exigem assinatura padrão CACHEDIR.TAG.
+    if exige_tag_externo and not dentro_cache:
+        if st is None or not stat.S_ISDIR(st.st_mode) or not _tem_cachedir_tag(c_abs):
+            return False
+    return True
+
+
+def _sem_symlink_ate(caminho, base):
+    """Confere que `caminho` e componentes relevantes não são symlinks.
+
+    Quando `base` é `$HOME`, verifica estritamente abaixo de `$HOME` (suporta `/home` symlink).
+    Fora de `$HOME`, rejeita também qualquer symlink em `base` ou nos ancestrais.
+    """
+    base_abs = os.path.abspath(base)
+    caminho_abs = os.path.abspath(caminho)
+    if not _esta_dentro(caminho_abs, base_abs):
+        return False
+    home_abs = os.path.abspath(casa())
+    if base_abs != home_abs:
+        if os.path.realpath(caminho_abs) != os.path.normpath(caminho_abs):
+            return False
+    if caminho_abs == base_abs:
+        return True
+    atual = base_abs
+    for parte in os.path.relpath(caminho_abs, base_abs).split(os.sep):
+        if not parte or parte == ".":
+            continue
+        atual = os.path.join(atual, parte)
+        if os.path.islink(atual):
+            return False
+    return True
+
+
+def _base_para(caminho, raiz_env=""):
+    home = casa()
+    if _esta_dentro(caminho, home):
+        return os.path.abspath(home)
+    if raiz_env and _esta_dentro(caminho, raiz_env):
+        return os.path.abspath(raiz_env)
+    return os.path.abspath(caminho)
+
+
+def _env_raiz_dev(nome):
+    valor = _env_abs(nome)
+    if not valor:
+        return ""
+    norm = os.path.normpath(valor)
+    real = os.path.realpath(norm)
+    home_abs = os.path.abspath(casa())
+    home_real = os.path.realpath(home_abs)
+    if norm in _RAIZES_SISTEMA or real in _RAIZES_SISTEMA or norm in (home_abs, home_real) or real in (home_abs, home_real):
+        return ""
+    if _esta_dentro(home_abs, norm) or _esta_dentro(home_real, real):
+        return ""
+    return norm
+
+
+def _dev_cache_entradas():
+    """[(nome, caminho, base)] de caches recriáveis de ferramentas de desenvolvimento, disjuntos."""
+    cache = pasta_cache()
+    pip = _env_abs("PIP_CACHE_DIR")
+    uv = _env_abs("UV_CACHE_DIR")
+    npm = _env_raiz_dev("NPM_CONFIG_CACHE")
+    cargo = _env_raiz_dev("CARGO_HOME")
+    go = _env_abs("GOCACHE")
+    gradle = _env_raiz_dev("GRADLE_USER_HOME")
+
+    pares = [
+        ("Python (pip)", pip or os.path.join(cache, "pip"), pip or cache, True),
+        ("Python (uv)", uv or os.path.join(cache, "uv"), uv or cache, True),
+        ("Python (poetry)", os.path.join(cache, "pypoetry", "cache"), cache, False),
+        ("Node (npm)", os.path.join(npm, "_cacache") if npm else casa(".npm", "_cacache"), npm or casa(), False),
+        ("Node (yarn)", os.path.join(cache, "yarn"), cache, False),
+        ("Node (pnpm)", os.path.join(cache, "pnpm"), cache, False),
+        ("Rust (cargo)", os.path.join(cargo or casa(".cargo"), "registry", "cache"), cargo or casa(), False),
+        ("Go (build)", go or os.path.join(cache, "go-build"), go or cache, True),
+        ("Java (gradle)", os.path.join(gradle or casa(".gradle"), "caches"), gradle or casa(), False),
+    ]
+    brutos = []
+    vistos = set()
+    for nome, caminho, raiz, exige_tag in pares:
+        if not _dev_cache_caminho_permitido(caminho, exige_tag_externo=exige_tag):
+            continue
+        c_abs = os.path.abspath(caminho)
+        c_real = os.path.realpath(caminho)
+        if c_abs in vistos or c_real in vistos:
+            continue
+        vistos.add(c_abs)
+        vistos.add(c_real)
+        brutos.append((nome, caminho, _base_para(caminho, raiz), c_abs, c_real))
+    # Remove qualquer entrada que seja ancestral estrito de outra (evita dupla contagem e apagar item desmarcado).
+    return [
+        (nome, caminho, base) for nome, caminho, base, c_abs, c_real in brutos
+        if not any(
+            (o_abs != c_abs and o_abs.startswith(c_abs + os.sep))
+            or (o_real != c_real and o_real.startswith(c_real + os.sep))
+            for _, _, _, o_abs, o_real in brutos
+        )
+    ]
+
+
+def dev_cache_alvos():
+    """[(nome, caminho)] de caches recriáveis de ferramentas de desenvolvimento."""
+    return [(nome, caminho) for nome, caminho, _ in _dev_cache_entradas()]
+
+
+def _dev_cache_base_permitida(caminho):
+    c_abs = os.path.abspath(caminho)
+    c_real = os.path.realpath(caminho)
+    for _, c, b in _dev_cache_entradas():
+        if os.path.abspath(c) == c_abs or os.path.realpath(c) == c_real:
+            return b
+    return None
+
+
+def _dev_cache_seguro(caminho, base=None):
+    base_verif = _dev_cache_base_permitida(caminho)
+    if base_verif is None:
+        return False
+    if base is None:
+        base = base_verif
+    elif os.path.abspath(base) != os.path.abspath(base_verif):
+        return False
+    return (_sem_symlink_ate(caminho, base)
+            and os.path.isdir(caminho)
+            and not os.path.islink(caminho)
+            and not os.path.ismount(caminho)
+            and not e_remoto(caminho)
+            and not tem_montagem(caminho))
+
+
+def _dev_cache_itens(pastas=None):
+    if pastas is None:
+        pastas = [*sempre_protegidas(), *config.protegidas(), *cache_em_uso()]
+    for nome_dev, caminho_dev, base_dev in _dev_cache_entradas():
+        if _dev_cache_seguro(caminho_dev, base_dev) and not e_protegido(caminho_dev, pastas) and tem_conteudo(caminho_dev):
+            tam = ocupado(caminho_dev)
+            if tam > 0:
+                yield Item(nome_dev, "Cache de desenvolvimento (recriável)", tam, [caminho_dev], curto(caminho_dev))
+
+
+def _expandir_cache(caminho, dev_caminhos, montagens=None):
+    if not mantivel(caminho, montagens):
+        return []
+    c_abs = os.path.abspath(caminho)
+    c_real = os.path.realpath(caminho)
+    if c_abs in dev_caminhos or c_real in dev_caminhos:
+        if os.path.isdir(caminho) and not os.path.islink(caminho):
+            return []
+        return [caminho]
+    if os.path.isdir(caminho) and not os.path.islink(caminho):
+        if any((d.startswith(c_abs + os.sep) or d.startswith(c_real + os.sep))
+               and os.path.isdir(d) and not os.path.islink(d)
+               for d in dev_caminhos):
+            achados = []
+            for filho in dentro(caminho):
+                achados.extend(_expandir_cache(filho, dev_caminhos, montagens))
+            return achados
+    return [caminho]
+
+
+def _disponivel_estatico(cat_id):
+    if cat_id == "snaps":
+        return fontes.snap_responde()
+    if cat_id == "flatpaks":
+        return bool(shutil.which("flatpak"))
+    return True
+
+
+def disponivel(cat_id):
+    """Indica se a categoria se aplica ao sistema e tem itens disponíveis."""
+    if cat_id == "dev_cache":
+        return any(_dev_cache_itens())
+    if cat_id == "snaps":
+        return _disponivel_estatico(cat_id) and bool(snaps_antigos())
+    if cat_id == "flatpaks":
+        return _disponivel_estatico(cat_id) and bool(flatpaks_sem_uso())
+    return True
+
+
+_disponivel_padrao = disponivel
 
 
 def mantivel(caminho, montagens=None):
@@ -298,9 +686,10 @@ def cache_que_fica():
 
 
 def sempre_protegidas():
-    pastas = [os.path.join(pasta_cache(), n) for n in (*MODELOS, *NAO_VOLTAM)]
+    bases = list(dict.fromkeys((pasta_cache(), casa(".cache"))))
+    pastas = [os.path.join(b, n) for b in bases for n in (*MODELOS, *NAO_VOLTAM)]
     if fontes.base_arch():
-        pastas.extend(os.path.join(pasta_cache(), n) for n in arch.CACHES_AUR if os.path.isdir(os.path.join(pasta_cache(), n)))
+        pastas.extend(os.path.join(b, n) for b in bases for n in arch.CACHES_AUR if os.path.isdir(os.path.join(b, n)))
     return pastas
 
 
@@ -396,10 +785,27 @@ def interpretar_snaps(saida):
     achados = []
     for linha in saida.splitlines()[1:]:
         c = linha.split()
-        if len(c) >= 6 and "disabled" in c[-1].split(",") and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", c[0]) \
-                and re.fullmatch(r"x?\d+", c[2]):
+        if len(c) >= 6 and "disabled" in c[-1].split(",") and NOME_SNAP.fullmatch(c[0]) \
+                and REV_SNAP.fullmatch(c[2]):
             achados.append((c[0], c[1], c[2]))
     return achados
+
+
+def _flatpak_cancelado(r):
+    """Detecta cancelamento/negação Polkit em `flatpak uninstall --system`."""
+    if r.returncode == 126:
+        return True
+    if r.returncode not in (1, 2, 127, 130):
+        return False
+    stderr = (r.stderr or "").casefold()
+    texto = stderr if stderr.strip() else ""
+    if not texto:
+        return False
+    if "http 401" in texto or "open(/var/lib/flatpak/repo/lock)" in texto or "could not connect to policykit daemon" in texto:
+        return False
+    if "remoto “flathub”" in texto or "remote \"flathub\"" in texto:
+        return False
+    return any(marca in texto for marca in MARCAS_CANCELADO_FLATPAK)
 
 
 def snaps_antigos():
@@ -448,16 +854,18 @@ class NadaApagado(Falha):
     """A limpeza parou antes de apagar qualquer coisa, em geral porque a autorização não veio."""
 
 
-def tirar_flatpaks(itens_):
+def tirar_flatpaks(itens_, escopos=("system", "user"), conferido=False):
     """Remove só as peças que estavam na revisão e que continuam sem uso."""
-    ainda = {(onde, ref) for onde, ref, *_ in flatpaks_sem_uso(levantar=True)}
-    querem = [i.dados for i in itens_]
-    if set(querem) - ainda:
-        raise Falha("Algumas peças do Flatpak voltaram a ser usadas desde a revisão. Tente de novo.")
-    for onde in ("system", "user"):
+    escopos_set = set(escopos)
+    querem = [i.dados for i in itens_ if i.dados and i.dados[0] in escopos_set]
+    if not conferido:
+        ainda = {(onde, ref) for onde, ref, *_ in flatpaks_sem_uso(levantar=True)}
+        if set(querem) - ainda:
+            raise Falha("Algumas peças do Flatpak voltaram a ser usadas desde a revisão. Tente de novo.")
+    for onde in escopos:
         if refs := [ref for o, ref in querem if o == onde]:
             r = rodar(["flatpak", "uninstall", "-y", "--noninteractive", f"--{onde}", *(f"runtime/{ref}" for ref in refs)], tempo=None)
-            if r.returncode != 0 and re.search(r"not allowed|dismissed|cancell?ed", r.stderr, re.I):
+            if onde == "system" and _flatpak_cancelado(r):
                 raise NadaApagado("O sistema não autorizou tirar as Peças do Flatpak sem uso. Para limpar o resto, desmarque essa opção.")
             if r.returncode != 0:
                 raise Falha("O Flatpak não conseguiu tirar as peças sem uso. " + resumo_erro(r))
@@ -725,6 +1133,8 @@ def itens(cat):
     achados = []
     if cat == "sobras":
         achados = [Item(n, f"Versão {v}", t) for n, (v, t) in sobras().items()]
+    elif cat == "dev_cache":
+        achados = list(_dev_cache_itens())
     elif cat == "snaps":
         for nome, versao, rev in snaps_antigos():
             c = f"/var/lib/snapd/snaps/{nome}_{rev}.snap"
@@ -787,7 +1197,7 @@ def itens(cat):
                     partes = [c for c in dentro(pasta) if mantivel(c, montagens) and os.path.basename(c) not in ("tmp", *MODELOS)]
                     if partes:
                         achados.append(Item(pasta.split(os.sep)[-2], "Cache do Flatpak", sum(map(ocupado, partes)), partes, curto(pasta)))
-    pastas = [*sempre_protegidas(), *config.protegidas(), *(cache_em_uso() if cat == "cache" else ())]
+    pastas = [*sempre_protegidas(), *config.protegidas(), *(cache_em_uso() if cat in ("cache", "dev_cache") else ())]
     if cat not in RAIZ:
         achados = [i for i in achados if not any(e_protegido(c, pastas) for c in i.caminhos)]
     return sorted(achados, key=lambda i: (-i.tamanho, i.nome.casefold()))
@@ -1106,6 +1516,106 @@ def _destravar(topo):
     return liberar
 
 
+def _apagar_arvore_fd(dir_fd, dev_raiz):
+    """Remove recursivamente via dir_fd usando pilha explícita (sem RecursionError)."""
+    pilha = [(dir_fd, False, None, None, None)]
+    try:
+        while pilha:
+            fd, fechar, pai_fd, nome_dir, nomes = pilha[-1]
+            if nomes is None:
+                try:
+                    os.chmod(fd, 0o700)
+                except OSError:
+                    pass
+                pilha[-1] = (fd, fechar, pai_fd, nome_dir, os.listdir(fd))
+                continue
+            if not nomes:
+                pilha.pop()
+                if fechar:
+                    os.close(fd)
+                if pai_fd is not None and nome_dir is not None:
+                    try:
+                        os.rmdir(nome_dir, dir_fd=pai_fd)
+                    except FileNotFoundError:
+                        pass
+                continue
+            nome = nomes.pop()
+            try:
+                st = os.lstat(nome, dir_fd=fd)
+                if stat.S_ISDIR(st.st_mode):
+                    if st.st_dev != dev_raiz:
+                        raise OSError("ponto de montagem interno")
+                    sub_fd = os.open(nome, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                    pilha.append((sub_fd, True, fd, nome, None))
+                else:
+                    os.unlink(nome, dir_fd=fd)
+            except FileNotFoundError:
+                continue
+    finally:
+        for fd, fechar, _, _, _ in pilha:
+            if fechar:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+
+
+def _apagar_dev_cache(caminho, base):
+    """Apaga `caminho` ancorado por `dir_fd` a partir de `base`, sem seguir symlinks (anti-TOCTOU)."""
+    if tem_montagem(caminho):
+        return False
+    base_abs = os.path.abspath(base)
+    caminho_abs = os.path.abspath(caminho)
+    if not _esta_dentro(caminho_abs, base_abs):
+        return False
+    flags_dir = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fds = []
+    try:
+        if caminho_abs == base_abs:
+            if base_abs == os.path.abspath(casa()) or os.path.realpath(caminho_abs) != os.path.normpath(caminho_abs):
+                return False
+            pai_abs = os.path.dirname(caminho_abs)
+            alvo_nome = os.path.basename(caminho_abs)
+            if not alvo_nome or os.path.realpath(pai_abs) != os.path.normpath(pai_abs):
+                return False
+            pai_fd = os.open(pai_abs, os.O_RDONLY | os.O_DIRECTORY)
+            fds.append(pai_fd)
+        else:
+            partes = [p for p in os.path.relpath(caminho_abs, base_abs).split(os.sep) if p and p != "."]
+            if not partes or ".." in partes:
+                return False
+            if base_abs != os.path.abspath(casa()) and os.path.realpath(base_abs) != os.path.normpath(base_abs):
+                return False
+            cur_fd = os.open(base_abs, os.O_RDONLY | os.O_DIRECTORY)
+            fds.append(cur_fd)
+            for parte in partes[:-1]:
+                cur_fd = os.open(parte, flags_dir, dir_fd=cur_fd)
+                fds.append(cur_fd)
+            pai_fd = cur_fd
+            alvo_nome = partes[-1]
+        pai_dev = os.fstat(pai_fd).st_dev
+        alvo_fd = os.open(alvo_nome, flags_dir, dir_fd=pai_fd)
+        fds.append(alvo_fd)
+        alvo_dev = os.fstat(alvo_fd).st_dev
+        if alvo_dev != pai_dev:
+            return False
+        _apagar_arvore_fd(alvo_fd, alvo_dev)
+        os.close(alvo_fd)
+        fds.pop()
+        os.rmdir(alvo_nome, dir_fd=pai_fd)
+        return True
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    finally:
+        for fd in reversed(fds):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
 def apagar(caminho):
     """Apaga um item sem seguir links nem mexer em montagens. Devolve False se sobrou algo."""
     caminho = caminho.rstrip("/") or "/"
@@ -1140,8 +1650,37 @@ def apagar(caminho):
     return not os.path.lexists(caminho)
 
 
+def _medir_com_disponibilidade():
+    tamanhos, contagens, disponiveis = {}, {}, {}
+    usar_padrao = disponivel is _disponivel_padrao
+    for c in CATEGORIAS:
+        if usar_padrao:
+            if (fontes.base_nixos() and c.id in FORA_DO_NIXOS) or not _disponivel_estatico(c.id):
+                tamanhos[c.id], contagens[c.id], disponiveis[c.id] = 0, 0, False
+                continue
+            achados = itens(c.id)
+            tamanhos[c.id] = sum(i.tamanho for i in achados)
+            contagens[c.id] = len(achados)
+            disponiveis[c.id] = bool(achados) if c.id in DINAMICAS else True
+        else:
+            ativa = disponivel(c.id)
+            disponiveis[c.id] = ativa
+            if not ativa:
+                tamanhos[c.id], contagens[c.id] = 0, 0
+                continue
+            achados = itens(c.id)
+            tamanhos[c.id] = sum(i.tamanho for i in achados)
+            contagens[c.id] = len(achados)
+    return tamanhos, contagens, disponiveis
+
+
+def medir_com_contagens():
+    tamanhos, contagens, _ = _medir_com_disponibilidade()
+    return tamanhos, contagens
+
+
 def medir():
-    return {c.id: sum(i.tamanho for i in itens(c.id)) for c in categorias()}
+    return medir_com_contagens()[0]
 
 
 def comando_raiz(ids, snaps=()):
@@ -1150,8 +1689,17 @@ def comando_raiz(ids, snaps=()):
     tabela = {**COMANDOS_RAIZ, **(COMANDOS_RAIZ_ARCH if fontes.base_arch() else COMANDOS_RAIZ_FEDORA if fedora else {})}
     if fontes.base_nixos():
         tabela = COMANDOS_RAIZ_NIXOS
-    partes = [tabela[i] for i in COMANDOS_RAIZ if i in ids and i in tabela]
-    argumentos = [x for par in snaps for x in par] if "snaps" in ids else []
+    snaps_validos = [
+        (par[0], par[1]) for par in snaps
+        if isinstance(par, (tuple, list)) and len(par) == 2
+        and isinstance(par[0], str) and isinstance(par[1], str)
+        and NOME_SNAP.fullmatch(par[0]) and REV_SNAP.fullmatch(par[1])
+    ] if "snaps" in ids and "snaps" in tabela else []
+    ativas = set(ids)
+    if not snaps_validos:
+        ativas.discard("snaps")
+    partes = [tabela[i] for i in COMANDOS_RAIZ if i in ativas and i in tabela]
+    argumentos = [x for par in snaps_validos for x in par] if "snaps" in ativas and "snaps" in tabela else []
     preparo = "trap '' PIPE; r=0; " if fedora or fontes.base_arch() or fontes.base_nixos() else "trap '' PIPE; export DEBIAN_FRONTEND=noninteractive; r=0; "
     return ["pkexec", "/bin/sh", "-c", preparo + "; ".join(partes) + "; exit $r", "faxina", *argumentos] if partes else []
 
@@ -1165,14 +1713,16 @@ def o_que_saiu(grupos, tamanhos):
 def limpar(escolhidos):
     """Recebe {categoria: itens mostrados na revisão}. Devolve quantos não puderam ser apagados."""
     pastas = [*sempre_protegidas(), *config.protegidas()]
-    if "sobras" in escolhidos and set(sobras(levantar=True)) - {i.nome for i in escolhidos["sobras"]}:
+    if escolhidos.get("sobras") and set(sobras(levantar=True)) - {i.nome for i in escolhidos["sobras"]}:
         raise NadaApagado("A lista de pacotes mudou desde a revisão. Tente de novo.")
-    if "pacotes" in escolhidos and fontes.base_arch():
+    flatpaks_escolhidos = escolhidos.get("flatpaks") or []
+    if escolhidos.get("pacotes") and fontes.base_arch():
         vistos = {c for item in escolhidos["pacotes"] for c in item.caminhos}
         if not vistos or vistos != set(arch.baixados_velhos()):
             raise NadaApagado("A lista de pacotes baixados mudou ou não pôde ser conferida. Tente de novo.")
     # A senha vem primeiro: se ela não vier, nada é apagado.
     falha = ""
+    restaram = 0
     comando = comando_raiz(set(escolhidos), [i.dados for i in escolhidos.get("snaps", [])])
     if comando:
         r = rodar(comando, tempo=None)
@@ -1182,18 +1732,23 @@ def limpar(escolhidos):
             raise NadaApagado(resumo_erro(r) + " Nada foi apagado.")
         if r.returncode != 0:
             falha = resumo_erro(r)  # o resto da limpeza não depende disto
-    if escolhidos.get("cache"):
+    if escolhidos.get("cache") or escolhidos.get("dev_cache"):
         pastas += cache_em_uso()  # pode ter mudado desde a revisão
-    restaram = 0
-    if escolhidos.get("flatpaks"):
-        try:
-            tirar_flatpaks(escolhidos["flatpaks"])
-        except NadaApagado as e:
-            if not comando:
-                raise NadaApagado(f"{e} Nada foi apagado.") from e
-            raise Falha(f"{falha} {e} O resto ficou como estava.".strip()) from e
-        except Falha as e:
-            falha = f"{falha} {e}".strip()
+    if flatpaks_escolhidos:
+        if any(i.dados[:1] == ("system",) for i in flatpaks_escolhidos):
+            try:
+                tirar_flatpaks(flatpaks_escolhidos, escopos=("system",))
+            except NadaApagado as e:
+                if not comando:
+                    raise NadaApagado(f"{e} Nada foi apagado.") from e
+                raise Falha(f"{falha} {e} O resto ficou como estava.".strip()) from e
+            except Falha as e:
+                falha = f"{falha} {e}".strip()
+        if any(i.dados[:1] == ("user",) for i in flatpaks_escolhidos):
+            try:
+                tirar_flatpaks(flatpaks_escolhidos, escopos=("user",), conferido=False)
+            except Falha as e:
+                falha = f"{falha} {e}".strip()
     for cat in CATEGORIAS:
         if not cat.raiz and cat.id != "flatpaks":
             # Só o que a pessoa viu: o que chegou depois à lixeira fica.
@@ -1203,7 +1758,17 @@ def limpar(escolhidos):
                                  or e_protegido(item.caminhos[0], pastas)
                                  or not editar(item.dados[1], item.caminhos[0]))
                     continue
-                saiu = (not e_protegido(c, pastas) and apagar(c) for c in item.caminhos)
+                if cat.id == "dev_cache":
+                    def _apagar_um_dev(c):
+                        if e_protegido(c, pastas):
+                            return False
+                        base_dev = _dev_cache_base_permitida(c)
+                        if base_dev is None or not _dev_cache_seguro(c, base_dev):
+                            return False
+                        return _apagar_dev_cache(c, base_dev)
+                    saiu = (_apagar_um_dev(c) for c in item.caminhos)
+                else:
+                    saiu = (not e_protegido(c, pastas) and apagar(c) for c in item.caminhos)
                 # Na lixeira, a anotação de onde o arquivo estava só sai se ele saiu.
                 restaram += not all(saiu if cat.id in ("lixeira", "externa") and item.nome != "Restos da lixeira" else list(saiu))
     if falha:
