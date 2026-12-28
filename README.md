@@ -20,6 +20,8 @@
   <a href="docs/guia.md">Guia de uso</a>
   &nbsp;·&nbsp;
   <a href="docs/perguntas.md">Perguntas frequentes</a>
+  &nbsp;·&nbsp;
+  <a href="https://discord.com/invite/9AKK9VEHWb">Discord</a>
 </p>
 
 Quem veio do Windows costuma sentir falta de um CCleaner ou de um PrivaZer. No Linux dá para fazer tudo aquilo, só que espalhado em vários comandos e programas.
@@ -117,6 +119,8 @@ A página [o que é apagado](docs/o-que-e-apagado.md) explica cada botão, inclu
 ## Participe
 
 Achou um defeito, não entendeu um texto ou teve uma ideia? [Conte aqui](https://github.com/bezkyn/Faxina/issues/new/choose). Não precisa saber programar.
+
+Para trocar ideia, sugerir ou tirar uma dúvida, também temos um [Discord](https://discord.com/invite/9AKK9VEHWb). Se for um defeito, prefira contar aqui no GitHub, para não se perder na conversa.
 
 Se quiser mexer no código, comece pelo [guia de desenvolvimento](docs/desenvolver.md) e por [como ajudar](CONTRIBUTING.md). O que mudou em cada versão está em [Novidades](NOVIDADES.md).
 
