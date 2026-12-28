@@ -836,7 +836,7 @@ def resumo_erro(r):
 def remover(app, apagar_dados=False, esperados=None):
     """Remove e confere o resultado. `esperados` é a lista que a pessoa viu na confirmação."""
     agora = None
-    alvo = app.id if app.tipo in (*SISTEMA, FLATPAK, SNAP) else registro.sanitizar_texto(app.id, limite=120)
+    alvo = app.id if app.tipo in (*SISTEMA, FLATPAK, SNAP) else registro.anonimizar_caminho(app.id)
     if app.tipo in SISTEMA:
         agora = prever(app)
         if agora.bloqueio:

@@ -197,7 +197,7 @@ def listar(pasta=None):
                 with open(caminho, encoding="utf-8", newline="") as arq:
                     achados += funcao(arq.read(), caminho)
             except (OSError, UnicodeError) as e:
-                registro.depurar("repositorios", "arquivo_ilegivel", arquivo=os.path.basename(caminho),
+                registro.depurar("repositorios", "arquivo_ilegivel", arquivo=registro.anonimizar_caminho(caminho),
                                  erro=type(e).__name__)
                 continue  # arquivo restrito ao administrador
     if padrao and fontes.base_fedora() and os.path.isdir(PASTA_DNF5):
@@ -212,7 +212,7 @@ def listar(pasta=None):
                             r.oficial = True
                             achados.append(r)
                 except (OSError, UnicodeError) as e:
-                    registro.depurar("repositorios", "arquivo_ilegivel", arquivo=os.path.basename(caminho),
+                    registro.depurar("repositorios", "arquivo_ilegivel", arquivo=registro.anonimizar_caminho(caminho),
                                      erro=type(e).__name__)
                     continue
     return sorted(achados, key=lambda r: (r.oficial, r.nome.casefold(), r.detalhe))
@@ -302,7 +302,7 @@ def novo_texto(repo, ligar):
 def alternar(repo, ligar, executar=("pkexec",)):
     if repo.oficial:
         raise Falha("Este repositório é oficial do sistema.")
-    arq = os.path.basename(repo.arquivo)
+    arq = registro.anonimizar_caminho(repo.arquivo)
     antes = getattr(repo, "ativo", None)
     registro.marcar("repositorios:alternar")
     registro.info("repositorios", "alternar_inicio", arquivo=arq, de=antes, para=bool(ligar))

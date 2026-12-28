@@ -82,7 +82,7 @@ def definir(vez):
     if not alvo:
         registro.aviso("lembrete", "definir_sem_programa", vez=vez)
         raise Falha("Para ter o lembrete, instale o Faxina no seu sistema. Aberto direto pelo Nix, ele não tem um endereço fixo.")
-    registro.info("lembrete", "definir", vez=vez, exec=registro.sanitizar_texto(alvo[-1]))
+    registro.info("lembrete", "definir", vez=vez, exec=registro.anonimizar_caminho(alvo[-1]))
     os.makedirs(pasta(), exist_ok=True)
     for fim, conteudo in unidades(vez).items():
         with open(os.path.join(pasta(), UNIDADE + fim), "w", encoding="utf-8") as arq:

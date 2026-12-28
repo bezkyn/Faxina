@@ -162,7 +162,7 @@ class Janela(Adw.ApplicationWindow):
             if linha.chave in ("espaco", "apps", "limpeza") and not self.alterando:
                 self.telas[linha.chave].ao_inicio()
             registro.marcar(f"abrir:{linha.chave}")
-        self.dividida.set_show_content(True)
+            self.dividida.set_show_content(True)
 
     def estreitar(self, sim):
         self.dividida.set_collapsed(sim)
