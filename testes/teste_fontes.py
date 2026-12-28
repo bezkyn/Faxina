@@ -5737,6 +5737,149 @@ class TestesRegistro(unittest.TestCase):
         self.assertIn("falhou em", txt)
         self.assertNotIn("segredo.txt", txt)
 
+    def test_redacao_avancada_cmd_preslice_e_unicode(self):
+        with mock.patch.dict(os.environ, {"HOME": "/home/vitima"}):
+            registro._mods = None
+            for inp, seg in (
+                ("erro /home/vitima/Minha Pasta Secreta/imposto_2026.pdf", "imposto_2026.pdf"),
+                ("open /home/vitima/my secret file.txt", "secret file"),
+                ("https://api.example.com?access_token=SEC1", "SEC1"),
+                ("https://api.example.com?client_secret=SEC2", "SEC2"),
+                ("https://api.example.com?refresh_token=SEC3", "SEC3"),
+                ("api-key=SEC4", "SEC4"),
+                ('{"password": "SEC5"}', "SEC5"),
+                ("Authorization: Basic SEC6", "SEC6"),
+                ("X-API-Key: SEC7", "SEC7"),
+                ("https://user:p@ssword@example.com/repo", "ssword"),
+                ("%2Fhome%2Fvitima%2Fseg_pct.txt", "seg_pct"),
+                ("%252fhome%252fvitima%252fseg_dbl.txt", "seg_dbl"),
+                ("/home//vitima/seg_slash.txt", "seg_slash"),
+                ("X" * 4000 + "/home/vitima/pasta_sigilosa/banco.kdbx" + "Y" * 14300, "banco.kdbx"),
+            ):
+                out = registro.sanitizar_texto(inp, limite=0)
+                self.assertNotIn(seg, out, f"vazou {seg!r} em {out!r}")
+
+            for args, seg in (
+                (["pkexec", "/bin/sh", "-ec", "echo S1"], "echo S1"),
+                (["pkexec", "/bin/sh", "-e", "-c", "echo S2"], "echo S2"),
+                (["/bin/bash", "-lc", "echo S3"], "echo S3"),
+                (["curl", "-pSEG_P", "https://example.com"], "SEG_P"),
+                (["curl", "--passwd", "SEG_PW", "https://example.com"], "SEG_PW"),
+                (["curl", "--key", "SEG_K", "https://example.com"], "SEG_K"),
+                (["curl", "--sig", "SEG_S", "https://example.com"], "SEG_S"),
+                (["pkexec", "env", "MY_TOKEN=SEG_ENV", "/usr/bin/true"], "SEG_ENV"),
+                ([b"pkexec", b"/bin/sh", b"-c", b"echo SEG_B"], "SEG_B"),
+                ("pkexec /bin/sh -c 'echo SEG_STR'", "SEG_STR"),
+            ):
+                out = registro.sanitizar_cmd(args)
+                self.assertNotIn(seg, out, f"cmd vazou {seg!r} em {out!r}")
+
+            # `_formatar_linha` também sanitiza e limita `cmd` e deduplica chaves colidentes.
+            linha = registro._formatar_linha(
+                registro.INFO, "t", "e",
+                {"cmd": "/home/vitima/seg.txt token=TOK " + "Z" * 3000, "foo-bar": "1", "foo_bar": "2"},
+            )
+            self.assertNotIn("seg.txt", linha)
+            self.assertNotIn("TOK", linha)
+            self.assertIn("foo_bar=1 foo_bar_2=2", linha)
+            self.assertLessEqual(len(linha), 1300)
+
+            # `re_ext` não deixa `\n` vazar e `limite` limita bytes escapados (`\x00` -> `\u0000`).
+            self.assertNotIn("\n", registro._redigir_bruto("/home/vitima/doc.txt\n", "~"))
+            esc_nul = registro._escapar_valor(registro.sanitizar_texto("\x00" * 1024, limite=registro.MAX_CAMPO_ERR))
+            self.assertLessEqual(len(esc_nul.encode("utf-8")), registro.MAX_CAMPO_ERR + 2)
+            # C1, BiDi isolates/embeddings e controles invisíveis são escapados (mata mutante M4).
+            for cp in (0x7F, 0x85, 0x9F, 0x061C, 0x180E, 0x200B, 0x202A, 0x202E, 0x2060, 0x2066, 0x2069, 0xFEFF):
+                self.assertIn(f"\\u{cp:04x}", registro._escapar_valor(chr(cp)))
+
+        # Cache de `$HOME` invalida se `$HOME` mudar.
+        with mock.patch.dict(os.environ, {"HOME": "/home/outro"}):
+            self.assertNotIn("secreto.txt", registro.sanitizar_texto("/home/outro/secreto.txt"))
+        registro._mods = None
+
+    def test_hooks_dedup_concorrencia_e_mutantes_criticos(self):
+        # Mata M1/M2: rejeita st_uid estrangeiro no diretório pai e em logs/.
+        for target_idx in (0, 1):
+            base_st = os.path.join(self.t, f"uid_{target_idx}")
+            os.makedirs(os.path.join(base_st, "faxina", "logs"), mode=0o700, exist_ok=True)
+            os.chmod(base_st, 0o700)
+            os.chmod(os.path.join(base_st, "faxina"), 0o700)
+            chamadas = [0]
+            orig_fstat = os.fstat
+
+            def fake_fstat(fd, _idx=target_idx, _c=chamadas, _orig=orig_fstat):
+                st = _orig(fd)
+                pos = _c[0]
+                _c[0] += 1
+                if pos == _idx + 1:
+                    return mock.Mock(st_uid=os.getuid() + 1, st_mode=st.st_mode, st_gid=st.st_gid)
+                return st
+
+            with mock.patch("os.fstat", side_effect=fake_fstat):
+                self.assertEqual(registro.iniciar_sessao(pasta=os.path.join(base_st, "faxina", "logs")), "")
+            registro.desligar()
+
+        # Mata M3: `faulthandler.disable()` é chamado ANTES de `os.close(fd)`.
+        ordem = []
+        os.makedirs(self.logs, mode=0o700, exist_ok=True)
+        os.chmod(os.path.dirname(self.logs), 0o700)
+        os.chmod(self.logs, 0o700)
+        registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO, usar_faulthandler=True)
+        with mock.patch("faulthandler.disable", side_effect=lambda: ordem.append("disable")), \
+             mock.patch("os.close", side_effect=lambda _fd: ordem.append("close")):
+            registro.encerrar(0)
+        self.assertEqual(ordem[:2], ["disable", "close"])
+
+        # Mata M5: despeja `suprimidos=N` quando `CAP_DEDUP` sofre evicção.
+        c = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.AVISO)
+        for _ in range(3):
+            registro.aviso("evict", "e0", dedup="e0")
+        for i in range(1, registro.CAP_DEDUP + 2):
+            registro.aviso("evict", f"e{i}", dedup=f"e{i}")
+        with open(c, encoding="utf-8") as arq:
+            self.assertIn("e0_suprimidos suprimidos=2", arq.read())
+        registro.desligar()
+
+        # Mata M6: guarda de reentrância `_tls.em_log` bloqueia recursão.
+        c = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+        registro._tls.em_log = True
+        try:
+            registro.info("reent", "nao_deve_gravar")
+        finally:
+            registro._tls.em_log = False
+        registro.encerrar(0)
+        with open(c, encoding="utf-8") as arq:
+            self.assertNotIn("nao_deve_gravar", arq.read())
+
+        # `dedup=` distinto, `marcar` exato, `prefixo` traversal, dígitos Unicode e `resumo_arquivo` seguro.
+        c = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+        registro.aviso("ui", "erro_exibido", dedup="ui:A", titulo="Falha A")
+        registro.aviso("ui", "erro_exibido", dedup="ui:B", titulo="Falha B")
+        registro.aviso("atualizacoes", "busca_erro", origem_pm="apt", rc=1)
+        registro.aviso("atualizacoes", "busca_erro", origem_pm="flatpak", rc=1)
+        registro.marcar("foo:bar")
+        registro.marcar("bar")
+        registro.marcar(123)
+        self.assertEqual(len(registro._passos), 3)
+        self.assertEqual(registro.iniciar_sessao(prefixo="../esc", pasta=self.logs), "")
+        self.assertFalse(registro.ativo())
+        self.assertEqual(registro.caminho_atual(), "")
+        registro.desligar()
+
+        with open(c, encoding="utf-8") as arq:
+            txt = arq.read()
+        self.assertIn("Falha A", txt)
+        self.assertIn("Falha B", txt)
+        self.assertIn("origem_pm=apt", txt)
+        self.assertIn("origem_pm=flatpak", txt)
+        self.assertIn("erro", registro.resumo_arquivo(None))
+        self.assertIn("erro", registro.resumo_arquivo("a\x00b"))
+
+        with open(os.path.join(self.logs, "sessao-20261228-225022-30-².log"), "w", encoding="utf-8"):
+            pass
+        self.assertTrue(registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO))
+        registro.desligar()
+
 
 if __name__ == "__main__":
     unittest.main()
