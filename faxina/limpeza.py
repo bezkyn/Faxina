@@ -77,7 +77,7 @@ COMANDOS_RAIZ = {
 NOME_SNAP = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 REV_SNAP = re.compile(r"^x?\d+$")
 MARCAS_CANCELADO_FLATPAK = (
-    "not allowed for user",
+    "not allowed",
     "not authorized",
     "notauthorized",
     "authorization failed",
@@ -90,9 +90,13 @@ MARCAS_CANCELADO_FLATPAK = (
     "autenticação é necessária para desinstalar",
     "authentication is required to uninstall",
     "permissiondenied",
+    "permissão negada",
+    "permissao negada",
+    "não autorizado",
+    "nao autorizado",
+    "access denied",
     "request dismissed",
     "dialog was dismissed",
-    "dismissed",
     "operation cancelled",
     "operation canceled",
     "cancelled by user",
@@ -100,6 +104,8 @@ MARCAS_CANCELADO_FLATPAK = (
     "operação cancelada",
     "cancelado pelo usuário",
     "cancelada pelo usuário",
+    "polkit agent",
+    "authentication agent",
 )
 COMANDOS_RAIZ_ARCH = {
     "sobras": arch.TIRAR_SOBRAS,
@@ -160,6 +166,10 @@ def casa(*partes):
     return os.path.join(os.path.expanduser("~"), *partes)
 
 
+_RAIZES_SISTEMA = ("/", "/usr", "/etc", "/var", "/opt", "/boot", "/dev", "/proc", "/sys", "/tmp", "/run", "/lib", "/lib64", "/bin", "/sbin", "/home", "/root")
+_CACHEDIR_SIG = b"Signature: 8a477f597d28d172789f06886806bc55"
+
+
 def _env_abs(nome):
     valor = os.environ.get(nome, "").strip()
     if not valor or not os.path.isabs(valor):
@@ -170,7 +180,35 @@ def _env_abs(nome):
 
 
 def _pasta_xdg(nome, *padrao):
-    return _env_abs(nome) or casa(*padrao)
+    valor = _env_abs(nome)
+    if not valor:
+        return casa(*padrao)
+    norm = os.path.normpath(valor)
+    home_abs = os.path.abspath(casa())
+    home_real = os.path.realpath(home_abs)
+    real = os.path.realpath(norm)
+    if norm in _RAIZES_SISTEMA or real in _RAIZES_SISTEMA or norm in (home_abs, home_real) or real in (home_abs, home_real):
+        return casa(*padrao)
+    if _esta_dentro(home_abs, norm) or _esta_dentro(home_real, real):
+        return casa(*padrao)
+    return norm
+
+
+def _tem_cachedir_tag(caminho):
+    tag = os.path.join(caminho, "CACHEDIR.TAG")
+    try:
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        fd = os.open(tag, flags)
+    except OSError:
+        return False
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return False
+        return os.read(fd, len(_CACHEDIR_SIG)) == _CACHEDIR_SIG
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
 
 
 def pasta_cache():
@@ -270,8 +308,8 @@ def _esta_dentro(caminho, base):
         return False
 
 
-def _dev_cache_caminho_permitido(caminho):
-    """Recusa raízes amplas ($HOME, XDG_*), pastas pessoais sensíveis e CACHE_MANTIDO."""
+def _dev_cache_caminho_permitido(caminho, exige_tag_externo=True):
+    """Recusa raízes amplas ($HOME, XDG_*), pastas sensíveis, protegidas/AUR e externos sem CACHEDIR.TAG."""
     c_abs = os.path.abspath(caminho)
     c_real = os.path.realpath(caminho)
     home = os.path.abspath(casa())
@@ -288,7 +326,7 @@ def _dev_cache_caminho_permitido(caminho):
     state_real = os.path.realpath(state)
 
     proibidas_exatas = {
-        "/",
+        *_RAIZES_SISTEMA,
         home, home_real,
         cache, cache_real,
         cache_padrao, cache_padrao_real,
@@ -307,12 +345,14 @@ def _dev_cache_caminho_permitido(caminho):
     for base_p, base_r in ((dados, dados_real), (cfg, cfg_real), (state, state_real)):
         if _esta_dentro(c_abs, base_p) or _esta_dentro(c_real, base_r):
             return False
-    # Dentro de pasta_cache() ou ~/.cache padrão, respeita CACHE_MANTIDO, MODELOS e NAO_VOLTAM.
+    # Dentro de pasta_cache() ou ~/.cache padrão, respeita CACHE_MANTIDO, MODELOS, NAO_VOLTAM e CACHES_AUR.
+    dentro_cache = False
     for base_c, alvo_c in ((cache, c_abs), (cache_real, c_real),
                            (cache_padrao, c_abs), (cache_padrao_real, c_real)):
         if _esta_dentro(alvo_c, base_c):
+            dentro_cache = True
             primeiro = os.path.relpath(alvo_c, base_c).split(os.sep)[0]
-            if primeiro.startswith(CACHE_MANTIDO) or primeiro in (*MODELOS, *NAO_VOLTAM):
+            if primeiro.startswith(CACHE_MANTIDO) or primeiro in (*MODELOS, *NAO_VOLTAM, *arch.CACHES_AUR):
                 return False
     # Pastas pessoais e de credenciais dentro de $HOME nunca são caches de desenvolvimento.
     for sub in (".ssh", ".gnupg", ".pki", ".aws", ".kube", ".var", ".mozilla", ".thunderbird", ".config", ".local",
@@ -322,6 +362,19 @@ def _dev_cache_caminho_permitido(caminho):
             s = os.path.join(h, sub)
             if _esta_dentro(c_abs, s) or _esta_dentro(c_real, s):
                 return False
+    # Se existir no disco, precisa pertencer ao usuário atual.
+    try:
+        st = os.lstat(c_abs)
+    except FileNotFoundError:
+        st = None
+    except OSError:
+        return False
+    if st is not None and st.st_uid != os.getuid():
+        return False
+    # Caminhos sem sufixo fixo fora de pasta_cache()/~/.cache exigem assinatura padrão CACHEDIR.TAG.
+    if exige_tag_externo and not dentro_cache:
+        if st is None or not stat.S_ISDIR(st.st_mode) or not _tem_cachedir_tag(c_abs):
+            return False
     return True
 
 
@@ -360,31 +413,46 @@ def _base_para(caminho, raiz_env=""):
     return os.path.abspath(caminho)
 
 
+def _env_raiz_dev(nome):
+    valor = _env_abs(nome)
+    if not valor:
+        return ""
+    norm = os.path.normpath(valor)
+    real = os.path.realpath(norm)
+    home_abs = os.path.abspath(casa())
+    home_real = os.path.realpath(home_abs)
+    if norm in _RAIZES_SISTEMA or real in _RAIZES_SISTEMA or norm in (home_abs, home_real) or real in (home_abs, home_real):
+        return ""
+    if _esta_dentro(home_abs, norm) or _esta_dentro(home_real, real):
+        return ""
+    return norm
+
+
 def _dev_cache_entradas():
     """[(nome, caminho, base)] de caches recriáveis de ferramentas de desenvolvimento, disjuntos."""
     cache = pasta_cache()
     pip = _env_abs("PIP_CACHE_DIR")
     uv = _env_abs("UV_CACHE_DIR")
-    npm = _env_abs("NPM_CONFIG_CACHE")
-    cargo = _env_abs("CARGO_HOME")
+    npm = _env_raiz_dev("NPM_CONFIG_CACHE")
+    cargo = _env_raiz_dev("CARGO_HOME")
     go = _env_abs("GOCACHE")
-    gradle = _env_abs("GRADLE_USER_HOME")
+    gradle = _env_raiz_dev("GRADLE_USER_HOME")
 
     pares = [
-        ("Python (pip)", pip or os.path.join(cache, "pip"), pip or cache),
-        ("Python (uv)", uv or os.path.join(cache, "uv"), uv or cache),
-        ("Python (poetry)", os.path.join(cache, "pypoetry", "cache"), cache),
-        ("Node (npm)", os.path.join(npm, "_cacache") if npm else casa(".npm", "_cacache"), npm or casa()),
-        ("Node (yarn)", os.path.join(cache, "yarn"), cache),
-        ("Node (pnpm)", os.path.join(cache, "pnpm"), cache),
-        ("Rust (cargo)", os.path.join(cargo or casa(".cargo"), "registry", "cache"), cargo or casa()),
-        ("Go (build)", go or os.path.join(cache, "go-build"), go or cache),
-        ("Java (gradle)", os.path.join(gradle or casa(".gradle"), "caches"), gradle or casa()),
+        ("Python (pip)", pip or os.path.join(cache, "pip"), pip or cache, True),
+        ("Python (uv)", uv or os.path.join(cache, "uv"), uv or cache, True),
+        ("Python (poetry)", os.path.join(cache, "pypoetry", "cache"), cache, False),
+        ("Node (npm)", os.path.join(npm, "_cacache") if npm else casa(".npm", "_cacache"), npm or casa(), False),
+        ("Node (yarn)", os.path.join(cache, "yarn"), cache, False),
+        ("Node (pnpm)", os.path.join(cache, "pnpm"), cache, False),
+        ("Rust (cargo)", os.path.join(cargo or casa(".cargo"), "registry", "cache"), cargo or casa(), False),
+        ("Go (build)", go or os.path.join(cache, "go-build"), go or cache, True),
+        ("Java (gradle)", os.path.join(gradle or casa(".gradle"), "caches"), gradle or casa(), False),
     ]
     brutos = []
     vistos = set()
-    for nome, caminho, raiz in pares:
-        if not _dev_cache_caminho_permitido(caminho):
+    for nome, caminho, raiz, exige_tag in pares:
+        if not _dev_cache_caminho_permitido(caminho, exige_tag_externo=exige_tag):
             continue
         c_abs = os.path.abspath(caminho)
         c_real = os.path.realpath(caminho)
@@ -419,12 +487,13 @@ def _dev_cache_base_permitida(caminho):
 
 
 def _dev_cache_seguro(caminho, base=None):
-    if not _dev_cache_caminho_permitido(caminho):
+    base_verif = _dev_cache_base_permitida(caminho)
+    if base_verif is None:
         return False
     if base is None:
-        base = _dev_cache_base_permitida(caminho)
-        if base is None:
-            return False
+        base = base_verif
+    elif os.path.abspath(base) != os.path.abspath(base_verif):
+        return False
     return (_sem_symlink_ate(caminho, base)
             and os.path.isdir(caminho)
             and not os.path.islink(caminho)
@@ -434,7 +503,7 @@ def _dev_cache_seguro(caminho, base=None):
 
 def _dev_cache_itens(pastas=None):
     if pastas is None:
-        pastas = [*sempre_protegidas(), *config.protegidas()]
+        pastas = [*sempre_protegidas(), *config.protegidas(), *cache_em_uso()]
     for nome_dev, caminho_dev, base_dev in _dev_cache_entradas():
         if _dev_cache_seguro(caminho_dev, base_dev) and not e_protegido(caminho_dev, pastas) and tem_conteudo(caminho_dev):
             tam = ocupado(caminho_dev)
@@ -662,12 +731,19 @@ def interpretar_snaps(saida):
 
 
 def _flatpak_cancelado(r):
-    """Detecta cancelamento/negação Polkit em `flatpak uninstall --system` (rc 126 ou rc 1)."""
+    """Detecta cancelamento/negação Polkit em `flatpak uninstall --system`."""
     if r.returncode == 126:
         return True
-    if r.returncode != 1:
+    if r.returncode not in (1, 2, 127, 130):
         return False
-    texto = f"{r.stdout or ''}\n{r.stderr or ''}".casefold()
+    stderr = (r.stderr or "").casefold()
+    texto = stderr if stderr.strip() else ""
+    if not texto:
+        return False
+    if "http 401" in texto or "open(/var/lib/flatpak/repo/lock)" in texto or "could not connect to policykit daemon" in texto:
+        return False
+    if "remoto “flathub”" in texto or "remote \"flathub\"" in texto:
+        return False
     return any(marca in texto for marca in MARCAS_CANCELADO_FLATPAK)
 
 
@@ -827,7 +903,7 @@ def montagens(montados="/proc/self/mounts"):
 
 
 def disco_local(origem, ponto):
-    return ponto.startswith(("/media/", "/run/media/", "/mnt/")) and origem.startswith("/dev/")
+    return ponto.startswith(("/media/", "/run/media/", "/mnt/")) and origem.startswith("/dev/") and origem != "/dev/fuse"
 
 
 def discos_externos(montados="/proc/self/mounts"):
@@ -999,7 +1075,7 @@ def itens(cat):
                 partes = [c for c in dentro(pasta) if mantivel(c) and os.path.basename(c) not in ("tmp", *MODELOS)]
                 if partes:
                     achados.append(Item(pasta.split(os.sep)[-2], "Cache do Flatpak", sum(map(ocupado, partes)), partes, curto(pasta)))
-    pastas = [*sempre_protegidas(), *config.protegidas(), *(cache_em_uso() if cat == "cache" else ())]
+    pastas = [*sempre_protegidas(), *config.protegidas(), *(cache_em_uso() if cat in ("cache", "dev_cache") else ())]
     if cat not in RAIZ:
         achados = [i for i in achados if not any(e_protegido(c, pastas) for c in i.caminhos)]
     return sorted(achados, key=lambda i: (-i.tamanho, i.nome.casefold()))
@@ -1130,6 +1206,15 @@ def _apagar_dev_cache(caminho, base):
 
 def apagar(caminho):
     """Apaga um item sem seguir links. Devolve False se sobrou algo."""
+    caminho = caminho.rstrip("/") or "/"
+    if os.path.islink(caminho):
+        try:
+            os.unlink(caminho)
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+        return not os.path.lexists(caminho)
     try:
         if os.path.isdir(caminho) and not os.path.islink(caminho):
             if tem_montagem(caminho):
@@ -1209,10 +1294,10 @@ def o_que_saiu(grupos, tamanhos):
 def limpar(escolhidos):
     """Recebe {categoria: itens mostrados na revisão}. Devolve quantos não puderam ser apagados."""
     pastas = [*sempre_protegidas(), *config.protegidas()]
-    if "sobras" in escolhidos and set(sobras(levantar=True)) - {i.nome for i in escolhidos["sobras"]}:
+    if escolhidos.get("sobras") and set(sobras(levantar=True)) - {i.nome for i in escolhidos["sobras"]}:
         raise NadaApagado("A lista de pacotes mudou desde a revisão. Tente de novo.")
     flatpaks_escolhidos = escolhidos.get("flatpaks") or []
-    if "pacotes" in escolhidos and fontes.base_arch():
+    if escolhidos.get("pacotes") and fontes.base_arch():
         vistos = {c for item in escolhidos["pacotes"] for c in item.caminhos}
         if not vistos or vistos != set(arch.baixados_velhos()):
             raise NadaApagado("A lista de pacotes baixados mudou ou não pôde ser conferida. Tente de novo.")
@@ -1228,7 +1313,7 @@ def limpar(escolhidos):
             raise NadaApagado(resumo_erro(r) + " Nada foi apagado.")
         if r.returncode != 0:
             falha = resumo_erro(r)  # o resto da limpeza não depende disto
-    if escolhidos.get("cache"):
+    if escolhidos.get("cache") or escolhidos.get("dev_cache"):
         pastas += cache_em_uso()  # pode ter mudado desde a revisão
     if flatpaks_escolhidos:
         if any(i.dados[:1] == ("system",) for i in flatpaks_escolhidos):

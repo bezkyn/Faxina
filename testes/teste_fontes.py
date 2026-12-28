@@ -3563,12 +3563,15 @@ assert all(limpeza.disponivel(c.id) for c in limpeza.CATEGORIAS)
             "GRADLE_USER_HOME": os.path.join(custom, "gradle"),
         }
         gravar(os.path.join(env["PIP_CACHE_DIR"], "p.bin"), b"1" * 1024)
+        gravar(os.path.join(env["PIP_CACHE_DIR"], "CACHEDIR.TAG"), limpeza._CACHEDIR_SIG)
         gravar(os.path.join(env["UV_CACHE_DIR"], "u.bin"), b"2" * 1024)
+        gravar(os.path.join(env["UV_CACHE_DIR"], "CACHEDIR.TAG"), limpeza._CACHEDIR_SIG)
         gravar(os.path.join(env["NPM_CONFIG_CACHE"], "_cacache", "n.bin"), b"3" * 1024)
         gravar(os.path.join(env["NPM_CONFIG_CACHE"], "_logs", "debug.log"), b"l" * 1024)
         gravar(os.path.join(env["NPM_CONFIG_CACHE"], "_npx", "pkg.js"), b"x" * 1024)
         gravar(os.path.join(env["CARGO_HOME"], "registry", "cache", "c.crate"), b"4" * 1024)
         gravar(os.path.join(env["GOCACHE"], "g.bin"), b"5" * 1024)
+        gravar(os.path.join(env["GOCACHE"], "CACHEDIR.TAG"), limpeza._CACHEDIR_SIG)
         gravar(os.path.join(env["GRADLE_USER_HOME"], "caches", "j.jar"), b"6" * 1024)
         with mock.patch.dict(os.environ, env):
             achados = {i.nome: i.caminhos[0] for i in limpeza.itens("dev_cache")}
@@ -3805,6 +3808,66 @@ class PacotesOrfaos(unittest.TestCase):
                 mock.patch.object(limpeza, "rodar", return_value=resposta(1, "", "Failed to lock repo")):
             self.assertRaisesRegex(f.Falha, "Failed to lock repo", limpeza.limpar, {"flatpaks": [fp_item]})
 
+    def test_redteam_v0230_invariantes(self):
+      with tempfile.TemporaryDirectory() as _t:
+        self_t = os.path.realpath(_t)
+        # 1. apagar(sym_dir + '/') remove só o symlink.
+        victim = os.path.join(self_t, "victim_p23")
+        vf = os.path.join(victim, "keep.txt")
+        gravar(vf, "KEEP")
+        sym = os.path.join(self_t, "sym_p23")
+        os.symlink(victim, sym)
+        self.assertTrue(limpeza.apagar(sym + "/"))
+        self.assertFalse(os.path.lexists(sym))
+        self.assertTrue(os.path.exists(vf))
+
+        # 2. disco_local rejeita /dev/fuse.
+        self.assertFalse(limpeza.disco_local("/dev/fuse", "/mnt/gdrive"))
+
+        # 3. _pasta_xdg rejeita '/', $HOME e raízes de sistema.
+        home = os.path.join(self_t, "home_p23")
+        os.makedirs(home, exist_ok=True)
+        for ruim in ("/", home, "/usr", "/var", "/tmp", os.path.dirname(home)):
+            with mock.patch.dict(os.environ, HOME=home, XDG_CACHE_HOME=ruim):
+                self.assertEqual(limpeza.pasta_cache(), os.path.join(home, ".cache"), ruim)
+
+        # 4. dev_cache rejeita ~/Projetos, ~/.cargo/bin, dir externo sem CACHEDIR.TAG e ~/.cache/yay.
+        proj = os.path.join(home, "Projetos")
+        cbin = os.path.join(home, ".cargo", "bin")
+        yay = os.path.join(home, ".cache", "yay")
+        ext = os.path.join(self_t, "ext_data")
+        for d in (proj, cbin, yay, ext):
+            gravar(os.path.join(d, "k"), "K")
+        with mock.patch.dict(os.environ, HOME=home, XDG_CACHE_HOME=home + "/.cache"):
+            for d in (proj, cbin, yay, ext):
+                self.assertFalse(limpeza._dev_cache_caminho_permitido(d), d)
+
+        # 5. dev_cache respeita cache_em_uso().
+        pip_d = os.path.join(home, ".cache", "pip")
+        gravar(os.path.join(pip_d, "mytool"), "bin")
+        gravar(os.path.join(home, ".local", "share", "applications", "mytool.desktop"),
+               f"[Desktop Entry]\nName=MyTool\nExec={pip_d}/mytool\n")
+        empty_proc = os.path.join(self_t, "empty_proc_p23")
+        os.makedirs(empty_proc, exist_ok=True)
+        orig_ceu = limpeza.cache_em_uso
+        with mock.patch.dict(os.environ, HOME=home, XDG_CACHE_HOME=home + "/.cache"), \
+                mock.patch.object(limpeza, "cache_em_uso", side_effect=lambda: orig_ceu(raiz=empty_proc)):
+            self.assertEqual(list(limpeza.itens("dev_cache")), [])
+            self.assertEqual(limpeza.limpar({"dev_cache": [limpeza.Item("Python (pip)", "", 10, [pip_d])]}), 1)
+            self.assertTrue(os.path.exists(os.path.join(pip_d, "mytool")))
+
+        # 6. _flatpak_cancelado: sem FP em stdout; reconhece rc=126 (EC-002), rc=127, Operation not allowed, permissão negada.
+        self.assertFalse(limpeza._flatpak_cancelado(resposta(1, "Uninstalling org.example.Dismissed", "Disk full")))
+        self.assertTrue(limpeza._flatpak_cancelado(resposta(126, "", "")))
+        self.assertTrue(limpeza._flatpak_cancelado(resposta(127, "", "polkit agent missing")))
+        self.assertTrue(limpeza._flatpak_cancelado(resposta(1, "", "error: Operation not allowed")))
+        self.assertTrue(limpeza._flatpak_cancelado(resposta(1, "", "Erro: permissão negada")))
+
+        # 7. EC-005: limpar com lista vazia em 'sobras' ou 'pacotes' não levanta NadaApagado.
+        with mock.patch.object(f, "base_arch", return_value=True), \
+                mock.patch.object(limpeza, "rodar", return_value=resposta(0)):
+            self.assertEqual(limpeza.limpar({"sobras": [], "pacotes": []}), 0)
+
     def test_redteam_r1_dev_cache_home_cache_mantido_e_symlinks_externos(self):
         with tempfile.TemporaryDirectory() as t_base:
             t_base = os.path.realpath(t_base)
@@ -4009,10 +4072,12 @@ class PacotesOrfaos(unittest.TestCase):
                 with mock.patch.object(limpeza, "tem_montagem", return_value=True):
                     self.assertFalse(limpeza._dev_cache_seguro(py_cache))
 
-            # 8. External PIP_CACHE_DIR continua podendo ser limpo via dir_fd (caminho_abs == base_abs).
+            # 8. External PIP_CACHE_DIR com CACHEDIR.TAG continua podendo ser limpo via dir_fd; sem tag é recusado.
             ext_pip = os.path.join(t, "ext_pip")
             gravar(os.path.join(ext_pip, "http", "x"), "1")
             with mock.patch.dict(os.environ, HOME=real_home, XDG_CACHE_HOME=real_home + "/.cache", PIP_CACHE_DIR=ext_pip):
+                self.assertFalse(limpeza._dev_cache_seguro(ext_pip))
+                gravar(os.path.join(ext_pip, "CACHEDIR.TAG"), limpeza._CACHEDIR_SIG)
                 self.assertTrue(limpeza._dev_cache_seguro(ext_pip))
                 self.assertEqual(limpeza.limpar({"dev_cache": [limpeza.Item("Python (pip)", "", 1, [ext_pip])]}), 0)
                 self.assertFalse(os.path.exists(ext_pip))

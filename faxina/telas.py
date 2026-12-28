@@ -506,10 +506,16 @@ class Limpeza(Adw.Bin):
                         self.janela.registrar(historico.LIMPEZA, f"Liberou {tamanho(livre)}", ", ".join(saiu))
                     return
                 if antes_por_cat:
-                    livre = sum(
-                        min(selecionado_por_cat[c.id], max(0, antes_por_cat[c.id] - tamanhos[c.id]))
-                        for c, _ in grupos
-                    )
+                    if restaram:
+                        livre = sum(
+                            max(0, sum(i.tamanho for i in itens if not any(os.path.lexists(p) for p in i.caminhos)) if any(i.caminhos for i in itens) else 0)
+                            for _, itens in grupos
+                        )
+                    else:
+                        livre = sum(
+                            min(selecionado_por_cat[c.id], max(0, antes_por_cat[c.id] - tamanhos[c.id]))
+                            for c, _ in grupos
+                        )
                 else:
                     livre = max(0, antes - sum(tamanhos[c.id] for c, _ in grupos))
                 sobra = " Alguns itens em uso ficaram." if restaram else ""
