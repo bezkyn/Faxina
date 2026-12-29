@@ -25,7 +25,9 @@ def base():
 
 def da_loja(caminho):
     """Está em /nix/store, direto ou por um atalho? Lá é só leitura, e quem troca é a configuração."""
-    return os.path.realpath(caminho).startswith(LOJA + "/")
+    # O mkOutOfStoreSymlink do Home Manager passa pela loja e volta para a pasta da pessoa. O atalho continua sendo dele.
+    passa = base() and os.path.islink(caminho) and os.readlink(caminho).startswith(LOJA + "/")
+    return passa or os.path.realpath(caminho).startswith(LOJA + "/")
 
 
 def aqui(roteiro):
@@ -56,3 +58,21 @@ def abre_appimage(registros="/proc/sys/fs/binfmt_misc"):
 def sem_endereco(texto, achar):
     """Troca /nix/store/…/bin/programa por programa nas linhas que abrem um atalho: o endereço muda a cada atualização."""
     return re.sub(r"^((?:Try)?Exec=)" + LOJA + r"/[^/\s]+/bin/([^\s/]+)", lambda m: m[1] + m[2] if achar(m[2]) else m[0], texto, flags=re.M)
+
+
+def _enderecos(trocar, texto):
+    """Passa cada endereço da loja por `trocar`: m[0] é ele inteiro, e m[1] é o que não muda em uma atualização, como /libexec/programa."""
+    # O pacote só sai da conta quando há um caminho depois dele. Em um arquivo solto na loja, como …-abrir.sh, o nome é o que resta.
+    return re.sub(r"(?<![^\s\"'=:;,])" + LOJA + r"/[^\s\"':;/-]+(?:-[^\s\"':;/]+(?=/))?([^\s\"':;]+)", trocar, texto)
+
+
+def sem_pacote(texto):
+    """O texto sem a parte do endereço que muda a cada atualização. Serve para comparar, não para gravar."""
+    return _enderecos(lambda m: LOJA + m[1], sem_endereco(texto, lambda _: True))
+
+
+def com_endereco_novo(texto, atual):
+    """Atualiza os endereços da loja que `atual` também tem. O resto do texto fica, e na dúvida o endereço também."""
+    novos = {}
+    _enderecos(lambda m: novos.setdefault(m[1], set()).add(m[0]) or m[0], atual)
+    return _enderecos(lambda m: min(novos[m[1]]) if len(novos.get(m[1], ())) == 1 else m[0], texto)

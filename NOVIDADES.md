@@ -2,6 +2,14 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.24.1
+
+Consertos para quem usa o NixOS.
+
+- **Inicialização: ligar de novo um item abre a versão atual do programa.** Depois de uma atualização do sistema, alguns itens continuavam na versão antiga, e parariam de abrir quando ela saísse do computador. O que você personalizou continua como está.
+- **O atalho do Home Manager fica como está**, também quando ele leva a um arquivo da sua pasta pessoal. O Faxina trocava o atalho por um arquivo comum, e a próxima ativação do Home Manager falhava.
+- **Limpeza: o cache que a sua configuração usa não sai.** O Faxina agora também confere os atalhos e os serviços do sistema, e os arquivos que o Home Manager colocou no cache.
+
 ## 0.24.0
 
 Agora você escolhe item por item o que sai na Limpeza, e as pastas da nuvem ficam protegidas. As duas coisas são do [@jesga06](https://github.com/jesga06). 💙

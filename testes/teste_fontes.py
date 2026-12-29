@@ -672,6 +672,9 @@ class CacheEmUso(unittest.TestCase):
             gravar(f"{self.t}/.cache/{nome}", "x" * 5000)
         os.makedirs(self.t + "/.local/bin")
         os.makedirs(self.t + "/vazio")
+        p = mock.patch.object(nix, "base", return_value=False)  # em um NixOS de verdade, ele leria a configuração do computador
+        p.start()
+        self.addCleanup(p.stop)
 
     def em_uso(self):
         return {os.path.basename(c): quem for c, quem in limpeza.cache_em_uso(self.t + "/vazio").items()}
@@ -714,6 +717,34 @@ class CacheEmUso(unittest.TestCase):
         os.symlink(self.t + "/.cache/orca/appimage/AppRun", self.t + "/.local/bin/orca-ide")  # chegou com a revisão aberta
         self.assertEqual(limpeza.limpar({"cache": vistos}), 1)
         self.assertEqual(os.listdir(self.t + "/.cache"), ["orca"])
+
+    def test_o_que_a_configuracao_do_nixos_declara(self):
+        """No NixOS, o atalho, o serviço e o arquivo do cache podem vir da configuração, sem passar pelas pastas da pessoa."""
+        perfil = self.t + "/perfil"
+        gravar(perfil + "/share/applications/o.desktop", "[Desktop Entry]\nType=Application\nName=Orca\nExec=/home/ana/.cache/orca/AppRun\n")
+        gravar(perfil + "/etc/xdg/autostart/o.desktop", "[Desktop Entry]\nType=Application\nName=Outro\nExec=sh -c ~/.cache/outro/b\n")
+        declarados = self.t + "/.local/state/home-manager/gcroots/current-home/home-files/.cache"
+        for nome in ("indice/files", ".keep"):
+            gravar(f"{declarados}/{nome}", "x")
+            gravar(f"{self.t}/.cache/{nome}", "x")
+        with mock.patch.object(nix, "perfis", return_value=[perfil, self.t + "/nada"]):
+            with mock.patch.object(nix, "base", return_value=False):  # nos outros sistemas, nada muda
+                self.assertEqual(self.em_uso(), {})
+            with mock.patch.object(nix, "base", return_value=True):
+                self.assertEqual(self.em_uso(), {"orca": "Orca", "outro": "Outro", "indice": limpeza.HOME_MANAGER})
+                self.assertEqual({i.nome for i in limpeza.itens("cache")}, {"comum", ".keep"})
+                fica = {i.nome: i.detalhe for i in limpeza.cache_que_fica()}
+        self.assertIn("“Orca” precisa", fica["orca"])
+        self.assertNotIn("programa", fica["indice"])
+
+    def test_servico_que_a_configuracao_do_nixos_declara(self):
+        servico, dentro = self.t + "/servicos/orca.service", limpeza.dentro
+        gravar(servico, "[Service]\nExecStart=%h/.cache/orca/appimage/AppRun\n")
+        with mock.patch.object(nix, "perfis", return_value=[]), \
+                mock.patch.object(limpeza, "dentro", side_effect=lambda pasta: [servico] if pasta == "/etc/systemd/user" else dentro(pasta)):
+            for nixos, certo in ((False, {}), (True, {"orca": "orca.service"})):
+                with mock.patch.object(nix, "base", return_value=nixos):
+                    self.assertEqual(self.em_uso(), certo)
 
 
 class Orfas(unittest.TestCase):
@@ -5367,6 +5398,55 @@ class NixOS(unittest.TestCase):
                     with open(meu, encoding="utf-8") as arq:
                         self.assertIn(mudou, arq.read())
 
+    def ligar_de_novo(self, sistema, copia, no_path=()):
+        """Liga um item desligado e devolve a cópia que ficou, sem as linhas de ligar e desligar. Vazio: ela saiu, e vale a do sistema."""
+        inicio_, meu = "[Desktop Entry]\nType=Application\nName=A\n", self.t + "/meu/a.desktop"
+        gravar(self.t + "/sistema/a.desktop", inicio_ + sistema + "\n")
+        gravar(meu, inicio_ + copia + "\n" + inicio.CHAVE + "=false\nHidden=true\n")
+        with mock.patch.object(inicio.shutil, "which", side_effect=lambda n: "/bin/" + n if n in no_path else None), \
+                mock.patch.object(inicio, "pastas_do_sistema", return_value=[self.t + "/sistema"]):
+            inicio.alternar(inicio.listar(self.t + "/meu")[0], True, self.t + "/meu")
+            self.assertTrue(inicio.listar(self.t + "/meu")[0].ativo)
+        if not os.path.exists(meu):
+            return ""
+        with open(meu, encoding="utf-8") as arq:
+            return arq.read().removeprefix(inicio_).removesuffix("\n" + inicio.CHAVE + "=true\nHidden=false\n")
+
+    def test_ligar_de_novo_so_o_endereco_envelheceu(self):
+        """O programa pode estar em libexec, vir como argumento ou ser um arquivo solto na loja. A cópia sai, e vale a do sistema."""
+        for linhas in ("Exec=/nix/store/{}-a-{}/libexec/a --oi", "Exec=/nix/store/{}-a-{}/bin/a\nTryExec=/nix/store/{}-a-{}/libexec/a",
+                       "Exec=gio launch /nix/store/{}-a-{}/share/applications/b.desktop",
+                       'Exec=sh -c "systemctl --user start a.service 2>/dev/null || exec /nix/store/{}-a-{}/lib/a/a"',  # o xfce4-notifyd
+                       'Exec="/nix/store/{}-a-{}/libexec/a" --oi',
+                       "Exec=a\nIcon=/nix/store/{}-a-{}/share/a.png", "Exec=/nix/store/{}-a.sh --oi"):
+            self.assertEqual(self.ligar_de_novo(linhas.format(*["novo", "2.0"] * 2), linhas.format(*["velho", "1.0"] * 2)), "", linhas)
+
+    def test_ligar_de_novo_atualiza_o_endereco_da_copia_que_fica(self):
+        """A cópia velha abriria a versão antiga, e nada depois que o Nix a apagasse. O que a pessoa escreveu em volta fica."""
+        novo, velho = "/nix/store/novo-a-2.0/libexec/a", "/nix/store/velho-a-1.0/libexec/a"
+        for sistema, copia, certo in (
+                (f"Exec={novo} --oi", f"Exec={velho} --escondido", f"Exec={novo} --escondido"),
+                (f"Exec={novo} --oi", f"Exec=env LANG=C {velho} --oi\nX-GNOME-Autostart-Delay=30", f"Exec=env LANG=C {novo} --oi\nX-GNOME-Autostart-Delay=30"),
+                (f"Comment=Novo\nTryExec={novo}\nExec={novo}", f"Comment=Velho\nTryExec={velho}\nExec={velho}", f"Comment=Velho\nTryExec={novo}\nExec={novo}"),
+                ("Exec=/nix/store/novo-a.sh", "Exec=/nix/store/velho-a.sh --meu", "Exec=/nix/store/novo-a.sh --meu")):
+            self.assertEqual(self.ligar_de_novo(sistema, copia), certo)
+        self.assertEqual(self.ligar_de_novo("Exec=/nix/store/novo-a-2.0/bin/a", "Exec=/nix/store/velho-a-1.0/bin/a --meu", ("a",)), "Exec=a --meu")
+
+    def test_ligar_de_novo_nao_troca_outro_endereco(self):
+        """Só muda o endereço da loja que o item do sistema também tem, e só quando dá para saber qual é o novo."""
+        novo = "Exec=/nix/store/novo-a-2.0/libexec/a --oi"
+        for copia in ("Exec=/home/ana/libexec/a --oi", "Exec=/usr/libexec/a --oi", "Exec=/run/current-system/sw/libexec/a --oi", "Exec=/nix/store/xyz-b-1.0/libexec/b --oi",
+                      "Exec=/home/ana/nix/store/velho-a-1.0/libexec/a --oi", "Exec=a --oi"):
+            self.assertEqual(self.ligar_de_novo(novo, copia), copia)
+        dois = "Exec=a /nix/store/novo-a-2.0/share:/nix/store/novo-b-2.0/share"
+        copia = "Exec=a /nix/store/velho-a-1.0/share --meu"
+        self.assertEqual(self.ligar_de_novo(dois, copia), copia)
+
+    def test_fora_do_nixos_ligar_de_novo_so_muda_a_chave(self):
+        copia = "Exec=/nix/store/velho-a-1.0/libexec/a --oi"
+        with mock.patch.object(nix, "base", return_value=False):
+            self.assertEqual(self.ligar_de_novo("Exec=/nix/store/novo-a-2.0/libexec/a --oi", copia), copia)
+
     def test_atalho_do_home_manager_fica_como_esta(self):
         gravar(self.t + "/loja/a.desktop", "[Desktop Entry]\nType=Application\nName=A\nExec=/sumiu/a\n")
         os.makedirs(self.t + "/meu")
@@ -5376,6 +5456,37 @@ class NixOS(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "Home Manager", inicio.alternar, item, False, self.t + "/meu")
             self.assertEqual(f.listar_local(self.t + "/meu"), [])
         self.assertTrue(os.path.islink(self.t + "/meu/a.desktop"))
+
+    def test_atalho_do_home_manager_que_volta_para_a_pasta_da_pessoa(self):
+        """O mkOutOfStoreSymlink passa pela loja e termina em um arquivo da pessoa. Trocar o atalho por um arquivo trava a próxima ativação."""
+        gravar(self.t + "/pontos/a.desktop", f"[Desktop Entry]\nType=Application\nName=A\nExec={self.t}/sumiu/a\n")
+        for pasta in ("loja/abc-home-manager-files", "meu", "casa/.local/share/applications"):
+            os.makedirs(f"{self.t}/{pasta}")
+        na_loja, meu = self.t + "/loja/abc-home-manager-files/a.desktop", self.t + "/meu/a.desktop"
+        os.symlink(self.t + "/pontos/a.desktop", na_loja)
+        os.symlink(na_loja, meu)
+        os.symlink(na_loja, self.t + "/casa/.local/share/applications/a.desktop")
+        with mock.patch.object(nix, "LOJA", self.t + "/loja"), mock.patch.dict(os.environ, {"HOME": self.t + "/casa", "XDG_DATA_HOME": self.t + "/casa/.local/share"}):
+            for ativo in (False, True):
+                self.assertRaisesRegex(ValueError, "Home Manager", inicio.alternar, inicio.listar(self.t + "/meu", self.t + "/nada")[0], ativo, self.t + "/meu")
+            self.assertEqual(os.readlink(meu), na_loja)
+            self.assertEqual(limpeza.itens("atalhos"), [])
+            with mock.patch.object(nix, "base", return_value=False):  # nos outros sistemas, nada muda
+                self.assertFalse(nix.da_loja(meu))
+
+    def test_atalho_da_propria_pessoa_nao_e_do_home_manager(self):
+        """Um atalho para a pasta dela, ou uma pasta inteira que o Home Manager liga para fora da loja, a pessoa pode mudar."""
+        gravar(self.t + "/pontos/a.desktop", "[Desktop Entry]\nType=Application\nName=A\nExec=a\n")
+        for pasta in ("loja", "meu"):
+            os.makedirs(f"{self.t}/{pasta}")
+        os.symlink(self.t + "/pontos/a.desktop", self.t + "/meu/a.desktop")
+        os.symlink(self.t + "/pontos", self.t + "/loja/abc-pasta")
+        os.symlink(self.t + "/loja/abc-pasta", self.t + "/ligada")
+        with mock.patch.object(nix, "LOJA", self.t + "/loja"), mock.patch.object(inicio, "pastas_do_sistema", return_value=[]):
+            for meu in (self.t + "/meu", self.t + "/ligada"):
+                self.assertFalse(nix.da_loja(meu + "/a.desktop"))
+                inicio.alternar(inicio.listar(meu)[0], False, meu)
+                self.assertFalse(inicio.listar(meu)[0].ativo)
 
     def programa_do_nix(self, nome, atalho):
         """Um perfil do Nix com um programa, como o do sistema ou o do Home Manager."""
