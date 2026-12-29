@@ -147,7 +147,9 @@ def lembrar(lancamento):
 
 
 def esta_na_hora():
-    return sozinho() and not 0 <= time.time() - lembrada()[1] < 3600
+    """No máximo uma vez por hora. Com uma versão nova esperando, procura sempre: pode já ter saído outra depois dela."""
+    versao, quando = lembrada()
+    return sozinho() and (mais_nova(versao) or not 0 <= time.time() - quando < 3600)
 
 
 # ----- troca -----

@@ -1,4 +1,4 @@
-VERSAO = "0.25.0"
+VERSAO = "0.25.1"
 
 IDEALIZADOR = "bezkyn"  # usuário do GitHub
 # Quem contribuiu: (usuário do GitHub, o que trouxe). Aparece em Sobre, Créditos.

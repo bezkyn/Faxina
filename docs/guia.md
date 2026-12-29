@@ -65,7 +65,7 @@ O Faxina sempre pergunta antes de tirar um arquivo e mostra o nome, o tamanho e 
 
 Junta as novidades do sistema, do Flatpak e do Snap em um botão só, com as correções de segurança em primeiro lugar. Enquanto atualiza, o computador não entra em suspensão.
 
-A parte **O próprio Faxina** mostra se já saiu uma versão nova dele e instala em um clique. Ele procura quando você abre, no máximo uma vez por hora, e dá para desligar.
+A parte **O próprio Faxina** mostra se já saiu uma versão nova dele e instala em um clique. Ele procura quando você abre, no máximo uma vez por hora enquanto não houver uma nova, e dá para desligar.
 
 ## Privacidade
 

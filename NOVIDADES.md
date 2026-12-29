@@ -2,6 +2,10 @@
 
 O que mudou em cada versão, contado para quem usa.
 
+## 0.25.1
+
+- **O número certo na hora de atualizar.** Se saísse uma versão logo depois de outra, o Faxina podia mostrar a anterior e instalar a mais nova. Agora ele confere de novo antes de perguntar, e mostra a que vai ser instalada.
+
 ## 0.25.0
 
 Uma versão feita por muita gente: cinco contribuições em uma só. Obrigado, [@jesga06](https://github.com/jesga06), [@v1cferr](https://github.com/v1cferr) e [@meursault03](https://github.com/meursault03). 💙
