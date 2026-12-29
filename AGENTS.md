@@ -15,6 +15,7 @@ O Faxina apaga arquivos e roda comandos como administrador no computador dos out
 | Vai mexer em | Leia |
 |---|---|
 | Qualquer coisa | [docs/desenvolver.md](docs/desenvolver.md): como rodar e o que cada arquivo faz |
+| Algo que uma trava barrou | [GUARDRAILS.md](GUARDRAILS.md): o que é barrado sozinho e quando parar e perguntar |
 | Algo que apaga | [docs/o-que-e-apagado.md](docs/o-que-e-apagado.md): o que o Faxina promete a quem usa |
 | Logs, ou chamadas a `rodar()` | [docs/logs.md](docs/logs.md): níveis, privacidade e códigos de saída esperados |
 | NixOS | [docs/nixos.md](docs/nixos.md) |
@@ -101,6 +102,7 @@ Não invente opções de comando. Se não tiver certeza de como o `pacman` ou o 
 
 ```bash
 python3 testes/teste_fontes.py      # a lógica. Não remove nada do sistema
+python3 testes/guardrails.py        # confere as regras deste guia. Só lê o código
 python3 faxina.py --autoteste       # abre a janela, passa por todas as telas e fecha
 bash fotos.sh                       # uma foto de cada tela, com dados inventados
 ```
@@ -130,7 +132,7 @@ Achou uma falha de segurança? Não abra issue pública. Siga o [SECURITY.md](SE
 
 ## Antes de dizer que terminou
 
-- [ ] Rodei os testes e li o resultado
+- [ ] Rodei os testes e o `guardrails.py`, e li o resultado
 - [ ] Se algo apaga, a pessoa vê a lista e confirma antes
 - [ ] Nenhum dado lido do sistema entrou no texto de um comando com senha
 - [ ] Pensei nos outros sistemas, além do que eu usei

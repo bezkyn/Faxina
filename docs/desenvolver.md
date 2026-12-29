@@ -19,6 +19,7 @@ Para testar sem risco, com dados inventados:
 ```bash
 bash fotos.sh                       # uma foto de cada tela, em fotos/
 python3 testes/teste_fontes.py      # testes da lógica: não removem nada do sistema
+python3 testes/guardrails.py        # confere se alguma regra foi quebrada
 python3 faxina.py --autoteste       # abre a janela, passa pelas telas e fecha
 ```
 
@@ -76,4 +77,4 @@ Ninguém publica na mão:
 
 O número sobe sozinho no final: de `0.12.0` para `0.12.1`. Para uma mudança maior, escreva o número que quiser em `faxina/__init__.py`, no mesmo pull request, e ele vale.
 
-Se houver um trecho com esse número em [NOVIDADES.md](../NOVIDADES.md), ele vira o texto do lançamento. Mudanças só de documentação não geram versão.
+Se houver um trecho com esse número em [NOVIDADES.md](../NOVIDADES.md), ele vira o texto do lançamento. Mudanças só de documentação, de testes ou da pasta `.github` não geram versão.
