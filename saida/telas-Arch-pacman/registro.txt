@@ -1,0 +1,148 @@
+== Arch Linux, pacman
+(11/15) Updating GIO module cache...
+(12/15) Compiling GSettings XML schema files...
+(13/15) Updating GTK 3 input method module cache...
+(14/15) Updating icon theme caches...
+(15/15) Updating the desktop file MIME type cache...
+Faxina 0.25.0
+ferramentas/exemplo.pdf
+  Nome de quem fez: Ana de Exemplo
+MESA-EGL: warning: DRI3 error: Could not get DRI3 device
+MESA-EGL: warning: Ensure your X server supports DRI3 to get accelerated rendering
+dbus-daemon[805]: [session uid=0 pid=805 pidfd=5] Activating service name='org.freedesktop.portal.Desktop' requested by ':1.2' (uid=0 pid=806 comm="/usr/bin/python3 /usr/share/faxina/faxina.py --aut" label="docker-default (enforce)")
+dbus-daemon[805]: [session uid=0 pid=805 pidfd=5] Activating service name='org.freedesktop.impl.portal.PermissionStore' requested by ':1.3' (uid=0 pid=821 comm="/usr/lib/xdg-desktop-portal" label="docker-default (enforce)")
+dbus-daemon[805]: [session uid=0 pid=805 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.PermissionStore'
+dbus-daemon[805]: [session uid=0 pid=805 pidfd=5] Activating service name='org.freedesktop.portal.Documents' requested by ':1.3' (uid=0 pid=821 comm="/usr/lib/xdg-desktop-portal" label="docker-default (enforce)")
+dbus-daemon[805]: [session uid=0 pid=805 pidfd=5] Successfully activated service 'org.freedesktop.portal.Documents'
+fuse: device /dev/fuse not found. Kernel module not loaded?
+error: fuse init failed: Can't mount path /root/.cache/doc
+
+(/usr/lib/xdg-desktop-portal:821): xdg-desktop-portal-WARNING **: 16:32:07.719: Document portal fuse mount point unknown: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name :1.5 was not provided by any .service files
+
+(/usr/lib/xdg-desktop-portal:821): xdg-desktop-portal-WARNING **: 16:32:07.719: Choosing gtk.portal for org.freedesktop.impl.portal.Lockdown as a last-resort fallback
+dbus-daemon[805]: [session uid=0 pid=805 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.3' (uid=0 pid=821 comm="/usr/lib/xdg-desktop-portal" label="docker-default (enforce)")
+dbus-daemon[805]: [session uid=0 pid=805 pidfd=5] Activating service name='org.a11y.Bus' requested by ':1.6' (uid=0 pid=840 comm="/usr/lib/xdg-desktop-portal-gtk" label="docker-default (enforce)")
+dbus-daemon[805]: [session uid=0 pid=805 pidfd=5] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[849]: Activating service name='org.a11y.atspi.Registry' requested by ':1.1' (uid=0 pid=840 comm="/usr/lib/xdg-desktop-portal-gtk" label="docker-default (enforce)")
+
+(xdg-desktop-portal-gtk:840): xdg-desktop-portal-gtk-WARNING **: 16:32:07.781: error: Could not connect: No such file or directory
+
+dbus-daemon[805]: [session uid=0 pid=805 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.desktop.gtk'
+dbus-daemon[849]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+
+(/usr/lib/xdg-desktop-portal:821): xdg-desktop-portal-WARNING **: 16:32:07.785: Choosing gtk.portal for org.freedesktop.impl.portal.Access as a last-resort fallback
+
+(/usr/lib/xdg-desktop-portal:821): xdg-desktop-portal-WARNING **: 16:32:07.795: Failed to create RealtimeKit proxy: Could not connect: No such file or directory
+
+(/usr/lib/xdg-desktop-portal:821): xdg-desktop-portal-WARNING **: 16:32:07.795: Choosing gtk.portal for org.freedesktop.impl.portal.Settings as a last-resort fallback
+
+(/usr/lib/xdg-desktop-portal:821): xdg-desktop-portal-WARNING **: 16:32:07.796: Choosing gtk.portal for org.freedesktop.impl.portal.FileChooser as a last-resort fallback
+
+(/usr/lib/xdg-desktop-portal:821): xdg-desktop-portal-WARNING **: 16:32:07.798: Choosing gtk.portal for org.freedesktop.impl.portal.AppChooser as a last-resort fallback
+
+(/usr/lib/xdg-desktop-portal:821): xdg-desktop-portal-WARNING **: 16:32:07.799: Choosing gtk.portal for org.freedesktop.impl.portal.Print as a last-resort fallback
+
+(/usr/lib/xdg-desktop-portal:821): xdg-desktop-portal-WARNING **: 16:32:07.800: Choosing gtk.portal for org.freedesktop.impl.portal.Notification as a last-resort fallback
+
+(/usr/lib/xdg-desktop-portal:821): xdg-desktop-portal-WARNING **: 16:32:07.801: Choosing gtk.portal for org.freedesktop.impl.portal.Inhibit as a last-resort fallback
+
+(/usr/lib/xdg-desktop-portal:821): xdg-desktop-portal-WARNING **: 16:32:07.804: Failed to connect to PipeWire: Couldn't connect to PipeWire
+
+(/usr/lib/xdg-desktop-portal:821): xdg-desktop-portal-WARNING **: 16:32:07.804: Choosing gtk.portal for org.freedesktop.impl.portal.Account as a last-resort fallback
+
+(/usr/lib/xdg-desktop-portal:821): xdg-desktop-portal-WARNING **: 16:32:07.805: Choosing gtk.portal for org.freedesktop.impl.portal.Email as a last-resort fallback
+
+(/usr/lib/xdg-desktop-portal:821): xdg-desktop-portal-WARNING **: 16:32:07.806: Choosing gtk.portal for org.freedesktop.impl.portal.DynamicLauncher as a last-resort fallback
+dbus-daemon[805]: [session uid=0 pid=805 pidfd=5] Successfully activated service 'org.freedesktop.portal.Desktop'
+Faxina: Failed to connect to system scope bus via local transport: Host is down
+Aplicativos encontrados: {'pacman': 2}
+Inicialização: 0
+Atualizações: 0 erros: []
+processos: 6
+servicos: 0
+repositorios: 1
+Memória do Faxina no fim do teste: 350 MB
+X connection to :99 broken (explicit kill or server shutdown).
+22
+O Faxina 0.25.0 é o mais novo.
+-- listar
+[('faxina', 'Faxina', 'aur', '2 MB', '29/12/2026'), ('galculator', 'Galculator', '', '1 MB', '29/12/2026'), ('mousepad', 'Mousepad', '', '2 MB', '29/12/2026'), ('da-aur', 'Programa da-aur', 'aur', '1 KB', '29/12/2026'), ('xterm', 'XTerm', '', '1 MB', '29/12/2026')]
+-- prever: sai a lista do sistema, e o que ela trazia não vira sobra
+Previa(outros=['teste-meta'], bloqueio='', de_fabrica=False, manter=['mousepad'])
+glibc: A remoção levaria junto partes essenciais do sistema: glibc.
+sem ser administrador: ['teste-meta', 'galculator']
+-- backup, remover e restaurar, com o arquivo que o pacman guardou
+['galculator-2.1.4-12-x86_64.pkg.tar.zst', 'galculator-2.1.4-12-x86_64.pkg.tar.zst.sig', 'manifesto.json', 'teste-meta-1.0-1-any.pkg.tar.zst'] 2.1.4-12 ['galculator']
+-- backup do que não está mais guardado: vem do arquivo histórico do Arch, com assinatura
+['manifesto.json', 'mousepad-0.7.1-1-x86_64.pkg.tar.zst', 'mousepad-0.7.1-1-x86_64.pkg.tar.zst.sig']
+-- backup de um da AUR: sem o arquivo recusa, com o do yay acha
+Não achei uma cópia de: da-aur. Confira a internet. Os da AUR só dão para guardar se o yay ou o paru ainda tiver o arquivo que montou.
+-- limpeza
+sobras: [('peca-solta', 'Versão 1.0-1')]
+pacotes velhos: 2 [('peca-solta', 'Versão 0.5-1'), ('teste-meta', 'Versão 1.0-1')]
+-- instalador já usado
+-- atualizar
+[('galculator', 'Programa galculator', '0.1-1', '2.1.4-12', 0)] []
+    * faxina:baixar
+      :: Synchronizing package databases...
+       core downloading...
+       extra downloading...
+       there is nothing to do
+      :: Starting full system upgrade...
+      resolving dependencies...
+      looking for conflicting packages...
+      
+      Package (1)       Old Version  New Version  Net Change
+      
+      extra/galculator  0.1-1        2.1.4-12       1.32 MiB
+      
+      Total Installed Size:  1.32 MiB
+      Net Upgrade Size:      1.32 MiB
+      
+      :: Proceed with installation? [Y/n]
+      checking keyring...
+      checking package integrity...
+      loading package files...
+      checking for file conflicts...
+      :: Processing package changes...
+    * upgrading galculator...
+      :: Running post-transaction hooks...
+      (1/3) Arming ConditionNeedsUpdate...
+      (2/3) Updating icon theme caches...
+      (3/3) Updating the desktop file MIME type cache...
+[(0.97, 'Instalando Programa galculator')]
+-- repositórios
+[('core', True, True, 'Servidores escolhidos pelo sistema'), ('core-testing', False, True, 'Servidores escolhidos pelo sistema'), ('extra', True, True, 'Servidores escolhidos pelo sistema'), ('extra-testing', False, True, 'Servidores escolhidos pelo sistema')] [('Arch Linux', 'core, extra · 2 partes desligadas')]
+reiniciar? None
+Tudo certo no Arch
+-- instalar, com nome de arquivo complicado
+   [('/tmp/tmpwbsk_ry1/casa/Downloads/teste um (1) $x.pkg.tar.zst', 'Pacote do Arch', 'ver')]
+   Olá faxina-teste 1.0-1 | Plano(entram=['faxina-teste'], mudam=[], saem=[], atual='', bloqueio='', destino='', volume={}, livre=0, anterior=None)
+-- a mesma de novo, uma mais velha e uma mais nova
+   Olá faxina-teste 1.0-1 | Plano(entram=[], mudam=[], saem=[], atual='1.0-1', bloqueio='Você já tem este programa, nesta mesma versão.', destino='', volume={}, livre=0, anterior=None)
+   Olá faxina-teste 0.9-1 | Plano(entram=[], mudam=[], saem=[], atual='1.0-1', bloqueio='Você já tem uma versão mais nova, a 1.0-1. Instalar esta seria andar para trás.', destino='', volume={}, livre=0, anterior=None)
+   Olá faxina-teste 2.0-1 | Plano(entram=[], mudam=['faxina-teste'], saem=[], atual='1.0-1', bloqueio='', destino='', volume={}, livre=0, anterior=None)
+-- dentro de um .zip
+-- falta uma peça que não existe
+   Olá faxina-falta 1.0-1 | Plano(entram=[], mudam=[], saem=[], atual='', bloqueio='Ele precisa de peças que o seu sistema não tem. O arquivo deve ser para uma versão mais nova ou mais antiga do sistema.', destino='', volume={}, livre=0, anterior=None)
+   Ele precisa de peças que o seu sistema não tem. O arquivo deve ser para uma versão mais nova ou mais antiga do sistema.
+-- briga com um que já existe
+   Olá faxina-briga 1.0-1 | Plano(entram=['faxina-briga'], mudam=[], saem=[], atual='', bloqueio='Ele não convive com um programa que você já tem (faxina-zip). Para instalar, remova o outro antes, em Aplicativos.', destino='', volume={}, livre=0, anterior=None)
+-- trocado depois de conferido
+   Olá faxina-troca 1.0-1 | Plano(entram=['faxina-troca'], mudam=[], saem=[], atual='', bloqueio='', destino='', volume={}, livre=0, anterior=None)
+   O arquivo mudou depois que você conferiu, então não foi instalado. Escolha de novo.
+-- AppImage de verdade
+   Faxina novo  | Plano(entram=['Faxina novo'], mudam=[], saem=[], atual='', bloqueio='', destino='/tmp/tmpwbsk_ry1/casa/AppImages/Faxina novo.AppImage', volume={'ponto': '/', 'fs': 7084177463743971766, 'raiz': '/', 'inode': 4740212}, livre=89066852352, anterior=None)
+   App(tipo='appimage', id='/tmp/tmpwbsk_ry1/casa/AppImages/Faxina novo.AppImage', nome='Faxina', tamanho=45566456, icone='/tmp/tmpwbsk_ry1/casa/.local/share/faxina/icones/faxina-faxina-novo.svg', escopo='', atalhos=['/tmp/tmpwbsk_ry1/casa/.local/share/applications/faxina-faxina-novo.desktop', '/tmp/tmpwbsk_ry1/casa/.local/share/faxina/icones/faxina-faxina-novo.svg'], nomes=['Faxina', 'faxina-faxina-novo'], instalado_em=1798562024.0832088, novo_desde=0.0)
+-- pôr o Flatpak
+   29 ['hwloc', 'onetbb', 'libblake3', 'libfyaml', 'cfitsio', 'fftw', 'libcgif', 'libexif'] []
+-- pôr o Snap
+   Este programa é um Snap, e o Arch não traz o Snap nos repositórios oficiais. Procure o programa como AppImage, Flatpak ou na AUR.
+Instalador certo: pacman
+Sobras certas: pacman
+Do 0.25.0 para o 99.0.0 (pacman): atualizou e abriu
+(1/3) Arming ConditionNeedsUpdate...
+(2/3) Updating icon theme caches...
+(3/3) Updating the desktop file MIME type cache...
+Saiu sem deixar nada

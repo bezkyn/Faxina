@@ -1,0 +1,26 @@
+== Arch Linux, appimage
+warning: glib2-2.90.3-1 is up to date -- skipping
+warning: fontconfig-2:2.19.0-1 is up to date -- skipping
+warning: freetype2-2.15.0-1 is up to date -- skipping
+warning: expat-2.11.0-1 is up to date -- skipping
+warning: wayland-1.26.0-1 is up to date -- skipping
+warning: libglvnd-1.7.1-1 is up to date -- skipping
+warning: libx11-1.8.14-1 is up to date -- skipping
+warning: ca-certificates-20240618-1 is up to date -- skipping
+Bibliotecas que faltam: nenhuma
+Faxina 0.25.0
+ferramentas/exemplo.pdf
+  Nome de quem fez: Ana de Exemplo
+MESA-EGL: warning: DRI3 error: Could not get DRI3 device
+MESA-EGL: warning: Ensure your X server supports DRI3 to get accelerated rendering
+Faxina: Failed to connect to system scope bus via local transport: Host is down
+Aplicativos encontrados: {'pacman': 1}
+Inicialização: 0
+Atualizações: 0 erros: []
+processos: 7
+servicos: 0
+repositorios: 1
+Memória do Faxina no fim do teste: 342 MB
+22
+O GitHub pediu para esperar um pouco. Tente de novo daqui a uma hora.
+Do 0.25.0 para o 99.0.0 (appimage): atualizou e abriu

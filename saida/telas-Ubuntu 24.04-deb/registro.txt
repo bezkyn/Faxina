@@ -1,0 +1,49 @@
+== Ubuntu 24.04.5 LTS, deb
+debconf: delaying package configuration, since apt-utils is not installed
+debconf: delaying package configuration, since apt-utils is not installed
+Setting up pkexec (124-2ubuntu1.24.04.4) ...
+Setting up faxina (0.25.0) ...
+Processing triggers for libgdk-pixbuf-2.0-0:amd64 (2.42.10+dfsg-3ubuntu3.4) ...
+Faxina 0.25.0
+ferramentas/exemplo.pdf
+  Nome de quem fez: Ana de Exemplo
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+Faxina: Failed to connect to bus: Host is down
+Aplicativos encontrados: {'deb': 2}
+Inicialização: 0
+Atualizações: 6 erros: []
+processos: 6
+servicos: 0
+repositorios: 1
+Memória do Faxina no fim do teste: 373 MB
+22
+O Faxina 0.25.0 é o mais novo.
+-- instalar, com nome de arquivo complicado
+   [('/tmp/tmpum5y_kp5/casa/Downloads/teste um (1) $x.deb', 'Pacote do Ubuntu, Zorin, Mint e Debian', 'ver')]
+   Olá faxina-teste 1.0 | Plano(entram=['faxina-teste'], mudam=[], saem=[], atual='', bloqueio='', destino='', volume={}, livre=0, anterior=None)
+-- a mesma de novo, uma mais velha e uma mais nova
+   Olá faxina-teste 1.0 | Plano(entram=[], mudam=[], saem=[], atual='1.0', bloqueio='Você já tem este programa, nesta mesma versão.', destino='', volume={}, livre=0, anterior=None)
+   Olá faxina-teste 0.9 | Plano(entram=[], mudam=[], saem=[], atual='1.0', bloqueio='Você já tem uma versão mais nova, a 1.0. Instalar esta seria andar para trás.', destino='', volume={}, livre=0, anterior=None)
+   Olá faxina-teste 2.0 | Plano(entram=[], mudam=['faxina-teste'], saem=[], atual='1.0', bloqueio='', destino='', volume={}, livre=0, anterior=None)
+-- dentro de um .zip
+-- falta uma peça que não existe
+   Olá faxina-falta 1.0 | Plano(entram=[], mudam=[], saem=[], atual='', bloqueio='Ele precisa de peças que o seu sistema não tem. O arquivo deve ser para uma versão mais nova ou mais antiga do sistema.', destino='', volume={}, livre=0, anterior=None)
+   Ele precisa de peças que o seu sistema não tem. O arquivo deve ser para uma versão mais nova ou mais antiga do sistema.
+-- briga com um que já existe
+   Olá faxina-briga 1.0 | Plano(entram=['faxina-briga'], mudam=[], saem=['faxina-zip'], atual='', bloqueio='', destino='', volume={}, livre=0, anterior=None)
+-- trocado depois de conferido
+   Olá faxina-troca 1.0 | Plano(entram=['faxina-troca'], mudam=[], saem=[], atual='', bloqueio='', destino='', volume={}, livre=0, anterior=None)
+   O arquivo mudou depois que você conferiu, então não foi instalado. Escolha de novo.
+-- AppImage de verdade
+   Faxina novo  | Plano(entram=['Faxina novo'], mudam=[], saem=[], atual='', bloqueio='', destino='/tmp/tmpum5y_kp5/casa/AppImages/Faxina novo.AppImage', volume={'ponto': '/', 'fs': 3501537644477797399, 'raiz': '/', 'inode': 4730133}, livre=90231144448, anterior=None)
+   App(tipo='appimage', id='/tmp/tmpum5y_kp5/casa/AppImages/Faxina novo.AppImage', nome='Faxina', tamanho=45566456, icone='/tmp/tmpum5y_kp5/casa/.local/share/faxina/icones/faxina-faxina-novo.svg', escopo='', atalhos=['/tmp/tmpum5y_kp5/casa/.local/share/applications/faxina-faxina-novo.desktop', '/tmp/tmpum5y_kp5/casa/.local/share/faxina/icones/faxina-faxina-novo.svg'], nomes=['Faxina', 'faxina-faxina-novo'], instalado_em=1798561984.9559002, novo_desde=0.0)
+-- pôr o Flatpak
+   49 ['libfuse3-3', 'fuse3', 'alsa-topology-conf', 'libasound2-data', 'libasound2t64', 'alsa-ucm-conf', 'at-spi2-common', 'libatspi2.0-0t64'] []
+-- pôr o Snap
+   8 ['udev', 'systemd-hwe-hwdb', 'apparmor', 'libcbor0.10', 'libfido2-1', 'openssh-client', 'squashfs-tools', 'snapd'] []
+Instalador certo: deb
+Sobras certas: deb
+Do 0.25.0 para o 99.0.0 (deb): atualizou e abriu
+Processing triggers for desktop-file-utils (0.27-2build1) ...
+Saiu sem deixar nada

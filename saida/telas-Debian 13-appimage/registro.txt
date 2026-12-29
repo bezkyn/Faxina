@@ -1,0 +1,16 @@
+== Debian GNU/Linux 13 (trixie), appimage
+Bibliotecas que faltam: nenhuma
+Faxina 0.25.0
+ferramentas/exemplo.pdf
+  Nome de quem fez: Ana de Exemplo
+Faxina: systemctl não está instalado
+Aplicativos encontrados: {'deb': 1}
+Inicialização: 0
+Atualizações: 0 erros: []
+processos: 7
+servicos: 0
+repositorios: 1
+Memória do Faxina no fim do teste: 369 MB
+22
+O Faxina 0.25.0 é o mais novo.
+Do 0.25.0 para o 99.0.0 (appimage): atualizou e abriu
