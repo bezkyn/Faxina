@@ -15,8 +15,9 @@ from .telas import Aplicativos, Inicializacao, Limpeza, Preferencias, aplicar_te
 from .tela_espaco import Espaco
 from .tela_historico import Historico
 from .tela_lentidao import Lentidao
+from .tela_computador import Computador
 from .tela_nix import Nix
-from .telas_inicio import Atualizacoes, Computador, VisaoGeral
+from .telas_inicio import Atualizacoes, VisaoGeral
 from .tela_privacidade import Privacidade
 from .tela_triturador import Triturador
 from .telas_sistema import Processos, Repositorios, Servicos
@@ -27,9 +28,9 @@ TELAS = os.environ.get("FAXINA_TELAS") or os.path.join(RAIZ, "telas")  # imagens
 MENU = [("visao", "gauge", "Visão geral"), ("limpeza", "broom", "Limpeza"), ("espaco", "chart-pie-slice", "Espaço"),
         ("atualizacoes", "arrows-clockwise", "Atualizações"), ("privacidade", "shield-check", "Privacidade"),
         ("triturador", "scissors", "Triturador"), ("apps", "squares-four", "Aplicativos"), ("inicio", "rocket-launch", "Inicialização"),
-        ("historico", "clock-counter-clockwise", "Histórico")]
+        ("historico", "clock-counter-clockwise", "Histórico"), ("computador", "desktop", "Este computador")]
 AVANCADO = [("processos", "pulse", "Processos"), ("servicos", "gear-six", "Serviços"), ("repositorios", "package", "Repositórios"),
-            ("computador", "desktop", "Este computador"), ("nix", "snowflake", "Nix")]
+            ("nix", "snowflake", "Nix")]
 
 
 def avancado():
@@ -171,6 +172,7 @@ class Janela(Adw.ApplicationWindow):
     def estreitar(self, sim):
         self.dividida.set_collapsed(sim)
         self.telas["visao"].estreitar(sim)
+        self.telas["computador"].estreitar(sim)
 
     def ao_escolher(self, _menu, escolhida):
         if escolhida is None:

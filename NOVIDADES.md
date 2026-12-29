@@ -2,19 +2,41 @@
 
 O que mudou em cada versão, contado para quem usa.
 
-## 0.24.1
+## 0.25.0
 
-Consertos para quem usa o NixOS.
+Uma versão feita por muita gente: cinco contribuições em uma só. Obrigado, [@jesga06](https://github.com/jesga06), [@v1cferr](https://github.com/v1cferr) e [@meursault03](https://github.com/meursault03). 💙
 
-- **Inicialização: ligar de novo um item abre a versão atual do programa.** Depois de uma atualização do sistema, alguns itens continuavam na versão antiga, e parariam de abrir quando ela saísse do computador. O que você personalizou continua como está.
-- **O atalho do Home Manager fica como está**, também quando ele leva a um arquivo da sua pasta pessoal. O Faxina trocava o atalho por um arquivo comum, e a próxima ativação do Home Manager falhava.
-- **Limpeza: o cache que a sua configuração usa não sai.** O Faxina agora também confere os atalhos e os serviços do sistema, e os arquivos que o Home Manager colocou no cache.
+**Este computador, de cara nova**
 
-Uma tela só para o **Nix**, em Avançado. Também aparece para quem usa o Nix em outra distribuição.
+- **As peças do seu computador**, cada uma explicada sem complicação: processador, memória, disco, placa de vídeo, placa-mãe, bateria e tela. Saiu do Avançado e foi para o menu principal.
+- **A temperatura do processador**, com a palavra que importa ao lado: normal, quente ou quente demais. O limite muda conforme o processador.
+- **Um aviso na Visão geral** se o calor passar do ponto e continuar por mais de meio minuto, com o que fazer. "O computador está lento?" também olha isso.
+- **Copiar para pedir ajuda.** Um texto pronto com o que você tem, para colar no fórum ou no Discord. Seu nome, os endereços da rede e os números de série ficam de fora.
+- **O que está ligado por USB**, dizendo o que é: teclado, mouse, webcam, pendrive.
 
-- **Quanto dá para liberar.** Ela soma o que o Nix guarda sem ninguém usar, mostra o que segura o resto do espaço e lista as versões anteriores do sistema.
-- **Você sabe por quê.** Cada pacote da lista diz por que sobrou, e o botão **i** conta como o Faxina decide.
-- **Limpar com calma.** Você vê a lista antes, dá para cancelar no meio, e o próprio Nix confere cada pacote de novo. As versões anteriores ficam.
+**Jogos na Limpeza**, do [@jesga06](https://github.com/jesga06)
+
+- **Cache e registros de jogos** da Steam, Heroic, Lutris, Heronite, Bottles, Prism Launcher e da placa de vídeo. Se o programa estiver aberto, o Faxina pede para fechar antes.
+- **Prefixos de jogos removidos**: as pastas que a Steam deixa para trás depois que você desinstala um jogo. Como podem ter progresso salvo, vão para a lixeira, e dá para restaurar.
+
+**Outros discos**, do [@meursault03](https://github.com/meursault03)
+
+- **Guarde um AppImage em outro disco.** Você escolhe a pasta e vê quanto espaço há antes.
+- **Revisar a lixeira de cada disco**, e discos montados em outras pastas, como `/jogos`.
+- **Ver mais** na revisão da Limpeza. Em listas com mais de 200 itens, o que passa disso começa desmarcado até você conferir.
+- **O backup de um AppImage volta para o disco de onde saiu.** Se ele não estiver ligado, o Faxina pede.
+
+**Nix e NixOS**, do [@v1cferr](https://github.com/v1cferr)
+
+- **Uma tela só para o Nix**, em Avançado, que também aparece para quem usa o Nix em outra distribuição. Ela mostra quanto dá para liberar, o que segura o resto do espaço e as versões guardadas, que ficam.
+- **Inicialização: ligar de novo um item abre a versão atual do programa**, também depois de uma atualização do sistema.
+- **O atalho do Home Manager fica como está**, também quando ele leva a um arquivo da sua pasta pessoal.
+- **Limpeza: o cache que a sua configuração usa não sai.**
+
+**Quando algo dá errado**, também do [@jesga06](https://github.com/jesga06)
+
+- O Faxina guarda um registro pequeno das últimas 5 vezes que foi aberto, em `~/.local/state/faxina/logs`. Serve para descobrir a causa de um erro. Fica só no seu computador, e o Faxina esconde os nomes das suas pastas e arquivos antes de gravar.
+
 
 ## 0.24.0
 
