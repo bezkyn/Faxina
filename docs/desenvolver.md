@@ -44,6 +44,8 @@ A lógica não sabe que existe janela. Isso deixa os testes rápidos e permite r
 
 ## Combinados
 
+O resumo com todas as regras, para pessoas e para IAs, está no [AGENTS.md](../AGENTS.md).
+
 - **O que apaga mostra antes.** Sem exceção.
 - **Comando com senha é texto fixo.** Nada lido do sistema entra no meio do texto. Quando um nome precisa ir, vai como argumento separado e já conferido.
 - **Na dúvida, não apaga.** Se um arquivo de preferências estiver ilegível, a limpeza para em vez de supor que não há nada protegido.
