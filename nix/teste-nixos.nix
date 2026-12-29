@@ -43,13 +43,16 @@ in
       environment.etc."conferir.py".text = ''
         import os, sys
         sys.path.insert(0, "${faxina}/share/faxina")
-        from faxina import fontes, instalador, lembrete, limpeza, nix, novaversao, orfas, sobras
+        from faxina import fontes, instalador, lembrete, limpeza, nix, novaversao, orfas, pecas, sobras
 
         assert os.getuid() == 1000 and nix.base() and fontes.suportado()
         assert not (fontes.base_debian() or fontes.base_fedora() or fontes.base_arch())
         assert novaversao.forma() == novaversao.NIX
         assert lembrete.programa() == ["/run/current-system/sw/bin/faxina"], lembrete.programa()
         assert not nix.falta_reiniciar()
+        # O nome da placa de vídeo e dos aparelhos vem de uma lista, que no NixOS não fica em /usr/share.
+        assert "GeForce" in pecas.tabela("pci.ids", {("10de", "2504")}).get(("10de", "2504"), "")
+        assert pecas.tabela("usb.ids", {("046d", "c52b")}).get("046d")
         apps, erros = fontes.listar_tudo()
         assert not erros, erros
         # O figlet veio da configuração. A pasta dele não é sobra em nenhuma das duas buscas.
