@@ -90,7 +90,8 @@ def explicar(erro):
     """O que o Nix respondeu, em palavras simples quando dá."""
     if re.search(r"daemon-socket|cannot connect to (socket|daemon)", erro, re.I):
         return "O serviço do Nix não respondeu. Veja se o nix-daemon está ligado."
-    if re.search(r"permission denied|not allowed to connect|not privileged", erro, re.I):
+    # Quem fica fora do allowed-users não recebe explicação: o serviço só encerra a conexão.
+    if re.search(r"permission denied|not allowed to connect|not privileged|remote store 'daemon'.*connection reset", erro, re.I | re.S):
         return "O Nix não deu permissão para a sua conta."
     linhas = [x.strip() for x in erro.splitlines() if x.strip()]
     return next((x for x in reversed(linhas) if x.startswith("error")), linhas[-1] if linhas else "O Nix parou sem dizer por quê.")

@@ -5631,6 +5631,8 @@ class ChamarONix(unittest.TestCase):
 
     def test_explica_o_erro(self):
         for texto, certo in (("error: cannot connect to socket at '/nix/var/nix/daemon-socket/socket'", "nix-daemon"), ("error: opening lock file: Permission denied", "permissão"),
+                             # O que o Nix 2.35 diz a quem ficou fora do allowed-users: ele só encerra a conexão.
+                             ("error: cannot open connection to remote store 'daemon': error: read of 32768 bytes: Connection reset by peer", "permissão"),
                              ("aviso\nerror: outra coisa\n", "outra coisa"), ("", "sem dizer")):
             self.fingir(f"cat >&2 <<'FIM'\n{texto}\nFIM\nexit 1\n")
             self.assertRaisesRegex(f.Falha, certo, nix.ler, ["nix-store"])

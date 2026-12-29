@@ -119,6 +119,8 @@ Ao começar a apagar, o Nix também tira os atalhos quebrados que ele mesmo crio
 
 **"O serviço do Nix não respondeu."** Veja com `systemctl status nix-daemon.socket`.
 
+**"O Nix não deu permissão para a sua conta."** O computador só deixa algumas contas usarem o Nix. Quem escolhe é a opção `nix.settings.allowed-users`, na configuração.
+
 **"Este Nix é antigo demais."** Para limpar, o Faxina precisa do Nix 2.15 ou mais novo. Olhar funciona nos outros.
 
 **Um pacote ficou.** Algum programa passou a usar. Para saber qual: `nix-store --query --roots /nix/store/…`
