@@ -5,7 +5,7 @@ import glob
 import os
 import subprocess
 
-from . import espaco, fontes, historico, instalador
+from . import espaco, fontes, historico, instalador, registro
 from .base import Adw, Gdk, Gio, GLib, Gtk, Pango, coluna, em_segundo_plano, esc, lista, pagina, texto
 from .limpeza import curto
 
@@ -82,7 +82,7 @@ class Instalar(Adw.Bin):
 
         def pronto(itens, erro):
             if erro:
-                self.janela.anotar(erro)
+                self.janela.anotar(erro, origem="instalar")
             if pedido != self.pedido:
                 return
             for caminho, frase, estado in itens or []:
@@ -397,7 +397,7 @@ class Instalar(Adw.Bin):
         def pronto(resultado, erro):
             self.janela.esperar(False)
             if erro:
-                self.janela.anotar(erro)
+                self.janela.anotar(erro, origem="instalar")
             entram, saem = resultado or ([], [])
             if saem:  # não deveria acontecer: a peça vem do próprio sistema
                 self.explicar(f"O {peca} não pode ser instalado agora", f"Para entrar, ele tiraria {nomes(saem)}. Atualize o sistema na tela Atualizações e tente de novo.", ajuda=False)
@@ -556,5 +556,6 @@ class Instalar(Adw.Bin):
         try:
             subprocess.Popen(["gio", "launch", atalho], cwd=os.path.expanduser("~"), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True)
-        except OSError:
+        except OSError as e:
+            registro.aviso("instalar", "abrir_app_falhou", errno=e.errno)
             self.janela.mostrar_erro("Não deu para abrir", "Procure por ele no menu de aplicativos.")

@@ -4,7 +4,7 @@
 import os
 import time
 
-from . import historico, maquina, triturador
+from . import historico, maquina, registro, triturador
 from .animacao import Animacao
 from .base import Adw, Barra, Gdk, Gio, GLib, Gtk, coluna, em_segundo_plano, lista, pagina, texto
 from .limpeza import curto
@@ -151,6 +151,7 @@ class Triturador(Adw.Bin):
                 self.janela.registrar(historico.PRIVACIDADE, "Triturou 1 arquivo" if sumiram == 1 else f"Triturou {sumiram} arquivos", tamanho(plano.total))
                 self.janela.avisar(quantos_ + (" triturado" if sumiram == 1 else " triturados") if not ficaram else "Parte foi triturada")
             if ficaram:
+                registro.aviso("triturador", "triturar_parcial", sumiram=sumiram, ficaram_qtd=len(ficaram))
                 self.janela.mostrar_erro("Atenção a estes arquivos", "\n".join(ficaram[:10]))
 
         def pronto(resultado, erro):

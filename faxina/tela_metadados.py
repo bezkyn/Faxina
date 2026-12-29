@@ -3,7 +3,7 @@
 
 import os
 
-from . import historico, metadados
+from . import historico, metadados, registro
 from .base import Adw, Gdk, Gio, GLib, Gtk, coluna, em_segundo_plano, esc, lista, texto
 from .limpeza import curto
 from .metadados import APARELHO, LUGAR, PESSOA, QUANDO
@@ -190,12 +190,18 @@ class DadosEscondidos(Gtk.Box):
         self.janela.trabalhar(True)
 
         def tarefa():
-            feitas, erros = {}, []
+            feitas, erros, tipos_erros = {}, [], {}
             for o in pendentes:
                 try:
                     feitas[o.caminho] = metadados.limpar(o.caminho)
                 except (metadados.Falha, OSError, ValueError) as e:
+                    err_no = getattr(e, "errno", None)
+                    chave = f"{type(e).__name__}:{err_no}" if err_no is not None else type(e).__name__
+                    tipos_erros[chave] = tipos_erros.get(chave, 0) + 1
                     erros.append(f"{curto(o.caminho)}: {getattr(e, 'strerror', None) or e}")
+            if erros:
+                detalhe_tipos = ",".join(f"{k}={v}" for k, v in sorted(tipos_erros.items()))
+                registro.aviso("metadados", "criar_copias_falhas", ok_qtd=len(feitas), erros_qtd=len(erros), tipos=detalhe_tipos)
             return feitas, erros
 
         def pronto(resultado, erro):

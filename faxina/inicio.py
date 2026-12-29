@@ -7,7 +7,7 @@ import shutil
 import tempfile
 from dataclasses import dataclass
 
-from . import nix
+from . import nix, registro
 from .fontes import aparece_no_menu, ler_desktop
 
 CHAVE = "X-GNOME-Autostart-enabled"
@@ -95,24 +95,28 @@ def gravar(origem, nome, ativo, usuario=None, do_sistema=None):
     pasta = usuario or pasta_usuario()
     if nix.da_loja(os.path.join(pasta, nome)):
         raise ValueError("Este item vem da configuração do Home Manager. Mude por lá, senão ele volta sozinho.")
-    with open(origem, encoding="utf-8") as arq:
-        # Hidden é o que todos entendem. A outra chave é do GNOME, e o systemd, que abre estes itens em várias áreas de trabalho, não a lê.
-        valores = {CHAVE: "true" if ativo else "false", "Hidden": "false" if ativo else "true"}
-        texto = definir(arq.read(), valores)
-    if do_sistema:  # a cópia pode ser de antes de uma atualização, e a versão antiga some da loja
-        with open(do_sistema, encoding="utf-8", errors="replace") as arq:
-            texto = nix.com_endereco_novo(texto, arq.read())
-    texto = nix.sem_endereco(texto, shutil.which)
-    os.makedirs(pasta, exist_ok=True)
-    fd, temporario = tempfile.mkstemp(dir=pasta, prefix=".faxina-")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as arq:
-            arq.write(texto)
-        os.chmod(temporario, 0o644)
-        os.replace(temporario, os.path.join(pasta, nome))
-    except BaseException:
-        if os.path.exists(temporario):
-            os.unlink(temporario)
+        with open(origem, encoding="utf-8") as arq:
+            # Hidden é o que todos entendem. A outra chave é do GNOME, e o systemd, que abre estes itens em várias áreas de trabalho, não a lê.
+            valores = {CHAVE: "true" if ativo else "false", "Hidden": "false" if ativo else "true"}
+            texto = definir(arq.read(), valores)
+        if do_sistema:  # a cópia pode ser de antes de uma atualização, e a versão antiga some da loja
+            with open(do_sistema, encoding="utf-8", errors="replace") as arq:
+                texto = nix.com_endereco_novo(texto, arq.read())
+        texto = nix.sem_endereco(texto, shutil.which)
+        os.makedirs(pasta, exist_ok=True)
+        fd, temporario = tempfile.mkstemp(dir=pasta, prefix=".faxina-")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as arq:
+                arq.write(texto)
+            os.chmod(temporario, 0o644)
+            os.replace(temporario, os.path.join(pasta, nome))
+        except BaseException:
+            if os.path.exists(temporario):
+                os.unlink(temporario)
+            raise
+    except (OSError, ValueError) as e:
+        registro.aviso("inicio", "gravar_falhou", exc_tipo=type(e).__name__, errno=getattr(e, "errno", None))
         raise
 
 
@@ -124,18 +128,23 @@ def so_muda_a_chave(copia, original):
         return [x.strip() for x in texto.splitlines() if x.strip() and x.split("=", 1)[0].strip() not in (CHAVE, "Hidden")]
     try:
         return resto(copia) == resto(original)
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
+        registro.depurar("inicio", "so_muda_a_chave_falhou", exc_tipo=type(e).__name__, errno=getattr(e, "errno", None))
         return False
 
 
 def alternar(item, ativo, usuario=None):
     copia = os.path.join(usuario or pasta_usuario(), item.arquivo)
+    antes = getattr(item, "ativo", None)
+    registro.marcar("inicio:alternar")
     do_sistema = [c for p in pastas_do_sistema() if os.path.isfile(c := os.path.join(p, item.arquivo))]
     if ativo and nix.base() and os.path.isfile(copia) and not nix.da_loja(copia) and do_sistema \
             and ligado(ler_desktop(do_sistema[-1])) and so_muda_a_chave(copia, do_sistema[-1]):
         os.unlink(copia)  # o do sistema acompanha as atualizações, e a cópia guardaria um endereço velho
+        registro.info("inicio", "alternar", de=antes, para=bool(ativo), via="removeu_copia_nix")
         return
     gravar(item.origem, item.arquivo, ativo, usuario, do_sistema[-1] if nix.base() and do_sistema else None)
+    registro.info("inicio", "alternar", de=antes, para=bool(ativo), via="gravar")
 
 
 def disponiveis():

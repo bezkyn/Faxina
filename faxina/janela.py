@@ -9,7 +9,7 @@ import traceback
 
 from gi.repository import Gio
 
-from . import CONTRIBUIDORES, IDEALIZADOR, VERSAO, config, demonstracao, fontes, historico, limpeza, nix, novaversao, repetidos, verificacao
+from . import CONTRIBUIDORES, IDEALIZADOR, VERSAO, config, demonstracao, fontes, historico, limpeza, nix, novaversao, registro, repetidos, verificacao
 from .base import Adw, Gdk, GLib, Graphene, Gtk, Pango, css, esc, linhas, texto
 from .telas import Aplicativos, Inicializacao, Limpeza, Preferencias, aplicar_tema
 from .tela_espaco import Espaco
@@ -133,6 +133,7 @@ class Janela(Adw.ApplicationWindow):
         self.recarregar()
         self.telas["visao"].verificar()
         if not getattr(app, "autoteste", False):
+            registro.marcar("janela_pronta")
             self.telas["atualizacoes"].versao.ao_abrir()
 
     def criar_item(self, chave, icone, nome):
@@ -164,6 +165,7 @@ class Janela(Adw.ApplicationWindow):
         else:
             if linha.chave in ("espaco", "apps", "limpeza") and not self.alterando:
                 self.telas[linha.chave].ao_inicio()
+            registro.marcar(f"abrir:{linha.chave}")
             self.dividida.set_show_content(True)
 
     def estreitar(self, sim):
@@ -201,6 +203,7 @@ class Janela(Adw.ApplicationWindow):
                 if linha in self.avancadas:
                     self.mostrar_avancado(True)
                 self.menu.select_row(linha)
+        registro.marcar(f"abrir:{chave}")
         self.dividida.set_show_content(True)
 
     def recarregar(self):
@@ -255,7 +258,7 @@ class Janela(Adw.ApplicationWindow):
     def registrar(self, tipo, titulo, detalhe="", itens=(), backup=""):
         """Guarda no histórico o que acabou de ser feito."""
         if erro := historico.registrar(tipo, titulo, detalhe, itens, backup):
-            self.anotar(erro)
+            self.anotar(erro, origem="historico", dedup="historico_gravar")
         if self.telas["historico"].get_mapped():
             self.telas["historico"].carregar()
 
@@ -267,10 +270,22 @@ class Janela(Adw.ApplicationWindow):
             self.get_application().send_notification("faxina", aviso)
 
     @staticmethod
-    def anotar(erro):
-        print(f"Faxina: {erro}", file=sys.stderr)
+    def anotar(erro, origem="", dedup=""):
+        exc = erro if isinstance(erro, BaseException) else None
+        msg = "" if exc is not None else str(erro)
+        registro.aviso(origem or "janela", "anotar", exc=exc, msg=msg or None, dedup=dedup)
+        if registro.depurando() or getattr(sys.stderr, "isatty", lambda: False)():
+            try:
+                print(f"Faxina: {erro}", file=sys.stderr)
+            except (OSError, ValueError):
+                pass
 
-    def mostrar_erro(self, titulo, corpo, depois=None):
+    def mostrar_erro(self, titulo, corpo, depois=None, anotar=True, corpo_seguro=False):
+        if anotar:
+            campos = {"titulo": titulo}
+            if corpo_seguro and corpo:
+                campos["corpo"] = corpo
+            registro.aviso("ui", "erro_exibido", dedup=f"ui:{titulo}", **campos)
         dialogo = Adw.AlertDialog(heading=titulo, body=corpo)
         dialogo.add_response("ok", "Entendi")
         if depois:
@@ -296,14 +311,23 @@ class Janela(Adw.ApplicationWindow):
 class Aplicativo(Adw.Application):
     __gtype_name__ = "FaxinaAplicativo"
 
-    def __init__(self, autoteste=False, inicial=""):
+    def __init__(self, autoteste=False, inicial="", depurar=False):
         super().__init__(application_id=ID + ("Teste" if autoteste else ""), flags=Gio.ApplicationFlags.HANDLES_OPEN)
-        self.autoteste, self.inicial = autoteste, inicial
+        self.autoteste, self.inicial, self.depurar = autoteste, inicial, depurar
         self.falhou = self.terminou = False
         self.reabrir = False  # acabou de se atualizar
 
     def do_startup(self):
         Adw.Application.do_startup(self)
+        if not registro.ativo():
+            registro.iniciar_sessao(
+                prefixo="autoteste" if self.autoteste else "sessao",
+                limite=2 if self.autoteste else registro.LIMITE_SESSOES,
+                nivel=registro.DEPURAR if (self.autoteste or getattr(self, "depurar", False)) else None,
+                espelhar_stderr=bool(getattr(self, "depurar", False)),
+                contexto={"versao": VERSAO, "empacotado": RAIZ == "/usr/share/faxina"},
+                usar_faulthandler=True,
+            )
         tela = Gdk.Display.get_default()
         # Os ícones ficam na memória. Lidos do disco, sumiriam se os arquivos do Faxina saíssem do lugar com ele aberto.
         with open(os.path.join(RAIZ, "dados", "icones.gresource"), "rb") as arq:
@@ -328,11 +352,13 @@ class Aplicativo(Adw.Application):
 
     def recusar(self):
         """Fora das famílias suportadas, metade das telas mostraria informação errada."""
+        motivo = fontes.motivo_da_recusa()
+        registro.aviso("janela", "sistema_nao_suportado", motivo=motivo)
         janela = Adw.ApplicationWindow(application=self, title="Faxina", default_width=520, default_height=420)
         janela.add_css_class("faxina")
         tela = Adw.ToolbarView()
         tela.add_top_bar(Adw.HeaderBar())
-        tela.set_content(Adw.StatusPage(icon_name="ph-info-symbolic", title="Este sistema não é compatível", description=esc(fontes.motivo_da_recusa())))
+        tela.set_content(Adw.StatusPage(icon_name="ph-info-symbolic", title="Este sistema não é compatível", description=esc(motivo)))
         janela.set_content(tela)
         janela.present()
         self.falhou = True
@@ -361,7 +387,11 @@ class Aplicativo(Adw.Application):
         """Dois cliques em um pacote, ou `faxina arquivo.deb`."""
         self.do_activate()
         caminho = arquivos[0].get_path() if arquivos else ""
-        if caminho and not self.falhou and (janela := self.get_active_window()):
+        if not caminho:
+            registro.aviso("janela", "do_open_sem_caminho", qtd=len(arquivos))
+            return
+        if not self.falhou and (janela := self.get_active_window()):
+            registro.marcar("do_open:instalar")
             janela.abrir("apps")
             janela.telas["apps"].abrir_instalar(caminho)
 
@@ -522,25 +552,34 @@ class Aplicativo(Adw.Application):
         sobre.present(self.get_active_window())
 
 
-def principal():
-    if "--autoteste" in sys.argv:
+def principal(depurar=False):
+    depurar = bool(depurar) or ("--depurar" in sys.argv)
+    argv_limpo = [a for a in sys.argv if a != "--depurar"]
+    if "--autoteste" in argv_limpo:
         falhas = []
         anterior = sys.excepthook
         sys.excepthook = lambda *a: (falhas.append(a), anterior(*a))
-        app = Aplicativo(autoteste=True)
-        codigo = app.run([sys.argv[0]])
+        app = Aplicativo(autoteste=True, depurar=depurar)
+        codigo = app.run([argv_limpo[0]])
         return 1 if codigo or falhas or app.falhou or not app.terminou else 0
-    pediu_limpeza = "--limpeza" in sys.argv
-    app = Aplicativo(inicial="limpeza" if pediu_limpeza else "")
+    pediu_limpeza = "--limpeza" in argv_limpo
+    app = Aplicativo(inicial="limpeza" if pediu_limpeza else "", depurar=depurar)
     if pediu_limpeza:
-        app.register(None)
-        if app.get_is_remote():
-            app.activate()
-            app.activate_action("limpeza", None)
-            app.get_dbus_connection().flush_sync(None)
-            return 0
-    codigo = app.run([a for a in sys.argv if a != "--limpeza"])
+        try:
+            app.register(None)
+            if app.get_is_remote():
+                app.activate()
+                app.activate_action("limpeza", None)
+                app.get_dbus_connection().flush_sync(None)
+                return 0
+        except Exception as e:  # noqa: BLE001
+            registro.erro("janela", "dbus_limpeza_falhou", exc=e)
+    codigo = app.run([a for a in argv_limpo if a != "--limpeza"])
     if app.reabrir:
         comando, ambiente = novaversao.reabertura()
-        subprocess.Popen(comando, env=ambiente, cwd="/", stdin=subprocess.DEVNULL, start_new_session=True)
+        try:
+            proc = subprocess.Popen(comando, env=ambiente, cwd="/", stdin=subprocess.DEVNULL, start_new_session=True)
+            registro.info("janela", "reabriu", pid=proc.pid)
+        except OSError as e:
+            registro.erro("janela", "reabrir_falhou", exc=e)
     return codigo

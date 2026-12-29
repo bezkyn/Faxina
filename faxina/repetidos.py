@@ -3,9 +3,10 @@
 
 import hashlib
 import os
+import time
 from dataclasses import dataclass, field
 
-from . import config, espaco, limpeza
+from . import config, espaco, limpeza, registro
 from .fontes import Falha
 
 MINIMO = 200_000
@@ -41,7 +42,10 @@ def tipo(caminho):
 def candidatos(base, protegidas=()):
     """(caminho, tamanho, data), sem pastas ocultas, projetos de programação, links nem outros discos."""
     montagens = limpeza._ler_montagens_ou_none()
-    if montagens is None or limpeza._e_remoto_em(base, montagens):
+    if montagens is None:
+        registro.aviso("repetidos", "sem_montagens")
+        return []
+    if limpeza._e_remoto_em(base, montagens):
         return []
     aparelho, vistos, fila, achados = os.stat(base).st_dev, set(), [base], []
     while fila:
@@ -108,28 +112,45 @@ def preferida(copia):
 
 def procurar(base=None, andar=lambda f: None, parar=lambda: False):
     """Compara o conteúdo inteiro, não o nome. `andar` recebe de 0 a 1."""
+    t0 = time.monotonic()
     por_tamanho = {}
-    for c in candidatos(base or espaco.casa(), config.protegidas()):
+    lista_cand = candidatos(base or espaco.casa(), config.protegidas())
+    for c in lista_cand:
         por_tamanho.setdefault(c[1], []).append(c)
     suspeitos = []
-    for grupo in por_tamanho.values():
-        if parar():
-            return []
-        if len(grupo) > 1:
-            suspeitos += separar(grupo, False, parar)
-    total, feito, achados = sum(c[1] for g in suspeitos for c in g) or 1, 0, []
-
-    def andou(n):
-        nonlocal feito
-        feito += n
-        andar(feito / total)
+    achados = []
+    cancelado = False
     try:
+        for grupo in por_tamanho.values():
+            if parar():
+                cancelado = True
+                return []
+            if len(grupo) > 1:
+                suspeitos += separar(grupo, False, parar)
+        total, feito = sum(c[1] for g in suspeitos for c in g) or 1, 0
+
+        def andou(n):
+            nonlocal feito
+            feito += n
+            andar(feito / total)
         for grupo in suspeitos:
             for iguais in separar(grupo, True, parar, andou):
                 achados.append(Grupo(iguais[0][1], [Copia(c, q) for c, _, q in sorted(iguais, key=preferida)]))
+        return sorted(achados, key=lambda g: -g.sobra)
     except InterruptedError:
+        cancelado = True
         return []
-    return sorted(achados, key=lambda g: -g.sobra)
+    finally:
+        if registro.depurando():
+            registro.depurar(
+                "repetidos", "procurar",
+                candidatos=len(lista_cand),
+                suspeitos=len(suspeitos),
+                grupos=0 if cancelado else len(achados),
+                sobra_bytes=0 if cancelado else sum(g.sobra for g in achados),
+                cancelado=cancelado,
+                ms=int((time.monotonic() - t0) * 1000),
+            )
 
 
 def apagar(escolhas, voltas=None):
@@ -166,6 +187,7 @@ def apagar(escolhas, voltas=None):
                 continue
             except (OSError, Falha) as e:
                 ficaram.append(f"{nome}: {e}")
+    registro.info("repetidos", "apagar", apagados=len(apagados), ficaram=len(ficaram))
     return apagados, ficaram
 
 

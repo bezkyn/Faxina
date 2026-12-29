@@ -42,7 +42,7 @@ class Processos(Adw.Bin):
     def mostrar(self, grupos, erro):
         self.lendo = False
         if erro:
-            self.janela.anotar(erro)
+            self.janela.anotar(erro, origem="processos", dedup="processos_ler")
             return
         grupos.sort(key=lambda g: getattr(g, self.ordem), reverse=True)
         atuais = {g.chave: g for g in grupos[:self.MAXIMO]}
@@ -163,7 +163,7 @@ class ListaDeChaves(Adw.Bin):
     def mostrar(self, itens, erro):
         self.lendo = False
         if erro:
-            self.janela.anotar(erro)
+            self.janela.anotar(erro, origem="sistema")
             self.estado.set_label("Não foi possível carregar.")
             return
         self.lista.remove_all()

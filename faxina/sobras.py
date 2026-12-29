@@ -9,7 +9,7 @@ import os
 import re
 from dataclasses import dataclass
 
-from . import config, limpeza
+from . import config, limpeza, registro
 from .fontes import APPIMAGE, LOCAL, SISTEMA, nomes_do_nix, rodar
 
 CONFIGURACOES, DADOS, CACHE, SERVICO, INICIO = "Configurações", "Dados", "Cache", "Serviço", "Inicialização"
@@ -77,6 +77,7 @@ def procurar(app, instalados=()):
     meus = nomes(app) - de_outros
     montagens = limpeza._ler_montagens_ou_none()
     if montagens is None:
+        registro.aviso("sobras", "sem_montagens")
         return []
     achados = {}
 
@@ -112,7 +113,7 @@ def procurar(app, instalados=()):
                 continue
             unidade = os.path.basename(c)
             if unidade.removesuffix(".service").casefold() in meus or executa(c, arquivos):
-                juntar(c, SERVICO, rodar(["systemctl", "--user", "is-enabled", "--", unidade]).stdout.strip() == "enabled")
+                juntar(c, SERVICO, rodar(["systemctl", "--user", "is-enabled", "--", unidade], ok=(0, 1, 3, 4)).stdout.strip() == "enabled")
     auto_dir = casa(".config/autostart")
     if not limpeza._e_remoto_em(auto_dir, montagens):
         for c in glob.glob(os.path.join(auto_dir, "*.desktop")):
@@ -132,7 +133,16 @@ def remover(escolhidas):
     protegidas = [*limpeza.sempre_protegidas(), *config.protegidas()]
     ficaram, mexeu = [], False
     for s in escolhidas:
-        if limpeza.e_remoto(s.caminho) or limpeza.tem_montagem(s.caminho) or limpeza.e_protegido(s.caminho, protegidas):
+        if limpeza.e_remoto(s.caminho):
+            registro.aviso("sobras", "remover_recusado", tipo=s.tipo, motivo="remoto")
+            ficaram.append(s.caminho)
+            continue
+        if limpeza.tem_montagem(s.caminho):
+            registro.aviso("sobras", "remover_recusado", tipo=s.tipo, motivo="montagem")
+            ficaram.append(s.caminho)
+            continue
+        if limpeza.e_protegido(s.caminho, protegidas):
+            registro.aviso("sobras", "remover_recusado", tipo=s.tipo, motivo="protegido")
             ficaram.append(s.caminho)
             continue
         if s.tipo == SERVICO:
@@ -140,7 +150,9 @@ def remover(escolhidas):
             rodar(["systemctl", "--user", "disable", "--now", "--", os.path.basename(s.caminho)])
         rodar(["gio", "trash", "--", s.caminho], tempo=600)
         if os.path.lexists(s.caminho):
+            registro.aviso("sobras", "remover_ainda_existe", tipo=s.tipo)
             ficaram.append(s.caminho)
     if mexeu:
         rodar(["systemctl", "--user", "daemon-reload"])
+    registro.info("sobras", "remover", qtd=len(escolhidas), ficaram=len(ficaram), daemon_reload=mexeu)
     return ficaram

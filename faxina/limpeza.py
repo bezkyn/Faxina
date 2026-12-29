@@ -14,7 +14,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from urllib.parse import unquote
 
-from . import arch, config, fontes, nix, processos
+from . import arch, config, fontes, nix, processos, registro
 from .fontes import Cancelado, Falha, ler_desktop, resumo_erro, rodar
 
 
@@ -768,7 +768,7 @@ def sobras_dnf(levantar=False):
     """{pacote: (versão, bytes)} que o dnf5 removeria por não serem mais usados."""
     if not shutil.which("dnf5"):
         return {}
-    r = rodar(["dnf5", "--cacheonly", "autoremove", "--assumeno"])
+    r = rodar(["dnf5", "--cacheonly", "autoremove", "--assumeno"], ok=(0, 1))
     texto = (r.stdout or "") + "\n" + (r.stderr or "")
     abortado = r.returncode == 1 and "Operation aborted by the user" in texto
     if r.returncode != 0 and not abortado:
@@ -791,6 +791,7 @@ def sobras_dnf(levantar=False):
             continue
         nome, versao, bytes_ = c[0], c[1], c[2]
         if nome in fontes.PROTEGIDOS or nome.startswith("grub2-") or (nome.startswith("kernel-") and versao in nucleo):
+            registro.aviso("limpeza", "sobra_protegida", origem_pm="dnf5", pacote=nome)
             return {}
         tam = int(bytes_) if bytes_.isdigit() else 0
         if nome in achados:
@@ -805,9 +806,10 @@ def sobras(levantar=False):
     if fontes.base_arch():
         try:
             return {p.nome: (p.versao, p.tamanho) for p in arch.sobras()}
-        except Falha:
+        except Falha as e:
             if levantar:
                 raise
+            registro.aviso("limpeza", "sobras_arch_falha", exc=e)
             return {}
     if fontes.base_fedora() and not fontes.base_debian():
         return sobras_dnf(levantar=levantar)
@@ -818,7 +820,11 @@ def sobras(levantar=False):
     if not nomes:
         return {}
     r = rodar(["dpkg-query", "-W", "-f=${binary:Package}\t${Essential}\t${Protected}\t${Priority}\t${Version}\t${Installed-Size}\n", *nomes])
-    if r.returncode != 0 or perigosos(r.stdout, platform.release()):
+    if r.returncode != 0:
+        return {}
+    bloqueios = perigosos(r.stdout, platform.release())
+    if bloqueios:
+        registro.aviso("limpeza", "sobra_protegida", origem_pm="apt", qtd=len(bloqueios), pacote=bloqueios[0])
         return {}
     achados = {}
     for linha in r.stdout.splitlines():
@@ -907,12 +913,14 @@ def tirar_flatpaks(itens_, escopos=("system", "user"), conferido=False):
     querem = [i.dados for i in itens_ if i.dados and i.dados[0] in escopos_set]
     if not conferido:
         ainda = {(onde, ref) for onde, ref, *_ in flatpaks_sem_uso(levantar=True)}
-        if set(querem) - ainda:
+        if faltam := set(querem) - ainda:
+            registro.aviso("limpeza", "flatpak_drift", faltando=len(faltam))
             raise Falha("Algumas peças do Flatpak voltaram a ser usadas desde a revisão. Tente de novo.")
     for onde in escopos:
         if refs := [ref for o, ref in querem if o == onde]:
-            r = rodar(["flatpak", "uninstall", "-y", "--noninteractive", f"--{onde}", *(f"runtime/{ref}" for ref in refs)], tempo=None)
+            r = rodar(["flatpak", "uninstall", "-y", "--noninteractive", f"--{onde}", *(f"runtime/{ref}" for ref in refs)], tempo=None, ok=(0, 126))
             if onde == "system" and _flatpak_cancelado(r):
+                registro.info("limpeza", "flatpak_cancelado", onde=onde, rc=r.returncode)
                 raise NadaApagado("O sistema não autorizou tirar as Peças do Flatpak sem uso. Para limpar o resto, desmarque essa opção.")
             if r.returncode != 0:
                 raise Falha("O Flatpak não conseguiu tirar as peças sem uso. " + resumo_erro(r))
@@ -1479,7 +1487,14 @@ def editar(nome, caminho):
     """Tira os recentes de dentro das preferências do programa. Aberto, ele gravaria tudo de volta."""
     import tempfile
     _, executaveis, tirar, _ = next(e for e in EDITAVEIS if e[0] == nome)
-    if rodando(executaveis) or os.path.islink(caminho) or e_remoto(caminho):
+    if rodando(executaveis):
+        registro.aviso("limpeza", "editar_recusado", programa=nome, motivo="em_execucao")
+        return False
+    if os.path.islink(caminho):
+        registro.aviso("limpeza", "editar_recusado", programa=nome, motivo="symlink")
+        return False
+    if e_remoto(caminho):
+        registro.aviso("limpeza", "editar_recusado", programa=nome, motivo="remoto")
         return False
     novo = ""
     try:
@@ -1489,7 +1504,8 @@ def editar(nome, caminho):
             arq.write(texto)
         shutil.copymode(caminho, novo)
         os.replace(novo, caminho)
-    except (OSError, UnicodeError):
+    except (OSError, UnicodeError) as e:
+        registro.aviso("limpeza", "editar_falha", programa=nome, erro=type(e).__name__, errno=getattr(e, "errno", None))
         if novo:
             apagar(novo)
         return False
@@ -1761,7 +1777,8 @@ def _ler_montagens_ou_none(montados="/proc/self/mounts"):
                 if "\x00" in ponto or "\x00" in tipo or not ponto.startswith("/"):
                     continue
                 achadas.append((_normalizar_ponto(ponto), tipo, c[0]))
-    except OSError:
+    except OSError as e:
+        registro.aviso("limpeza", "montagens_ilegivel", errno=e.errno, dedup="montagens_ilegivel")
         return None
     return _Montagens(achadas)
 
@@ -1924,6 +1941,7 @@ def _apagar_arvore_fd(dir_fd, dev_raiz):
                 st = os.lstat(nome, dir_fd=fd)
                 if stat.S_ISDIR(st.st_mode):
                     if st.st_dev != dev_raiz:
+                        registro.aviso("limpeza", "apagar_recusado", motivo="dev_diferente", origem_fn="arvore_fd")
                         raise OSError("ponto de montagem interno")
                     sub_fd = os.open(nome, _DIR_SEM_LINK, dir_fd=fd)
                     pilha.append((sub_fd, True, fd, nome, None))
@@ -1943,28 +1961,34 @@ def _apagar_arvore_fd(dir_fd, dev_raiz):
 def _apagar_dev_cache(caminho, base):
     """Apaga `caminho` ancorado por `dir_fd` a partir de `base`, sem seguir symlinks (anti-TOCTOU)."""
     if tem_montagem(caminho):
+        registro.aviso("limpeza", "apagar_recusado", motivo="montagem", origem_fn="dev_cache")
         return False
     base_abs = os.path.abspath(base)
     caminho_abs = os.path.abspath(caminho)
     if not _esta_dentro(caminho_abs, base_abs):
+        registro.aviso("limpeza", "apagar_recusado", motivo="raiz", origem_fn="dev_cache")
         return False
     flags_dir = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     fds = []
     try:
         if caminho_abs == base_abs:
             if base_abs == os.path.abspath(casa()) or os.path.realpath(caminho_abs) != os.path.normpath(caminho_abs):
+                registro.aviso("limpeza", "apagar_recusado", motivo="raiz", origem_fn="dev_cache")
                 return False
             pai_abs = os.path.dirname(caminho_abs)
             alvo_nome = os.path.basename(caminho_abs)
             if not alvo_nome or os.path.realpath(pai_abs) != os.path.normpath(pai_abs):
+                registro.aviso("limpeza", "apagar_recusado", motivo="raiz", origem_fn="dev_cache")
                 return False
             pai_fd = os.open(pai_abs, os.O_RDONLY | os.O_DIRECTORY)
             fds.append(pai_fd)
         else:
             partes = [p for p in os.path.relpath(caminho_abs, base_abs).split(os.sep) if p and p != "."]
             if not partes or ".." in partes:
+                registro.aviso("limpeza", "apagar_recusado", motivo="raiz", origem_fn="dev_cache")
                 return False
             if base_abs != os.path.abspath(casa()) and os.path.realpath(base_abs) != os.path.normpath(base_abs):
+                registro.aviso("limpeza", "apagar_recusado", motivo="raiz", origem_fn="dev_cache")
                 return False
             cur_fd = os.open(base_abs, os.O_RDONLY | os.O_DIRECTORY)
             fds.append(cur_fd)
@@ -1978,6 +2002,7 @@ def _apagar_dev_cache(caminho, base):
         fds.append(alvo_fd)
         alvo_dev = os.fstat(alvo_fd).st_dev
         if alvo_dev != pai_dev:
+            registro.aviso("limpeza", "apagar_recusado", motivo="dev_diferente", origem_fn="dev_cache")
             return False
         _apagar_arvore_fd(alvo_fd, alvo_dev)
         os.close(alvo_fd)
@@ -1986,7 +2011,8 @@ def _apagar_dev_cache(caminho, base):
         return True
     except FileNotFoundError:
         return True
-    except OSError:
+    except OSError as e:
+        registro.aviso("limpeza", "apagar_falha", origem_fn="dev_cache", errno=e.errno)
         return False
     finally:
         for fd in reversed(fds):
@@ -2056,25 +2082,31 @@ def _apagar_jogo_cache(caminho, raiz):
 
 def apagar(caminho):
     """Apaga um item sem seguir links nem mexer em montagens. Devolve False se sobrou algo."""
+    registro.marcar("limpeza:apagar")
     caminho = caminho.rstrip("/") or "/"
     if caminho == "/":
+        registro.aviso("limpeza", "apagar_recusado", motivo="raiz")
         return False
     if os.path.islink(caminho):
         pai = os.path.dirname(os.path.abspath(caminho))
         if e_remoto(pai):
+            registro.aviso("limpeza", "apagar_recusado", motivo="remoto")
             return False
         try:
             os.unlink(caminho)
         except FileNotFoundError:
             return True
-        except OSError:
+        except OSError as e:
+            registro.aviso("limpeza", "apagar_falha", errno=e.errno, dedup="apagar_link")
             return False
         return not os.path.lexists(caminho)
     if e_remoto(caminho):
+        registro.aviso("limpeza", "apagar_recusado", motivo="remoto")
         return False
     try:
         if os.path.isdir(caminho) and not os.path.islink(caminho):
             if tem_montagem(caminho):
+                registro.aviso("limpeza", "apagar_recusado", motivo="montagem")
                 return False
             shutil.rmtree(caminho, onexc=_destravar(caminho))
             if os.path.lexists(caminho):
@@ -2083,7 +2115,8 @@ def apagar(caminho):
             os.unlink(caminho)
     except FileNotFoundError:
         return True
-    except OSError:
+    except OSError as e:
+        registro.aviso("limpeza", "apagar_falha", errno=e.errno, dedup="apagar_oserror")
         return False
     return not os.path.lexists(caminho)
 
@@ -2091,10 +2124,15 @@ def apagar(caminho):
 def _medir_com_disponibilidade():
     tamanhos, contagens, disponiveis = {}, {}, {}
     usar_padrao = disponivel is _disponivel_padrao
+    depurar = registro.depurando()
     for c in CATEGORIAS:
+        t0 = time.monotonic() if depurar else 0.0
         if usar_padrao:
             if (fontes.base_nixos() and c.id in FORA_DO_NIXOS) or not _disponivel_estatico(c.id):
                 tamanhos[c.id], contagens[c.id], disponiveis[c.id] = 0, 0, False
+                if depurar:
+                    registro.depurar("limpeza", "medir_cat", cat=c.id, itens=0, bytes=0, disponivel=False,
+                                     ms=int((time.monotonic() - t0) * 1000))
                 continue
             achados = itens(c.id)
             tamanhos[c.id] = sum(i.tamanho for i in achados)
@@ -2105,12 +2143,18 @@ def _medir_com_disponibilidade():
             disponiveis[c.id] = ativa
             if not ativa:
                 tamanhos[c.id], contagens[c.id] = 0, 0
+                if depurar:
+                    registro.depurar("limpeza", "medir_cat", cat=c.id, itens=0, bytes=0, disponivel=False,
+                                     ms=int((time.monotonic() - t0) * 1000))
                 continue
             achados = itens(c.id)
             tamanhos[c.id] = sum(i.tamanho for i in achados)
             contagens[c.id] = len(achados)
             if c.id in JOGOS:
                 disponiveis[c.id] = bool(achados)
+        if depurar:
+            registro.depurar("limpeza", "medir_cat", cat=c.id, itens=contagens[c.id], bytes=tamanhos[c.id],
+                             disponivel=disponiveis[c.id], ms=int((time.monotonic() - t0) * 1000))
     return tamanhos, contagens, disponiveis
 
 
@@ -2152,21 +2196,29 @@ def o_que_saiu(grupos, tamanhos):
 
 def limpar(escolhidos, *, apagados=None):
     """Recebe {categoria: itens mostrados na revisão}. Devolve quantos não puderam ser apagados."""
+    cats = ",".join(sorted(k for k, v in escolhidos.items() if v))
+    registro.info("limpeza", "limpeza_inicio", cats=cats, pkexec=any(escolhidos.get(c) for c in RAIZ))
     pastas = [*sempre_protegidas(), *config.protegidas()]
     if escolhidos.get("sobras") and set(sobras(levantar=True)) - {i.nome for i in escolhidos["sobras"]}:
+        registro.aviso("limpeza", "limpeza_drift", cat="sobras")
         raise NadaApagado("A lista de pacotes mudou desde a revisão. Tente de novo.")
     flatpaks_escolhidos = escolhidos.get("flatpaks") or []
     if escolhidos.get("pacotes") and fontes.base_arch():
         vistos = {c for item in escolhidos["pacotes"] for c in item.caminhos}
         if not vistos or vistos != set(arch.baixados_velhos()):
+            registro.aviso("limpeza", "limpeza_drift", cat="pacotes")
             raise NadaApagado("A lista de pacotes baixados mudou ou não pôde ser conferida. Tente de novo.")
     # A senha vem primeiro: se ela não vier, nada é apagado.
     falha = ""
     restaram = 0
+    itens_qtd = sum(len(escolhidos.get(c.id, ())) for c in CATEGORIAS if not c.raiz and c.id != "flatpaks")
+    pulados_protegidos = 0
+    registro.marcar("limpeza:limpar")
     comando = comando_raiz(set(escolhidos), [i.dados for i in escolhidos.get("snaps", [])])
     if comando:
-        r = rodar(comando, tempo=None)
+        r = rodar(comando, tempo=None, ok=(0, 126))
         if r.returncode == 126:
+            registro.info("limpeza", "limpeza_cancelada")
             raise Cancelado()
         if r.returncode == 127:  # é sempre do pkexec, antes de rodar: o roteiro só sai com 0 ou 1
             raise NadaApagado(resumo_erro(r) + " Nada foi apagado.")
@@ -2179,15 +2231,18 @@ def limpar(escolhidos, *, apagados=None):
             try:
                 tirar_flatpaks(flatpaks_escolhidos, escopos=("system",))
             except NadaApagado as e:
+                registro.aviso("limpeza", "limpeza_flatpak_falha", onde="system", motivo="cancelado")
                 if not comando:
                     raise NadaApagado(f"{e} Nada foi apagado.") from e
                 raise Falha(f"{falha} {e} O resto ficou como estava.".strip()) from e
             except Falha as e:
+                registro.aviso("limpeza", "limpeza_flatpak_falha", onde="system", motivo="falha")
                 falha = f"{falha} {e}".strip()
         if any(i.dados[:1] == ("user",) for i in flatpaks_escolhidos):
             try:
                 tirar_flatpaks(flatpaks_escolhidos, escopos=("user",), conferido=False)
             except Falha as e:
+                registro.aviso("limpeza", "limpeza_flatpak_falha", onde="user", motivo="falha")
                 falha = f"{falha} {e}".strip()
     removidos_externa = {}
     for cat in CATEGORIAS:
@@ -2206,8 +2261,11 @@ def limpar(escolhidos, *, apagados=None):
                         restaram += 1
                     continue
                 if item.dados[:1] == ("editar",):
+                    prot = e_protegido(item.caminhos[0], pastas)
+                    if prot:
+                        pulados_protegidos += 1
                     restaram += (e_remoto(item.caminhos[0])
-                                 or e_protegido(item.caminhos[0], pastas)
+                                 or prot
                                  or not editar(item.dados[1], item.caminhos[0]))
                     continue
                 if item.dados[:1] == ("processos",) and rodando(item.dados[1]):
@@ -2243,7 +2301,9 @@ def limpar(escolhidos, *, apagados=None):
                     continue
                 if cat.id == "dev_cache":
                     def _apagar_um_dev(c):
+                        nonlocal pulados_protegidos
                         if e_protegido(c, pastas):
+                            pulados_protegidos += 1
                             return False
                         base_dev = _dev_cache_base_permitida(c)
                         if base_dev is None or not _dev_cache_seguro(c, base_dev):
@@ -2251,9 +2311,17 @@ def limpar(escolhidos, *, apagados=None):
                         return _apagar_dev_cache(c, base_dev)
                     saiu = (_apagar_um_dev(c) for c in item.caminhos)
                 else:
-                    saiu = (not e_protegido(c, pastas) and apagar(c) for c in item.caminhos)
+                    def _apagar_um(c):
+                        nonlocal pulados_protegidos
+                        if e_protegido(c, pastas):
+                            pulados_protegidos += 1
+                            return False
+                        return apagar(c)
+                    saiu = (_apagar_um(c) for c in item.caminhos)
                 # Na lixeira, a anotação de onde o arquivo estava só sai se ele saiu.
                 restaram += not all(saiu if cat.id == "lixeira" and item.nome != "Restos da lixeira" else list(saiu))
+    registro.info("limpeza", "limpeza_fim", itens_qtd=itens_qtd, removidos_qtd=max(0, itens_qtd - restaram),
+                  restaram=restaram, pulados_protegidos=pulados_protegidos, falha_raiz=bool(falha))
     if falha:
         raise Falha("Os itens do sistema não foram todos limpos. " + falha)
     return restaram

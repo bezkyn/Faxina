@@ -160,12 +160,12 @@ assert antes == listas_do_sistema(), "a busca mexeu na lista do sistema"
 vivo, andou = atualizacoes.rodar_vivo, []
 
 
-def espiar(comando, ler):
+def espiar(comando, ler, **opcoes):
     def ver(linha):
         era = ler(linha)
         print("   ", "*" if era else " ", linha.rstrip())
         return era
-    return vivo(comando, ver)
+    return vivo(comando, ver, **opcoes)
 
 
 atualizacoes.rodar_vivo = espiar

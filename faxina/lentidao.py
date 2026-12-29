@@ -7,7 +7,7 @@ import shutil
 import time
 from dataclasses import dataclass, field
 
-from . import inicio, processos, sistema, verificacao
+from . import inicio, processos, registro, sistema, verificacao
 from .fontes import tamanho_legivel
 from .verificacao import ATENCAO, INFO, Resultado
 
@@ -96,6 +96,18 @@ def avaliar(d):
     if d.disco_antigo:
         achados.append(Resultado("hd", INFO, "O disco parece ser um HD comum",
                                  "É o tipo mais lento de disco. Trocar por um SSD é o que mais costuma acelerar um computador"))
+    if registro.depurando():
+        registro.depurar(
+            "lentidao", "avaliar",
+            cpu_pct=int(d.cpu * 100),
+            mem_livre_pct=int(livre * 100),
+            swap_usada_pct=int(d.troca[0] / d.troca[1] * 100) if d.troca[1] else 0,
+            espera_disco=round(d.espera_disco, 1),
+            disco_antigo=d.disco_antigo,
+            ao_iniciar=d.ao_iniciar,
+            ligado_dias=int(d.ligado // 86400),
+            ids=",".join("cpu" if r.id.startswith("cpu-") else r.id for r in achados),
+        )
     return sorted(achados, key=lambda r: r.estado != ATENCAO)
 
 

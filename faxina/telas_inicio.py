@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import time
 
-from . import atualizacoes, fontes, historico, limpeza, sistema, verificacao
+from . import atualizacoes, fontes, historico, limpeza, registro, sistema, verificacao
 from .base import Adw, Barra, GLib, Gtk, coluna, em_segundo_plano, esc, linhas, lista, pagina, texto
 from .tela_lentidao import Lentidao
 from .tela_novaversao import NovaVersao
@@ -16,12 +16,19 @@ ICONES = {verificacao.BOM: ("ph-check-circle-fill-symbolic", "bom"), verificacao
 ORDEM = {verificacao.ATENCAO: 0, verificacao.ESPERA: 1, verificacao.INFO: 2, verificacao.BOM: 3}
 
 def reiniciar(janela):
+    def lancar(cmd):
+        try:
+            subprocess.Popen(cmd, start_new_session=True)
+        except OSError as e:
+            registro.erro("inicio", "reiniciar_falhou", cmd=registro.sanitizar_cmd(cmd), exc=e)
+            janela.mostrar_erro("Não deu para reiniciar", "Tente reiniciar pelo menu do sistema.", anotar=False)
+
     if shutil.which("gnome-session-quit"):
         # A própria janela do sistema confirma e avisa sobre programas abertos.
-        subprocess.Popen(["gnome-session-quit", "--reboot"], start_new_session=True)
+        lancar(["gnome-session-quit", "--reboot"])
     else:
         janela.perguntar("Reiniciar agora?", "Salve o que estiver fazendo antes.", "Reiniciar",
-                         lambda: subprocess.Popen(["systemctl", "reboot"], start_new_session=True))
+                         lambda: lancar(["systemctl", "reboot"]))
 
 
 class VisaoGeral(Adw.Bin):
@@ -113,7 +120,7 @@ class VisaoGeral(Adw.Bin):
             self.lendo = False
             self.botao.set_sensitive(True)
             if erro:
-                self.janela.anotar(erro)
+                self.janela.anotar(erro, origem="visao")
                 self.titulo.set_label("Não deu para verificar")
                 self.frase.set_label("Tente de novo daqui a pouco")
                 return
@@ -271,10 +278,10 @@ class Atualizacoes(Adw.Bin):
             self.lendo = False
             self.de_novo.set_sensitive(True)
             if erro:
-                self.janela.anotar(erro)
+                self.janela.anotar(erro, origem="atualizacoes")
                 busca = atualizacoes.Busca(erros=[str(erro)])
             for e in busca.erros:
-                self.janela.anotar(e)
+                self.janela.anotar(e, origem="atualizacoes")
             self.busca = busca
             self.mostrar()
             self.janela.telas["visao"].receber("atualizacoes", verificacao.de_atualizacoes(busca))

@@ -9,7 +9,7 @@ import signal
 import time
 from dataclasses import dataclass, field
 
-from . import nix
+from . import nix, registro
 from .fontes import aparece_no_menu, ler_desktop
 
 # Encerrar um destes derruba a sessão, o som ou o próprio Faxina.
@@ -225,4 +225,5 @@ def encerrar(pids, forcar=False, espera=4.0):
     limite = time.monotonic() + espera
     while (restam := vivos(pids)) and time.monotonic() < limite:
         time.sleep(0.1)
+    registro.info("processos", "encerrar", forcar=bool(forcar), pids=len(pids), restam=len(restam), espera_s=espera)
     return restam

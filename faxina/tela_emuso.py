@@ -72,7 +72,7 @@ class EmUso(Gtk.Box):
     def mostrar(self, retrato, erro):
         self.lendo = False
         if erro:
-            self.janela.anotar(erro)
+            self.janela.anotar(erro, origem="emuso", dedup="emuso_ler")
             self.estado.set_label("Não deu para olhar agora.")
             self.estado.set_visible(True)
             return

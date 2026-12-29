@@ -12,7 +12,7 @@ Que bom! E não precisa saber programar.
 
 ## Para mexer no código
 
-O [guia de desenvolvimento](docs/desenvolver.md) mostra como rodar e como tudo está organizado. Em resumo:
+O [guia de desenvolvimento](docs/desenvolver.md) mostra como rodar e como tudo está organizado. Para adicionar logs ou anexar registros de depuração em bugs, veja o [guia de logs](docs/logs.md). Em resumo:
 
 1. Faça uma cópia do projeto (fork) e crie uma ramificação.
 2. Mude o que precisa e rode `python3 testes/teste_fontes.py`.

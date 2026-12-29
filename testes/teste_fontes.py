@@ -23,7 +23,7 @@ from unittest import mock
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-from faxina import appimage, arch, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, instalador, lembrete, lentidao, limpeza, mapa, maquina, metadados, navegadores, nix, novaversao, orfas, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
+from faxina import appimage, arch, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, instalador, lembrete, lentidao, limpeza, mapa, maquina, metadados, navegadores, nix, novaversao, orfas, processos, registro, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
 
 
 def resposta(codigo=0, saida="", erro=""):
@@ -5511,7 +5511,7 @@ class PacotesOrfaos(unittest.TestCase):
             def falso_sem_uso(levantar=False):
                 return [(o, r, "N", "1", 10) for o, r in sorted(estado_fp)]
 
-            def falso_rodar_fp(cmd, tempo=None):
+            def falso_rodar_fp(cmd, tempo=None, **_):
                 chamadas_fp.append(cmd)
                 if "--system" in cmd:
                     estado_fp.discard(("system", "org.s.P/x86_64/1"))
@@ -7015,6 +7015,540 @@ class LojaDescartavel(unittest.TestCase):
         nossa = set(nix.retratar().podem_sair)
         dele = self.nix("--gc", "--print-dead").split()
         self.assertEqual(nossa, set(dele))
+
+
+class TestesRegistro(unittest.TestCase):
+    def setUp(self):
+        self.t = tempfile.mkdtemp(prefix="faxina-reg-")
+        self.logs = os.path.join(self.t, "faxina", "logs")
+        registro.desligar()
+
+    def tearDown(self):
+        registro.desligar()
+        shutil.rmtree(self.t, ignore_errors=True)
+
+    def _ler_ativo(self):
+        with open(registro.caminho_atual(), encoding="utf-8") as arq:
+            return arq.read()
+
+    def test_permissoes_e_retencao_cinco_sessoes_e_lembrete_separado(self):
+        caminhos = []
+        for _ in range(7):
+            c = registro.iniciar_sessao(prefixo="sessao", limite=5, pasta=self.logs, nivel=registro.INFO)
+            caminhos.append(c)
+            registro.encerrar(0)
+        restantes = sorted(n for n in os.listdir(self.logs) if n.startswith("sessao-"))
+        self.assertEqual(len(restantes), 5)
+        self.assertEqual(os.path.basename(caminhos[-1]), restantes[-1])
+        self.assertEqual(os.stat(self.logs).st_mode & 0o777, 0o700)
+        self.assertEqual(os.stat(caminhos[-1]).st_mode & 0o777, 0o600)
+        # Execuções do lembrete não expulsam sessões interativas.
+        for _ in range(4):
+            registro.iniciar_sessao(prefixo="lembrete", limite=2, pasta=self.logs, nivel=registro.INFO)
+            registro.encerrar(0)
+        self.assertEqual(len([n for n in os.listdir(self.logs) if n.startswith("sessao-")]), 5)
+        self.assertEqual(len([n for n in os.listdir(self.logs) if n.startswith("lembrete-")]), 2)
+
+    def test_colisao_mesmo_segundo_tenta_sufixo_seq(self):
+        with mock.patch.object(registro.time, "strftime", return_value="20261228-120000"):
+            c1 = registro.iniciar_sessao(prefixo="sessao", limite=5, pasta=self.logs)
+            c2 = registro.iniciar_sessao(prefixo="sessao", limite=5, pasta=self.logs)
+        self.assertTrue(c1 and c2)
+        self.assertNotEqual(c1, c2)
+        self.assertTrue(registro.ativo())
+
+    def test_poda_nunca_remove_sessao_ativa_com_mtime_antigo(self):
+        for i in range(6):
+            c = registro.iniciar_sessao(prefixo="sessao", limite=5, pasta=self.logs)
+            if i < 5:
+                registro.encerrar(0)
+            else:
+                os.utime(c, (1000, 1000))
+                ativo = c
+        self.assertTrue(os.path.exists(ativo))
+        # Mesmo em nova abertura, a sessão recém-criada fica preservada.
+        with mock.patch.object(registro.time, "strftime", return_value="20200101-000000"):
+            nova = registro.iniciar_sessao(prefixo="sessao", limite=5, pasta=self.logs)
+        self.assertTrue(os.path.exists(nova))
+
+    def test_xdg_state_home_relativo_ignorado(self):
+        with mock.patch.dict(os.environ, {"HOME": self.t, "XDG_STATE_HOME": "relativo/logs"}):
+            self.assertEqual(registro.pasta_logs(), os.path.join(self.t, ".local", "state", "faxina", "logs"))
+        with mock.patch.dict(os.environ, {"HOME": self.t, "XDG_STATE_HOME": self.t + "/estado"}):
+            self.assertEqual(registro.pasta_logs(), os.path.join(self.t, "estado", "faxina", "logs"))
+
+    def test_symlink_no_diretorio_rejeitado_sem_excecao(self):
+        alvo = os.path.join(self.t, "real")
+        os.makedirs(alvo)
+        falso_faxina = os.path.join(self.t, "base", "faxina")
+        os.makedirs(os.path.dirname(falso_faxina))
+        os.symlink(alvo, falso_faxina)
+        c = registro.iniciar_sessao(prefixo="sessao", pasta=os.path.join(falso_faxina, "logs"))
+        self.assertEqual(c, "")
+        self.assertFalse(registro.ativo())
+        self.assertEqual(os.listdir(alvo), [])
+
+    def test_redacao_privacidade_e_scripts_e_credenciais(self):
+        real_home = os.path.join(self.t, "home_real")
+        link_home = os.path.join(self.t, "home_link")
+        os.makedirs(real_home)
+        os.symlink(real_home, link_home)
+        with mock.patch.dict(os.environ, {"HOME": link_home}):
+            registro._mods = None  # recalcula regexes para o HOME de teste
+            try:
+                amostra = (
+                    f"{link_home}/Documentos/ImpostoRenda.pdf "
+                    f"{link_home}/sub dir/NotaPrivada.txt "
+                    f"'{link_home}/Meus Docs/Planilha Secreta.xlsx' "
+                    f"file://{quote(real_home)}/Fotos/Ferias%20Segredo.jpg "
+                    "/run/media/ana/PenDrive/Privado.txt "
+                    "/run/user/1000/segredo.sock "
+                    "https://alice:senha123@repo.exemplo/a?token=abc123&sig=xyz "
+                    "Authorization: Bearer eyJ0eXAiOiJKV1Q "
+                    "--password=minhasenha"
+                )
+                saida = registro.sanitizar_texto(amostra, limite=2048)
+                for vazado in ("ImpostoRenda", "NotaPrivada", "sub dir", "Meus Docs", "Planilha Secreta", "Ferias", "Segredo", "PenDrive", "Privado", "senha123", "alice:", "abc123", "xyz", "eyJ0eXAi", "minhasenha", "/run/media/ana"):
+                    self.assertNotIn(vazado, saida)
+                self.assertIn(".pdf", saida)
+                self.assertIn(".txt", saida)
+                self.assertIn(".xlsx", saida)
+                self.assertIn(".jpg", saida)
+                cmd = registro.sanitizar_cmd(["pkexec", "/bin/sh", "-c", "echo segredo_super_longo", "--token", "tok999", "--bypass-check"], rotulo="limpeza")
+                self.assertNotIn("segredo_super_longo", cmd)
+                self.assertNotIn("tok999", cmd)
+                self.assertIn("script:limpeza:", cmd)
+                self.assertIn("--bypass-check", cmd)
+            finally:
+                registro._mods = None
+
+    def test_logfmt_escapa_controle_ansi_bidi_e_surrogates(self):
+        registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+        registro.info("teste", "escape", msg="a b=c \"d\" \\e\r\n\t\x1b[31m\u202efake\udc80\u2028z")
+        registro.encerrar(0)
+        texto = self._ler_ativo()
+        linhas = texto.splitlines()
+        self.assertEqual(len(linhas), 3)
+        linha = linhas[1]
+        for proibido in ("\r", "\t", "\x1b", "\u202e", "\u2028"):
+            self.assertNotIn(proibido, linha)
+        self.assertIn("\\n", linha)
+        self.assertIn("\\u001b", linha)
+        self.assertIn("\\u202e", linha)
+        self.assertIn("\\udc80", linha)
+
+    def test_preslice_e_extrair_erro_preserva_linha_fatal_e_fallback_stdout(self):
+        gigante = ("I: linha normal de progresso\n" * 400000) + "E: Unmet dependencies detected\n"
+        self.assertGreater(len(gigante), 10_000_000)
+        extraido = registro.extrair_erro(stderr=gigante)
+        self.assertIn("Unmet dependencies detected", extraido)
+        self.assertLessEqual(len(extraido), 1024)
+        fb = registro.extrair_erro(stderr="W: aviso inocente\n", stdout="ERROR: disco cheio no espelho\n")
+        self.assertIn("disco cheio no espelho", fb)
+
+    def test_classificar_pkexec_real_vs_sintetico(self):
+        self.assertEqual(registro.classificar_pkexec(0), "ok")
+        self.assertEqual(registro.classificar_pkexec(126, "Error executing command as another user: Request dismissed"), "cancelado")
+        self.assertEqual(registro.classificar_pkexec(127, "Error executing command as another user: Not authorized"), "negado")
+        self.assertEqual(registro.classificar_pkexec(127, "No authentication agent found."), "sem_agente")
+        self.assertEqual(registro.classificar_pkexec(127, "pkexec must be setuid root"), "erro_polkit")
+        self.assertEqual(registro.classificar_pkexec(127, "pkexec não está instalado", sintetico=True), "ausente")
+        self.assertEqual(registro.classificar_pkexec(124, "demorou", sintetico=True), "timeout")
+        self.assertEqual(registro.classificar_pkexec(1, "erro qualquer"), "falha")
+
+    def test_dedup_permite_escalonamento_e_despeja_suprimidos(self):
+        registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.AVISO)
+        for _ in range(10):
+            registro.aviso("emuso", "ler_falhou", exc=PermissionError(13, "sem permissao"), dedup="emuso_ler")
+        # Causa diferente não é suprimida.
+        registro.aviso("emuso", "ler_falhou", exc=TimeoutError("lento"), dedup="emuso_ler")
+        # Nível superior não é suprimido.
+        registro.erro("emuso", "ler_falhou", exc=PermissionError(13, "sem permissao"), dedup="emuso_ler")
+        registro.encerrar(0)
+        texto = self._ler_ativo()
+        self.assertIn("suprimidos=9", texto)
+        self.assertEqual(texto.count("ler_falhou "), 3)
+
+    def test_teto_max_bytes_e_enospc_e_epipe_stderr(self):
+        c = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+        with mock.patch.object(registro, "MAX_BYTES", 512):
+            for i in range(50):
+                registro.info("t", "carga", msg="x" * 100, i=i)
+        registro.encerrar(0)
+        self.assertLessEqual(os.path.getsize(c), 512)
+        # ENOSPC suspende sem exceção.
+        registro.desligar()
+        registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+        with mock.patch.object(registro.os, "write", side_effect=OSError(28, "No space left")):
+            registro.erro("t", "disco_cheio")
+        self.assertFalse(registro.ativo())
+        # EPIPE em stderr não desliga o arquivo.
+        registro.desligar()
+        c2 = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO, espelhar_stderr=True)
+
+        class StderrQuebrado:
+            def write(self, _):
+                raise BrokenPipeError(32, "Broken pipe")
+
+            def flush(self):
+                raise BrokenPipeError(32, "Broken pipe")
+
+        with mock.patch.object(registro.sys, "stderr", StderrQuebrado()):
+            registro.info("t", "apos_epipe")
+        registro.encerrar(0)
+        self.assertTrue(os.path.exists(c2))
+        with open(c2, encoding="utf-8") as arq:
+            self.assertIn("apos_epipe", arq.read())
+
+    def test_concorrencia_sem_deadlock_e_linhas_inteiras(self):
+        registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+
+        def trabalhador(tid):
+            for i in range(40):
+                registro.info("thr", "ev", tid=tid, i=i)
+
+        threads = [threading.Thread(target=trabalhador, args=(t,)) for t in range(12)]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join(timeout=5)
+            self.assertFalse(th.is_alive())
+        registro.encerrar(0)
+        linhas = self._ler_ativo().splitlines()
+        self.assertEqual(len(linhas), 12 * 40 + 2)
+        self.assertTrue(all(x.startswith("20") and " thr ev " in x for x in linhas[1:-1]))
+
+    def test_rodar_ok_esperado_nao_emite_aviso(self):
+        registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.AVISO)
+        with mock.patch.object(f.subprocess, "run", return_value=resposta(100, "pkg 2.0\n")):
+            r = f.rodar(["dnf5", "check-upgrade"], ok=(0, 100))
+        self.assertEqual(r.returncode, 100)
+        registro.encerrar(0)
+        self.assertNotIn("cmd_falhou", self._ler_ativo())
+
+    def test_resumo_arquivo_breadcrumbs_e_appimage_sem_exec(self):
+        home = os.path.join(self.t, "home")
+        data = os.path.join(home, ".local", "share")
+        apps_dir = os.path.join(home, "Apps")
+        os.makedirs(apps_dir)
+        os.makedirs(data)
+        app_bin = os.path.join(apps_dir, "Segredo.AppImage")
+        gravar(app_bin, "#!/bin/sh\necho ok\n")
+        os.chmod(app_bin, 0o755)
+        res = registro.resumo_arquivo(app_bin)
+        self.assertEqual(res["modo"], "0o755")
+        self.assertTrue(res["exec"])
+        self.assertNotIn("Segredo", str(res))
+        self.assertIn("erro", registro.resumo_arquivo(os.path.join(apps_dir, "nao_existe")))
+
+        with mock.patch.dict(os.environ, {"HOME": home, "XDG_DATA_HOME": data}):
+            registro._mods = None
+            registro.desligar()
+            c = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+            app = f.App(tipo=f.APPIMAGE, id=app_bin, nome="Segredo", tamanho=os.path.getsize(app_bin), atalhos=[])
+            bk = backups.criar(app, outros=(), apagar_dados=False, sobras=())
+            # 50 breadcrumbs consecutivos não expulsam `backups:criar:appimage`.
+            for _ in range(50):
+                registro.marcar("limpeza:apagar")
+            # Simula perda de +x no inode compartilhado antes de restaurar.
+            os.chmod(app_bin, 0o600)
+            os.unlink(app_bin)
+            backups.restaurar(bk)
+            registro.encerrar(0)
+            with open(c, encoding="utf-8") as arq:
+                txt = arq.read()
+            self.assertNotIn("Segredo", txt)
+            self.assertIn("appimage_guardado", txt)
+            self.assertIn("via=hardlink", txt)
+            self.assertIn("appimage_sem_exec", txt)
+            self.assertIn("modo_dest=0o600", txt)
+            self.assertIn("backups:criar:appimage", txt)
+            self.assertIn("limpeza:apagar", txt)
+            self.assertIn("backups:restaurar:appimage", txt)
+            registro._mods = None
+
+    def test_instalar_glib_aceita_quatro_args_e_formata_campos(self):
+        script = (
+            "import os, sys\n"
+            "from gi.repository import GLib\n"
+            "sys.path.insert(0, os.getcwd())\n"
+            "from faxina import registro\n"
+            "pasta = sys.argv[1]\n"
+            "home = sys.argv[2]\n"
+            "os.environ['HOME'] = home\n"
+            "registro._mods = None\n"
+            "caminho = registro.iniciar_sessao(prefixo='autoteste', limite=2, pasta=pasta, nivel=registro.DEPURAR)\n"
+            "segredo = os.path.join(home, 'segredo.txt')\n"
+            "GLib.log_variant('FaxinaTeste', GLib.LogLevelFlags.LEVEL_WARNING, "
+            "GLib.Variant('a{sv}', {'MESSAGE': GLib.Variant('s', f'falhou em {segredo}')}))\n"
+            "registro.encerrar(0)\n"
+            "print(caminho)\n"
+        )
+        home = os.path.join(self.t, "home_glib")
+        os.makedirs(home, exist_ok=True)
+        raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        r = subprocess.run(
+            [sys.executable, "-c", script, self.logs, home],
+            cwd=raiz, capture_output=True, text=True, timeout=15, check=False,
+        )
+        if r.returncode != 0 and "No module named 'gi'" in r.stderr:
+            self.skipTest("PyGObject indisponível")
+        self.assertEqual(r.returncode, 0, msg=r.stderr)
+        self.assertNotIn("TypeError", r.stderr)
+        caminho = r.stdout.strip().splitlines()[-1]
+        with open(caminho, encoding="utf-8") as arq:
+            txt = arq.read()
+        self.assertIn("FaxinaTeste-WARNING", txt)
+        self.assertIn("falhou em", txt)
+        self.assertNotIn("segredo.txt", txt)
+
+    def test_redacao_avancada_cmd_preslice_e_unicode(self):
+        with mock.patch.dict(os.environ, {"HOME": "/home/vitima"}):
+            registro._mods = None
+            for inp, seg in (
+                ("erro /home/vitima/Minha Pasta Secreta/imposto_2026.pdf", "imposto_2026.pdf"),
+                ("open /home/vitima/my secret file.txt", "secret file"),
+                ("https://api.example.com?access_token=SEC1", "SEC1"),
+                ("https://api.example.com?client_secret=SEC2", "SEC2"),
+                ("https://api.example.com?refresh_token=SEC3", "SEC3"),
+                ("api-key=SEC4", "SEC4"),
+                ('{"password": "SEC5"}', "SEC5"),
+                ("Authorization: Basic SEC6", "SEC6"),
+                ("X-API-Key: SEC7", "SEC7"),
+                ("https://user:p@ssword@example.com/repo", "ssword"),
+                ("%2Fhome%2Fvitima%2Fseg_pct.txt", "seg_pct"),
+                ("%252fhome%252fvitima%252fseg_dbl.txt", "seg_dbl"),
+                ("/home//vitima/seg_slash.txt", "seg_slash"),
+                ("X" * 4000 + "/home/vitima/pasta_sigilosa/banco.kdbx" + "Y" * 14300, "banco.kdbx"),
+            ):
+                out = registro.sanitizar_texto(inp, limite=0)
+                self.assertNotIn(seg, out, f"vazou {seg!r} em {out!r}")
+
+            for args, seg in (
+                (["pkexec", "/bin/sh", "-ec", "echo S1"], "echo S1"),
+                (["pkexec", "/bin/sh", "-e", "-c", "echo S2"], "echo S2"),
+                (["/bin/bash", "-lc", "echo S3"], "echo S3"),
+                (["curl", "-pSEG_P", "https://example.com"], "SEG_P"),
+                (["curl", "--passwd", "SEG_PW", "https://example.com"], "SEG_PW"),
+                (["curl", "--key", "SEG_K", "https://example.com"], "SEG_K"),
+                (["curl", "--sig", "SEG_S", "https://example.com"], "SEG_S"),
+                (["pkexec", "env", "MY_TOKEN=SEG_ENV", "/usr/bin/true"], "SEG_ENV"),
+                ([b"pkexec", b"/bin/sh", b"-c", b"echo SEG_B"], "SEG_B"),
+                ("pkexec /bin/sh -c 'echo SEG_STR'", "SEG_STR"),
+            ):
+                out = registro.sanitizar_cmd(args)
+                self.assertNotIn(seg, out, f"cmd vazou {seg!r} em {out!r}")
+
+            # `_formatar_linha` também sanitiza e limita `cmd` e deduplica chaves colidentes.
+            linha = registro._formatar_linha(
+                registro.INFO, "t", "e",
+                {"cmd": "/home/vitima/seg.txt token=TOK " + "Z" * 3000, "foo-bar": "1", "foo_bar": "2"},
+            )
+            self.assertNotIn("seg.txt", linha)
+            self.assertNotIn("TOK", linha)
+            self.assertIn("foo_bar=1 foo_bar_2=2", linha)
+            self.assertLessEqual(len(linha), 1300)
+
+            # `re_ext` não deixa `\n` vazar e `limite` limita bytes escapados (`\x00` -> `\u0000`).
+            self.assertNotIn("\n", registro._redigir_bruto("/home/vitima/doc.txt\n", "~"))
+            esc_nul = registro._escapar_valor(registro.sanitizar_texto("\x00" * 1024, limite=registro.MAX_CAMPO_ERR))
+            self.assertLessEqual(len(esc_nul.encode("utf-8")), registro.MAX_CAMPO_ERR + 2)
+            # C1, BiDi isolates/embeddings e controles invisíveis são escapados (mata mutante M4).
+            for cp in (0x7F, 0x85, 0x9F, 0x061C, 0x180E, 0x200B, 0x202A, 0x202E, 0x2060, 0x2066, 0x2069, 0xFEFF):
+                self.assertIn(f"\\u{cp:04x}", registro._escapar_valor(chr(cp)))
+
+        # Cache de `$HOME` invalida se `$HOME` mudar.
+        with mock.patch.dict(os.environ, {"HOME": "/home/outro"}):
+            self.assertNotIn("secreto.txt", registro.sanitizar_texto("/home/outro/secreto.txt"))
+        registro._mods = None
+
+    def test_hooks_dedup_concorrencia_e_mutantes_criticos(self):
+        # Mata M1/M2: rejeita st_uid estrangeiro no diretório pai e em logs/.
+        for target_idx in (0, 1):
+            base_st = os.path.join(self.t, f"uid_{target_idx}")
+            os.makedirs(os.path.join(base_st, "faxina", "logs"), mode=0o700, exist_ok=True)
+            os.chmod(base_st, 0o700)
+            os.chmod(os.path.join(base_st, "faxina"), 0o700)
+            chamadas = [0]
+            orig_fstat = os.fstat
+
+            def fake_fstat(fd, _idx=target_idx, _c=chamadas, _orig=orig_fstat):
+                st = _orig(fd)
+                pos = _c[0]
+                _c[0] += 1
+                if pos == _idx + 1:
+                    return mock.Mock(st_uid=os.getuid() + 1, st_mode=st.st_mode, st_gid=st.st_gid)
+                return st
+
+            with mock.patch("os.fstat", side_effect=fake_fstat):
+                self.assertEqual(registro.iniciar_sessao(pasta=os.path.join(base_st, "faxina", "logs")), "")
+            registro.desligar()
+
+        # Mata M3: `faulthandler.disable()` é chamado ANTES de `os.close(fd)`.
+        ordem = []
+        os.makedirs(self.logs, mode=0o700, exist_ok=True)
+        os.chmod(os.path.dirname(self.logs), 0o700)
+        os.chmod(self.logs, 0o700)
+        registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO, usar_faulthandler=True)
+        with mock.patch("faulthandler.disable", side_effect=lambda: ordem.append("disable")), \
+             mock.patch("os.close", side_effect=lambda _fd: ordem.append("close")):
+            registro.encerrar(0)
+        self.assertEqual(ordem[:2], ["disable", "close"])
+
+        # Mata M5: despeja `suprimidos=N` quando `CAP_DEDUP` sofre evicção.
+        c = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.AVISO)
+        for _ in range(3):
+            registro.aviso("evict", "e0", dedup="e0")
+        for i in range(1, registro.CAP_DEDUP + 2):
+            registro.aviso("evict", f"e{i}", dedup=f"e{i}")
+        with open(c, encoding="utf-8") as arq:
+            self.assertIn("e0_suprimidos suprimidos=2", arq.read())
+        registro.desligar()
+
+        # Mata M6: guarda de reentrância `_tls.em_log` bloqueia recursão.
+        c = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+        registro._tls.em_log = True
+        try:
+            registro.info("reent", "nao_deve_gravar")
+        finally:
+            registro._tls.em_log = False
+        registro.encerrar(0)
+        with open(c, encoding="utf-8") as arq:
+            self.assertNotIn("nao_deve_gravar", arq.read())
+
+        # `dedup=` distinto, `marcar` exato, `prefixo` traversal, dígitos Unicode e `resumo_arquivo` seguro.
+        c = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+        registro.aviso("ui", "erro_exibido", dedup="ui:A", titulo="Falha A")
+        registro.aviso("ui", "erro_exibido", dedup="ui:B", titulo="Falha B")
+        registro.aviso("atualizacoes", "busca_erro", origem_pm="apt", rc=1)
+        registro.aviso("atualizacoes", "busca_erro", origem_pm="flatpak", rc=1)
+        registro.marcar("foo:bar")
+        registro.marcar("bar")
+        registro.marcar(123)
+        self.assertEqual(len(registro._passos), 3)
+        self.assertEqual(registro.iniciar_sessao(prefixo="../esc", pasta=self.logs), "")
+        self.assertFalse(registro.ativo())
+        self.assertEqual(registro.caminho_atual(), "")
+        registro.desligar()
+
+        with open(c, encoding="utf-8") as arq:
+            txt = arq.read()
+        self.assertIn("Falha A", txt)
+        self.assertIn("Falha B", txt)
+        self.assertIn("origem_pm=apt", txt)
+        self.assertIn("origem_pm=flatpak", txt)
+        self.assertIn("erro", registro.resumo_arquivo(None))
+        self.assertIn("erro", registro.resumo_arquivo("a\x00b"))
+
+        with open(os.path.join(self.logs, "sessao-20261228-225022-30-².log"), "w", encoding="utf-8"):
+            pass
+        self.assertTrue(registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO))
+        registro.desligar()
+
+    def test_rodada2_redos_meia_noite_autoabrir_e_redacao(self):
+        import threading
+        import time
+
+        # 1. ReDoS fix em `re_home` com 64 KiB de `/` puro (< 500 ms; antes ~1951 ms).
+        with mock.patch.dict(os.environ, {"HOME": "/home/vitima"}):
+            registro._mods = None
+            t0 = time.monotonic()
+            registro.sanitizar_texto("/" * 65536, limite=0)
+            self.assertLess(time.monotonic() - t0, 0.5)
+
+            # 2. `anonimizar_caminho` com 5+ espaços e aspas internas; JSON/YAML/Token/shell `-o`/`--long`/`env -S`.
+            self.assertNotIn("segredo.kdbx", registro.anonimizar_caminho("/home/vitima/a b c d e f/segredo.kdbx"))
+            self.assertNotIn("planilha.pdf", registro.anonimizar_caminho("/home/vitima/it's \"vip\"/planilha.pdf"))
+            for inp, seg in (
+                ('{"password": "abc\\"SUPERSECRET_TAIL"}', "SUPERSECRET_TAIL"),
+                ("{'password': 'SINGLE_SECRET'}", "SINGLE_SECRET"),
+                ("password: YAML_SECRET", "YAML_SECRET"),
+                ("Authorization: Token PAT_SECRET", "PAT_SECRET"),
+                ("https://example.com?email=alice@domain.com", ""),
+            ):
+                out = registro.sanitizar_texto(inp)
+                if seg:
+                    self.assertNotIn(seg, out, f"vazou {seg!r} em {out!r}")
+                else:
+                    self.assertIn("alice@domain.com", out)
+            # Não redige falso-positivo `monkey=` nem `hotkey=`.
+            self.assertEqual(registro.sanitizar_texto("monkey=123 hotkey=Ctrl+C"), "monkey=123 hotkey=Ctrl+C")
+
+            for cmd, seg in (
+                (["/bin/sh", "-o", "pipefail", "-c", "echo OPT_O_SEC"], "OPT_O_SEC"),
+                (["/bin/bash", "--noprofile", "--norc", "-c", "echo LONG_SEC"], "LONG_SEC"),
+                (["env", "-S", "sh -c 'echo ENV_S_SEC'"], "ENV_S_SEC"),
+                ("sh -c 'line1\nLINE2_SEC'", "LINE2_SEC"),
+                ("tool -pSTR_P_SEC --ok", "STR_P_SEC"),
+                (["pkexec", "/usr/bin/env", "-i", "MY_CRED=CRED_VAL", "/bin/sh", "-c", "echo X"], "CRED_VAL"),
+            ):
+                self.assertNotIn(seg, registro.sanitizar_cmd(cmd))
+
+            # `_pre_fatiar` com `$HOME` percent-encoded e segredo atravessando a fronteira.
+            for seg_in, seg_chk in (
+                ("X" * 4000 + "%2Fhome%2Fvitima%2Fdoc%2Fpct_seg.kdbx" + "Y" * 14300, "pct_seg.kdbx"),
+                ("X" * 4000 + "password=SPLIT_SECRET_123456" + "Y" * 14330, "SPLIT_SECRET_123456"),
+            ):
+                self.assertNotIn(seg_chk, registro.sanitizar_texto(seg_in, limite=0))
+        registro._mods = None
+
+        # 3. Virada da meia-noite UTC e nomes legados em `_chave_ordenacao`.
+        k_ontem = registro._chave_ordenacao("sessao-20261227-235959-10-0.log", 100)
+        k_hoje = registro._chave_ordenacao("sessao-20261228-000001-10-0.log", 200)
+        k_legado = registro._chave_ordenacao("sessao-legacy.log", 9999999999999)
+        self.assertLess(k_legado, k_ontem)
+        self.assertLess(k_ontem, k_hoje)
+
+        # 4. Discriminador não-hashable em `AVISO` não derruba o registro.
+        os.makedirs(self.logs, mode=0o700, exist_ok=True)
+        os.chmod(os.path.dirname(self.logs), 0o700)
+        os.chmod(self.logs, 0o700)
+        c = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.AVISO)
+        registro.aviso("t", "unhash_dict", classe={"a": 1})
+        registro.aviso("t", "unhash_list", motivo=["a", "b"])
+        # 5. Falha em `iniciar_sessao()` despeja `suprimidos` e limpa `_passos` e `_dedup`.
+        registro.aviso("t", "rep", dedup="rep")
+        registro.aviso("t", "rep", dedup="rep")
+        registro.marcar("passo_velho")
+        self.assertEqual(registro.iniciar_sessao(prefixo="../esc", pasta=self.logs), "")
+        self.assertEqual(len(registro._passos), 0)
+        self.assertEqual(len(registro._dedup), 0)
+        with open(c, encoding="utf-8") as arq:
+            txt = arq.read()
+        self.assertIn("unhash_dict", txt)
+        self.assertIn("unhash_list", txt)
+        self.assertIn("rep_suprimidos suprimidos=1", txt)
+        registro.desligar()
+
+        # 6. `base_dir` (`$XDG_STATE_HOME`) gravável por todos (`0o777`) é rejeitado.
+        bad_base = os.path.join(self.t, "base777")
+        os.makedirs(bad_base, exist_ok=True)
+        os.chmod(bad_base, 0o777)
+        self.assertEqual(registro.iniciar_sessao(pasta=os.path.join(bad_base, "faxina", "logs")), "")
+        registro.desligar()
+
+        # 7. Mata M8: autoabertura concorrente com 8 threads cria exatamente 1 arquivo e grava 8/8 eventos.
+        auto_root = os.path.join(self.t, "auto8")
+        os.mkdir(auto_root, 0o700)
+        auto_logs = os.path.join(auto_root, "faxina", "logs")
+        registro.permitir_autoabertura(True)
+        bar = threading.Barrier(8)
+        with mock.patch.object(registro, "pasta_logs", return_value=auto_logs):
+            def disparar(i):
+                bar.wait()
+                registro.erro("race", "ev", idx=i)
+            threads = [threading.Thread(target=disparar, args=(i,)) for i in range(8)]
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join()
+        registro.encerrar(0)
+        arqs = os.listdir(auto_logs)
+        self.assertEqual(len(arqs), 1)
+        with open(os.path.join(auto_logs, arqs[0]), encoding="utf-8") as arq:
+            txt_auto = arq.read()
+        self.assertEqual(sum(1 for i in range(8) if f"idx={i}" in txt_auto), 8)
+        registro.desligar()
 
 
 if __name__ == "__main__":

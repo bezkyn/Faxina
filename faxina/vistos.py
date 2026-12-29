@@ -8,6 +8,8 @@ import json
 import os
 import time
 
+from . import registro
+
 DURACAO = 7 * 86400
 
 
@@ -24,7 +26,10 @@ def ler():
     try:
         with open(arquivo(), encoding="utf-8") as arq:
             dados = json.load(arq)
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        registro.depurar("vistos", "ler_falhou", exc_tipo=type(e).__name__, errno=getattr(e, "errno", None))
         return None
     return {k: v for k, v in dados.items() if type(v) in (int, float)} if isinstance(dados, dict) else None
 
@@ -44,6 +49,6 @@ def marcar(apps, erros=()):
             with open(arquivo() + ".novo", "w", encoding="utf-8") as arq:
                 json.dump(depois, arq, ensure_ascii=False, indent=0)
             os.replace(arquivo() + ".novo", arquivo())
-        except OSError:
-            pass  # sem a lista não há etiqueta, e o resto funciona igual
+        except OSError as e:
+            registro.depurar("vistos", "marcar_falhou", exc_tipo=type(e).__name__, errno=e.errno)  # sem a lista não há etiqueta, e o resto funciona igual
     return apps, erros

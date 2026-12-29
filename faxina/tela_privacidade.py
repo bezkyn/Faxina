@@ -90,7 +90,7 @@ class Privacidade(Adw.Bin):
         self.lendo = False
         mantidos, achados = resultado or ([], [])
         if erro:
-            self.janela.anotar(erro)
+            self.janela.anotar(erro, origem="privacidade", dedup="privacidade_ler")
             self.estado.set_label("Não foi possível ler os navegadores.")
             return
         if (mantidos, achados) == (self.mantidos, self.atuais) and self.corpo.get_first_child():
@@ -235,7 +235,7 @@ class Privacidade(Adw.Bin):
 
         def mostrar(sites, erro):
             if erro:
-                self.janela.anotar(erro)
+                self.janela.anotar(erro, origem="privacidade")
                 estado.set_label("Não deu para ler os sites.")
                 return
             for site, visitas in sites:
