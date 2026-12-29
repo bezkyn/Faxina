@@ -33,7 +33,7 @@ ITENS = {
     "cache": [_item("org.gimp.GIMP", "Cache do Flatpak", 84 * MB, "~/.var/app/org.gimp.GIMP/cache")],
     "jogos_cache": [_item("Shaders GPU: mesa_shader_cache", "Cache de compilação de shaders (recriável)", 210 * MB, "~/.cache/mesa_shader_cache"),
                     _item("Heronite: thumbs", "Cache do Heronite (recriável)", 48 * MB, "~/.cache/heronite/thumbs")],
-    "jogos_dados": [_item("Steam: prefixo 999999", "Prefixo Wine/Proton sem jogo instalado. Pode conter saves. Vai para a lixeira.", 640 * MB, "~/.local/share/Steam/steamapps/compatdata/999999")],
+    "jogos_dados": [_item("Steam: prefixo 999999", "O jogo não está mais instalado. Pode ter progresso salvo aqui.", 640 * MB, "~/.local/share/Steam/steamapps/compatdata/999999")],
     "pacotes": [_item("firefox", "Versão 146.0", 96 * MB, "/var/cache/apt/archives/firefox_146.0_amd64.deb"),
                 _item("libreoffice-core", "Versão 25.8.3", 74 * MB, "/var/cache/apt/archives/libreoffice-core_25.8.3_amd64.deb")],
     "sobras": [_item("linux-image-6.8.0-79-generic", "Versão 6.8.0-79", 148 * MB, "")],
@@ -70,7 +70,7 @@ def _retrato():
          a(CASA + "/Vídeos/Show de fim de ano.mp4", 1400 * MB, "~/Vídeos")], [])
 
 
-def _item(pasta, nome, n, aviso=mapa.CONFIRA, motivo="", meses=5):
+def _no_mapa(pasta, nome, n, aviso=mapa.CONFIRA, motivo="", meses=5):
     caminho = f"{CASA}/{pasta}/{nome}"
     e_pasta = "." not in nome
     if not motivo:
@@ -80,9 +80,9 @@ def _item(pasta, nome, n, aviso=mapa.CONFIRA, motivo="", meses=5):
 
 def _que_podem_sair(_certezas=None):
     ja_tem = "É o instalador de um programa que você já tem. Se precisar de novo, é só baixar."
-    return [_item("Vídeos", "Férias na praia (cópia).mp4", 8400 * MB, mapa.PODE, "É igualzinho a “Férias na praia.mp4”, que continua na mesma pasta."),
-            _item("Downloads", "blender.deb", 620 * MB, mapa.PODE, ja_tem), _item("Downloads", "gimp.deb", 480 * MB, mapa.PODE, ja_tem),
-            _item("Downloads", "krita.deb", 430 * MB, mapa.PODE, ja_tem)]
+    return [_no_mapa("Vídeos", "Férias na praia (cópia).mp4", 8400 * MB, mapa.PODE, "É igualzinho a “Férias na praia.mp4”, que continua na mesma pasta."),
+            _no_mapa("Downloads", "blender.deb", 620 * MB, mapa.PODE, ja_tem), _no_mapa("Downloads", "gimp.deb", 480 * MB, mapa.PODE, ja_tem),
+            _no_mapa("Downloads", "krita.deb", 430 * MB, mapa.PODE, ja_tem)]
 
 
 def _parte(nome, total, _certezas=None):
@@ -94,12 +94,12 @@ def _parte(nome, total, _certezas=None):
              "sozinho. O que dá para limpar com segurança aparece na tela Limpeza.", "limpeza"),
             ("Memória de reserva", 4 * GB, "O computador usa este espaço quando a memória enche.", ""), ("Programas instalados à parte", 2 * GB, apps, "apps"))]
     if nome == "Vídeos":
-        return [_item(nome, "Filmes", 14200 * MB), _item(nome, "Férias na praia.mp4", 8400 * MB, meses=6), _que_podem_sair()[0], _item(nome, "Gravações de tela", 7800 * MB),
+        return [_no_mapa(nome, "Filmes", 14200 * MB), _no_mapa(nome, "Férias na praia.mp4", 8400 * MB, meses=6), _que_podem_sair()[0], _no_mapa(nome, "Gravações de tela", 7800 * MB),
                 mapa.Item("Itens menores", f"{CASA}/{nome}", 4700 * MB, True, mapa.CONFIRA, "São 37 itens pequenos somados. Abra a pasta para ver um por um."),
-                _item(nome, "Aniversário.mov", 3100 * MB), _item(nome, "Show de fim de ano.mp4", 1400 * MB)]
+                _no_mapa(nome, "Aniversário.mov", 3100 * MB), _no_mapa(nome, "Show de fim de ano.mp4", 1400 * MB)]
     if nome == "Downloads":
-        return [_item(nome, "linux.iso", 3600 * MB), _item(nome, "fotos-celular.zip", 2200 * MB), *_que_podem_sair()[1:], _item(nome, "Trabalho", 900 * MB)]
-    return [_item(nome, "Família", total // 2), _item(nome, "Antigos", total // 3), _item(nome, "Diversos", total // 6)]
+        return [_no_mapa(nome, "linux.iso", 3600 * MB), _no_mapa(nome, "fotos-celular.zip", 2200 * MB), *_que_podem_sair()[1:], _no_mapa(nome, "Trabalho", 900 * MB)]
+    return [_no_mapa(nome, "Família", total // 2), _no_mapa(nome, "Antigos", total // 3), _no_mapa(nome, "Diversos", total // 6)]
 
 
 def _navegadores():

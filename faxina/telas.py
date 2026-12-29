@@ -240,7 +240,7 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
     tela.set_content(pagina(tudo, 512))
 
     pe = coluna(12, margin_top=12, margin_bottom=16, margin_start=24, margin_end=24)
-    pe.append(texto(aviso, "apoio", wrap=True, justify=Gtk.Justification.CENTER))
+    pe.append(texto(aviso, "apoio", wrap=True, max_width_chars=54, justify=Gtk.Justification.CENTER))  # sem o limite, a segunda linha empurra os botões para fora
     botoes = Gtk.Box(spacing=10, homogeneous=True)
     cancelar = Gtk.Button(label="Cancelar", css_classes=["adicionar"])
     cancelar.connect("clicked", lambda *_: dialogo.close())

@@ -1066,7 +1066,7 @@ def itens_prefixos_orfaos():
         nome_app, tipo_app = metadados.get(appid, ("", ""))
         if _eh_prefixo_proton(nome_app, tipo_app):
             continue
-        detalhe = "Prefixo Wine/Proton sem jogo instalado. Pode conter saves. Vai para a lixeira."
+        detalhe = "O jogo não está mais instalado. Pode ter progresso salvo aqui."
         if steam_ativo:
             detalhe += f" {steam_ativo}"
         achados.append(
