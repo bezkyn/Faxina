@@ -11,6 +11,7 @@
   libadwaita,
   librsvg,
   glib,
+  hwdata,
   qpdf,
 }:
 
@@ -37,6 +38,12 @@ stdenvNoCC.mkDerivation {
       ../README.md
     ];
   };
+
+  # Os nomes das placas de vídeo e dos aparelhos USB. O NixOS não põe estas listas em uma pasta do sistema.
+  postPatch = ''
+    substituteInPlace faxina/pecas.py \
+      --replace-fail /run/current-system/sw/share/hwdata/ ${hwdata}/share/hwdata/
+  '';
 
   nativeBuildInputs = [
     wrapGAppsHook4

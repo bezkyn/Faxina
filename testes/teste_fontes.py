@@ -2821,6 +2821,12 @@ class Rastros(ComPastaPropria):
                                    "/dev/sda2 / ext4 rw 0 0\nservidor:/x /mnt/rede nfs rw 0 0\n/dev/sdd1 /mnt/disco ext4 rw 0 0\n")
         self.assertEqual(limpeza.discos_externos(self.t + "/mounts"), ["/media/ana/MEU PEN", "/mnt/disco"])
 
+    def test_o_disco_do_nix_e_do_sistema(self):
+        # A raiz na memória, comum no NixOS: o disco do sistema só aparece no /nix e no que é montado a partir dele.
+        gravar(self.t + "/mounts", "none / tmpfs rw 0 0\n/dev/sda2 /nix ext4 rw 0 0\n/dev/sda2 /nix/store ext4 ro 0 0\n/dev/sda2 /persist ext4 rw 0 0\n"
+                                   "/dev/sda2 /home/ana/Projetos ext4 rw 0 0\n/dev/sdb1 /jogos ext4 rw 0 0\n/dev/sdc1 /mnt/disco ext4 rw 0 0\n")
+        self.assertEqual(limpeza.discos_externos(self.t + "/mounts"), ["/jogos", "/mnt/disco"])
+
     def test_recentes_dos_programas(self):
         vlc = self.t + "/.config/vlc/vlc-qt-interface.conf"
         lo = self.t + "/.config/libreoffice/4/user/registrymodifications.xcu"

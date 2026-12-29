@@ -1034,8 +1034,11 @@ def montagens(montados="/proc/self/mounts"):
 
 
 def origens_do_sistema(lista):
-    """De onde vêm o sistema e a pasta pessoal. No Btrfs, o mesmo disco aparece montado em vários lugares."""
-    return {origem for origem, ponto, _ in lista if ponto in ("/", "/home", os.path.expanduser("~"))}
+    """De onde vêm o sistema e a pasta pessoal. No Btrfs, o mesmo disco aparece montado em vários lugares.
+
+    O NixOS pode ter a raiz na memória. Aí o disco do sistema é o do /nix, também montado em pastas como /persist.
+    """
+    return {origem for origem, ponto, _ in lista if ponto in ("/", "/home", os.path.expanduser("~")) or (ponto + "/").startswith("/nix/")}
 
 
 def disco_local(origem, ponto, do_sistema=()):
