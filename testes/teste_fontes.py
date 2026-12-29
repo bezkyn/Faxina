@@ -5712,6 +5712,16 @@ class RaizesDoNix(unittest.TestCase):
         self.assertEqual((v[0].perfil, v[0].descricao), ("Sistema", "NixOS 26.05.10"))
 
 
+class TelaDoNix(unittest.TestCase):
+    def test_versao_que_nao_segura_nada_sozinha_fica_sem_numero(self):
+        """O sistema em uso tem outros atalhos para ele. "0 MB" ao lado dele parece dizer que ele não ocupa nada."""
+        from faxina import tela_nix
+        v = [nix.Versao("Sistema", n, f"/p/system-{n}-link", "", 0) for n in (3, 2, 1)]
+        tela = mock.Mock(retrato=nix.Retrato(0, 0, {}, [nix.Raiz(v[0].caminho, nix.SISTEMA), nix.Raiz(v[1].caminho, nix.SISTEMA, 15 * 10**6)]), linhas_de_versao=[(x, mock.Mock()) for x in v])
+        tela_nix.Nix.somar_versoes(tela)
+        self.assertEqual([linha.quanto.set_label.call_args.args for _, linha in tela.linhas_de_versao], [("",), ("15 MB",), ("",)])
+
+
 @unittest.skipUnless(shutil.which("nix-store"), "sem o Nix")
 class LojaDescartavel(unittest.TestCase):
     """O Nix de verdade, em uma loja só do teste. A do computador nem é aberta."""

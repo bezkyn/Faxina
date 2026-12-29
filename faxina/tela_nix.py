@@ -184,7 +184,7 @@ class Nix(Adw.Bin):
         if self.retrato:
             so_dela = {r.dono: r.so_dela for r in self.retrato.raizes}
             for v, linha in self.linhas_de_versao:
-                linha.quanto.set_label(tamanho(so_dela.get(v.caminho, 0)))
+                linha.quanto.set_label(fontes.tamanho_legivel(so_dela.get(v.caminho, 0)))  # sem nada só dela, melhor vazio que "0 MB"
 
     def copiar(self):
         self.get_clipboard().set_content(Gdk.ContentProvider.new_for_value("\n".join(sorted(self.retrato.podem_sair))))
