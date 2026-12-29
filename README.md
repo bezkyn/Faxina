@@ -54,6 +54,8 @@ O Faxina junta essas tarefas em uma janela, em português, para quem nunca abriu
 
 **Avisa se tem alguém vendo ou ouvindo você.** Mostra na hora qual programa está com a câmera ou o microfone, e quais estão usando a internet.
 
+**Conta o que tem dentro do computador.** As peças, a temperatura e o que está ligado nele, em português claro. Um botão copia tudo para você pedir ajuda, sem dados pessoais.
+
 **Explica por que está lento.** Ele observa o computador por alguns segundos e aponta quem está pesando.
 
 **Tritura o que ninguém pode recuperar.** Com direito a maquininha:
@@ -127,9 +129,9 @@ Se quiser mexer no código, comece pelo [guia de desenvolvimento](docs/desenvolv
 ## Quem faz
 
 - [@bezkyn](https://github.com/bezkyn) idealizou o Faxina e cuida do projeto
-- [@jesga06](https://github.com/jesga06) trouxe o suporte ao Fedora, a ordem dos aplicativos, a escolha item por item na Limpeza e a proteção das pastas de rede e da nuvem
-- [@v1cferr](https://github.com/v1cferr) trouxe o suporte ao NixOS
-- [@meursault03](https://github.com/meursault03) ajustou a limpeza e o backup no pacman e trouxe a análise de outros discos
+- [@jesga06](https://github.com/jesga06) trouxe o suporte ao Fedora, a ordem dos aplicativos, a escolha item por item e os jogos na Limpeza, a proteção das pastas de rede e da nuvem e o registro de erros
+- [@v1cferr](https://github.com/v1cferr) trouxe o suporte ao NixOS e a tela Nix
+- [@meursault03](https://github.com/meursault03) ajustou a limpeza e o backup no pacman e integrou análise, lixeira e AppImages em outros discos
 
 Ajudou com alguma coisa? O seu @ entra aqui e nos créditos do aplicativo.
 

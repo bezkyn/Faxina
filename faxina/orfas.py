@@ -15,7 +15,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 
-from . import config, espaco, fontes, historico, limpeza, sobras
+from . import config, espaco, fontes, historico, limpeza, registro, sobras
 from .fontes import FLATPAK, SNAP, rodar
 
 SISTEMA = "sistema"
@@ -104,7 +104,10 @@ def flatpaks_instalados():
         # Dá para tirar só o comando, e no NixOS basta mudar a configuração. Os programas ficam no disco e voltam com ele.
         return {os.path.basename(c) for base in ("/var/lib/flatpak", casa(".local/share/flatpak")) for c in glob.glob(glob.escape(base) + "/app/*")}
     r = rodar(["flatpak", "list", "--columns=application"])
-    return {x.strip() for x in r.stdout.splitlines() if x.strip()} if r.returncode == 0 else None
+    if r.returncode != 0:
+        registro.aviso("orfas", "flatpak_falhou", rc=r.returncode)
+        return None
+    return {x.strip() for x in r.stdout.splitlines() if x.strip()}
 
 
 def snaps_instalados(tomada="/run/snapd.socket", guardados="/var/lib/snapd/snaps"):
@@ -115,10 +118,12 @@ def snaps_instalados(tomada="/run/snapd.socket", guardados="/var/lib/snapd/snaps
             return {n.rsplit("_", 1)[0] for n in os.listdir(guardados) if n.endswith(".snap")}
         except FileNotFoundError:
             return set()
-        except OSError:
+        except OSError as e:
+            registro.aviso("orfas", "snap_falhou", motivo="pasta_ilegivel", errno=e.errno)
             return None
     r = rodar(["snap", "list", "--all"])
     if r.returncode != 0:
+        registro.aviso("orfas", "snap_falhou", motivo="cmd_falhou", rc=r.returncode)
         return None
     return {x.split()[0] for x in r.stdout.splitlines()[1:] if x.split()}
 
@@ -155,7 +160,8 @@ def _linhas(caminho):
     try:
         with (gzip.open if caminho.endswith(".gz") else open)(caminho, "rt", encoding="utf-8", errors="replace") as arq:
             yield from arq
-    except (OSError, EOFError):
+    except (OSError, EOFError) as e:
+        registro.depurar("orfas", "log_ilegivel", gz=caminho.endswith(".gz"), erro=type(e).__name__)
         return
 
 
@@ -163,6 +169,8 @@ def _quando(texto, formato):
     try:
         return time.mktime(time.strptime(texto, formato))
     except (ValueError, OverflowError):
+        if registro.depurando():
+            registro.registrar(registro.DEPURAR, "orfas", "data_ilegivel", dedup="data_ilegivel", formato=formato)
         return 0.0
 
 
@@ -204,7 +212,8 @@ def removidos_dnf(arquivo="/usr/lib/sysimage/libdnf5/transaction_history.sqlite"
                     "JOIN pkg_name p ON p.id = r.name_id JOIN trans_item_action a ON a.id = i.action_id WHERE a.name = 'Remove' GROUP BY p.name")}
             finally:
                 banco.close()
-        except (OSError, sqlite3.Error):
+        except (OSError, sqlite3.Error) as e:
+            registro.aviso("orfas", "dnf_db_falhou", erro=type(e).__name__, errno=getattr(e, "errno", None))
             return {}
 
 
@@ -250,6 +259,8 @@ def ainda_usado(nome, pacotes, de_apps):
 def do_sistema(protegidas, apps, erros, flats, snaps):
     sabe = do_gerenciador()
     if sabe is None or erros or flats is None or snaps is None:
+        registro.aviso("orfas", "sistema_abortado", sem_gerenciador=sabe is None,
+                       erros_apps=len(erros) if erros else 0, sem_flatpak=flats is None, sem_snap=snaps is None)
         return []
     removidos, pacotes = sabe
     pacotes = {p.casefold() for p in pacotes}
@@ -294,7 +305,13 @@ def procurar():
     protegidas = [*limpeza.sempre_protegidas(), *config.protegidas()]
     apps, erros = fontes.listar_tudo()
     flats, snaps = flatpaks_instalados(), snaps_instalados()
-    achadas = de_flatpak(protegidas, flats) + de_snap(protegidas, snaps) + do_sistema(protegidas, apps, erros, flats, snaps)
+    fp = de_flatpak(protegidas, flats)
+    sn = de_snap(protegidas, snaps)
+    sis = do_sistema(protegidas, apps, erros, flats, snaps)
+    achadas = fp + sn + sis
+    if registro.depurando():
+        registro.depurar("orfas", "procurar", total=len(achadas), flatpak=len(fp), snap=len(sn),
+                         sistema=len(sis), bytes=sum(o.tamanho for o in achadas))
     return sorted(achadas, key=lambda o: (-o.tamanho, o.nome.casefold()))
 
 
@@ -305,20 +322,25 @@ def tirar(escolhidas):
     for o in escolhidas:
         for c in o.pastas:
             if limpeza.e_remoto(c):
+                registro.aviso("orfas", "tirar_recusado", motivo="remoto", tipo=o.tipo)
                 ficaram.append(f"{limpeza.curto(c)}: está em uma pasta remota ou na nuvem. O Faxina não apaga arquivos remotos.")
                 continue
             if os.path.isdir(c) and not os.path.islink(c) and limpeza.tem_montagem(c):
+                registro.aviso("orfas", "tirar_recusado", motivo="montagem", tipo=o.tipo)
                 ficaram.append(f"{limpeza.curto(c)}: contém outro disco ou pasta montada dentro dela.")
                 continue
             if c not in agora.get((o.tipo, o.id), ()):
+                registro.aviso("orfas", "tirar_recusado", motivo="mudou", tipo=o.tipo)
                 ficaram.append(f"{limpeza.curto(c)}: mudou desde a lista. Pode ser que o programa tenha voltado.")
                 continue
             try:
                 volta = espaco.para_lixeira(c)
             except fontes.Falha as e:
+                registro.aviso("orfas", "tirar_falhou", motivo="lixeira", tipo=o.tipo, err=registro.sanitizar_texto(str(e)))
                 ficaram.append(f"{limpeza.curto(c)}: {e}")
                 continue
             sairam.append(c)
             if volta:
                 voltas.append(volta)
+    registro.info("orfas", "tirar", sairam=len(sairam), ficaram=len(ficaram))
     return sairam, voltas, ficaram

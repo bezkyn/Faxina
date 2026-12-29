@@ -10,7 +10,7 @@ import stat
 import time
 from dataclasses import dataclass, field
 
-from . import arch, config, espaco, limpeza, nix, repetidos
+from . import arch, config, espaco, limpeza, nix, registro, repetidos
 from .fontes import Falha, e_appimage
 
 PODE, CONFIRA, NAO = "pode", "confira", "nao"
@@ -219,7 +219,7 @@ def olhar_sistema(total):
     if (resto := total - sum(i.tamanho for i in itens)) > 0 and os.path.isdir(nix.LOJA):
         # Medir a loja leva minutos, e o número só mudaria de nome. Quem sabe o que pode sair dela é o próprio Nix.
         itens.append(Item("Nix e outras partes do sistema", "", resto, True, NAO, "A maior parte costuma ser a loja do Nix, em /nix/store, onde ficam os programas e as versões "
-                          "anteriores do sistema. Apagar algo de lá à mão quebra os programas."))
+                          "anteriores do sistema. Apagar algo de lá à mão quebra os programas.", destino="nix" if nix.disponivel() else ""))
     elif resto > 0:
         itens.append(Item("Outras partes do sistema", "", resto, True, NAO, "Registros, bancos de dados e arquivos que o sistema mantém sozinho. O que dá para "
                           "limpar com segurança aparece na tela Limpeza.", destino="limpeza"))
@@ -248,15 +248,19 @@ def conferir(caminho, certeza=None, marca_vista=()):
     """Levanta Falha se este arquivo não puder sair, ou se não for mais o mesmo que a pessoa viu."""
     aviso, motivo, _ = avaliar(caminho, False, protegidas=config.protegidas())
     if aviso == NAO:
+        registro.aviso("mapa", "mapa_tirar_recusado", motivo="nao_permitido")
         raise Falha(motivo)
     try:
         agora = marca(caminho)
         comum = stat.S_ISREG(os.lstat(caminho).st_mode)
     except OSError as e:
+        registro.aviso("mapa", "mapa_tirar_recusado", motivo="nao_existe")
         raise Falha("O arquivo não está mais lá.") from e
     if not comum:
+        registro.aviso("mapa", "mapa_tirar_recusado", motivo="nao_arquivo_comum")
         raise Falha("O Faxina só apaga arquivo por arquivo, nunca uma pasta inteira.")
     if marca_vista and tuple(marca_vista) != agora:
+        registro.aviso("mapa", "mapa_tirar_recusado", motivo="mudou_desde_abertura")
         raise Falha("O arquivo mudou depois que você abriu esta tela. Olhe de novo antes de apagar.")
     if not certeza:
         return
@@ -266,9 +270,11 @@ def conferir(caminho, certeza=None, marca_vista=()):
         except OSError:
             igual = False
         if not igual:
+            registro.aviso("mapa", "mapa_tirar_recusado", motivo="arquivo_mudou" if c == caminho else "copia_mudou")
             raise Falha("O arquivo mudou depois da busca, então ficou no lugar." if c == caminho
                         else "A outra cópia mudou ou não está mais lá, então esta ficou no lugar.")
     if not certeza.original and not espaco.pacote_instalado(caminho):
+        registro.aviso("mapa", "mapa_tirar_recusado", motivo="pacote_nao_instalado")
         raise Falha("O programa deste instalador não está mais no computador, então ele ficou no lugar.")
 
 
@@ -291,8 +297,8 @@ def guardar(retrato):
         with open(arquivo() + ".novo", "w", encoding="utf-8") as arq:
             json.dump({"quando": int(time.time()), "total": retrato.total, "livre": retrato.livre, "partes": retrato.partes}, arq, ensure_ascii=False)
         os.replace(arquivo() + ".novo", arquivo())
-    except OSError:
-        pass
+    except OSError as e:
+        registro.depurar("mapa", "cache_guardar_falhou", exc_tipo=type(e).__name__, errno=e.errno)
 
 
 def lembrar():
@@ -305,7 +311,10 @@ def lembrar():
         if not partes or not 0 <= d["livre"] <= d["total"] or not d["total"]:
             return None
         return espaco.Retrato(int(d["total"]), int(d["livre"]), partes), float(d["quando"])
-    except (OSError, ValueError, KeyError, TypeError):
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        registro.depurar("mapa", "cache_lembrar_falhou", exc_tipo=type(e).__name__, errno=getattr(e, "errno", None))
         return None
 
 

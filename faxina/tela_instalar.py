@@ -5,7 +5,7 @@ import glob
 import os
 import subprocess
 
-from . import espaco, fontes, historico, instalador
+from . import espaco, fontes, historico, instalador, registro
 from .base import Adw, Gdk, Gio, GLib, Gtk, Pango, coluna, em_segundo_plano, esc, lista, pagina, texto
 from .limpeza import curto
 
@@ -82,7 +82,7 @@ class Instalar(Adw.Bin):
 
         def pronto(itens, erro):
             if erro:
-                self.janela.anotar(erro)
+                self.janela.anotar(erro, origem="instalar")
             if pedido != self.pedido:
                 return
             for caminho, frase, estado in itens or []:
@@ -200,17 +200,26 @@ class Instalar(Adw.Bin):
         tudo.append(texto("Na próxima tela você confere tudo antes de instalar.", "apoio", "menor", wrap=True, justify=Gtk.Justification.CENTER))
         self.montar(tudo, voltar=self.comecar)
 
-    def tirar(self, caminho, item, voltar=None):
+    def tirar(self, caminho, item, voltar=None, *, pasta_temporaria=None):
         self.pedido += 1
         pedido = self.pedido
         self.esperar("Abrindo o arquivo…")
 
         def abrir():
-            a = instalador.tirar_de_dentro(caminho, item)
+            a = instalador.tirar_de_dentro(caminho, item, pasta_temporaria=pasta_temporaria)
             return a, instalador.simular(a) if a.tipo in instalador.INSTALAVEIS else None
 
         def pronto(resultado, erro):
             if pedido != self.pedido:
+                return
+            if isinstance(erro, instalador.SemEspacoParaExtrair):
+                tudo = coluna(18)
+                tudo.append(self.cabeca("hard-drive", "Falta espaço para abrir o arquivo",
+                                        "Escolha uma pasta em outro disco para a extração temporária."))
+                tudo.append(self.botoes("Escolher pasta…", lambda: self.escolher_pasta(
+                    "Pasta para a extração temporária", espaco.casa(),
+                    lambda pasta: self.tirar(caminho, item, voltar, pasta_temporaria=pasta))))
+                self.montar(tudo, voltar=voltar or self.comecar)
                 return
             if erro:
                 self.explicar("Não deu para ler este arquivo", str(erro))
@@ -246,7 +255,7 @@ class Instalar(Adw.Bin):
         if a.impede:
             self.explicar("Este arquivo é de outro sistema" if a.tipo in instalador.DE_QUEM else "Este arquivo não serve aqui", a.impede)
             return
-        if plano.bloqueio:
+        if plano.bloqueio and a.tipo != instalador.APPIMAGE:
             self.explicar("Você já tem este programa" if plano.atual else "Não dá para instalar este arquivo", plano.bloqueio, ajuda=not plano.atual)
             return
         guardar = a.tipo == instalador.APPIMAGE
@@ -288,14 +297,22 @@ class Instalar(Adw.Bin):
 
         dados = lista()
         ocupa = tamanho(a.ocupa) + (", sem contar o que vem junto" if junto else "") if a.ocupa else ""
-        for nome, valor in (("Para que serve", a.descricao), ("Espaço no disco", ocupa), ("Site", a.site), ("Onde vai ficar", curto(instalador.lugar_do_appimage(a)) if guardar else ""),
+        for nome, valor in (("Para que serve", a.descricao), ("Espaço no disco", ocupa), ("Site", a.site), ("Onde vai ficar", curto(plano.destino) if guardar else ""),
                             ("Veio dentro de", os.path.basename(a.veio_de))):
             if valor:
                 x = Adw.ActionRow(title=nome, css_classes=["property"])
                 x.set_subtitle(esc(valor))
                 dados.append(x)
+        if guardar:
+            destino = Adw.ActionRow(title="Espaço disponível no destino", subtitle=tamanho(plano.livre))
+            botao_pasta = Gtk.Button(label="Escolher pasta…", valign=Gtk.Align.CENTER)
+            botao_pasta.connect("clicked", lambda *_: self.escolher_destino(a, plano, voltar))
+            destino.add_suffix(botao_pasta)
+            dados.append(destino)
         if dados.get_row_at_index(0):
             tudo.append(dados)
+        if plano.bloqueio:
+            tudo.append(texto(plano.bloqueio, "atencao", xalign=0, wrap=True))
         if plano.saem:
             certeza = Gtk.CheckButton(label=f"Entendi que {nomes(plano.saem)} vai sair do computador" if len(plano.saem) == 1 else "Entendi que esses programas vão sair do computador")
             tudo.append(certeza)
@@ -303,10 +320,54 @@ class Instalar(Adw.Bin):
         if plano.saem:
             self.avancar.set_sensitive(False)
             certeza.connect("toggled", lambda c, b=self.avancar: b.set_sensitive(c.get_active()))
+        if plano.bloqueio:
+            self.avancar.set_sensitive(False)
         tudo.append(fila)
-        tudo.append(texto(("Não precisa de senha." if a.veio_de else "Não precisa de senha. O arquivo sai de onde está e vai para essa pasta.") if guardar else "O sistema pode pedir a sua senha.", "apoio", "menor", wrap=True,
+        personalizado = guardar and plano.destino != instalador.lugar_do_appimage(a)
+        tudo.append(texto(("Não precisa de senha." if a.veio_de or personalizado else "Não precisa de senha. O arquivo sai de onde está e vai para essa pasta.") if guardar else "O sistema pode pedir a sua senha.", "apoio", "menor", wrap=True,
                           justify=Gtk.Justification.CENTER))
         self.montar(tudo, "Conferir antes de instalar", voltar or self.comecar)
+
+    def escolher_pasta(self, titulo, pasta, fazer):
+        dialogo = Gtk.FileDialog(title=titulo,
+                                 initial_folder=Gio.File.new_for_path(pasta if os.path.isdir(pasta) else espaco.casa()))
+        pedido = self.pedido
+
+        def escolhido(escolha, resultado):
+            try:
+                arquivo = escolha.select_folder_finish(resultado)
+            except GLib.Error:
+                return
+            if pedido != self.pedido:
+                return
+            caminho = arquivo.get_path()
+            if caminho is None:
+                self.janela.avisar("Escolha uma pasta em um disco local.")
+            else:
+                fazer(caminho)
+
+        dialogo.select_folder(self.janela, None, escolhido)
+
+    def reconferir_destino(self, a, caminho, voltar=None, *, volume_esperado=None):
+        self.pedido += 1
+        pedido = self.pedido
+
+        def pronto(novo, erro):
+            if pedido != self.pedido:
+                return
+            if erro:
+                self.explicar("Não deu para conferir a pasta", str(erro))
+            else:
+                if volume_esperado and novo.volume != volume_esperado:
+                    novo.bloqueio = "O volume original mudou. Conecte-o ou escolha outra pasta."
+                self.conferir(a, novo, voltar)
+
+        self.esperar("Conferindo o disco…")
+        em_segundo_plano(lambda: instalador.simular(a, pasta=caminho), pronto)
+
+    def escolher_destino(self, a, plano, voltar):
+        self.escolher_pasta("Onde guardar o AppImage?", os.path.dirname(plano.destino),
+                           lambda caminho: self.reconferir_destino(a, caminho, voltar))
 
     # ----- falta uma peça do sistema: Flatpak ou Snap -----
 
@@ -336,7 +397,7 @@ class Instalar(Adw.Bin):
         def pronto(resultado, erro):
             self.janela.esperar(False)
             if erro:
-                self.janela.anotar(erro)
+                self.janela.anotar(erro, origem="instalar")
             entram, saem = resultado or ([], [])
             if saem:  # não deveria acontecer: a peça vem do próprio sistema
                 self.explicar(f"O {peca} não pode ser instalado agora", f"Para entrar, ele tiraria {nomes(saem)}. Atualize o sistema na tela Atualizações e tente de novo.", ajuda=False)
@@ -417,7 +478,11 @@ class Instalar(Adw.Bin):
                 return
             if erro:
                 self.janela.registrar(historico.FALHA, f"Não instalou {a.nome}", str(erro))
-                self.explicar("A instalação não terminou", str(erro), ajuda=False)
+                if a.tipo == fontes.APPIMAGE:
+                    self.reconferir_destino(a, os.path.dirname(plano.destino), volume_esperado=plano.volume)
+                    self.janela.mostrar_erro("A instalação não terminou", str(erro))
+                else:
+                    self.explicar("A instalação não terminou", str(erro), ajuda=False)
                 return
             detalhe = " · ".join(x for x in (a.versao, os.path.basename(self.original or a.caminho)) if x)
             self.janela.registrar(historico.INSTALACAO, f"{'Atualizou' if plano.atual else 'Instalou'} {a.nome}", detalhe, plano.entram)
@@ -446,6 +511,10 @@ class Instalar(Adw.Bin):
         if app and (atalho := self.atalho(app)):
             tudo.append(botao("Abrir agora", "principal", lambda: self.lancar(atalho), halign=Gtk.Align.CENTER))
         opcoes = lista(margin_top=14)
+        if app and app.tipo == fontes.APPIMAGE:
+            pasta = os.path.dirname(app.id)
+            opcoes.append(linha("Onde ficou o aplicativo", curto(pasta), icone("hard-drive", "apoio"),
+                                botao("Ver em Espaço", "acao", lambda: self.ver_disco(pasta))))
         if self.original and os.path.isfile(self.original) and os.path.realpath(self.original) != (app.id if app else ""):
             opcoes.append(linha("Não precisa mais do arquivo que você baixou", f"{os.path.basename(self.original)}, {tamanho(os.path.getsize(self.original))}, em "
                                 f"{curto(os.path.dirname(self.original))}", icone("trash", "apoio"), botao("Mandar para a lixeira", "acao", self.jogar_fora)))
@@ -453,6 +522,21 @@ class Instalar(Adw.Bin):
                             botao("Ver Aplicativos", "acao", self.ao_sair)))
         tudo.append(opcoes)
         self.montar(tudo)
+
+    def ver_disco(self, pasta):
+        def pronto(volumes, erro):
+            if erro:
+                self.janela.mostrar_erro("Não deu para procurar o disco", str(erro))
+                return
+            locais = [d for v in volumes for d in (v, *v.outras_montagens)]
+            disco = max((d for d in locais if os.path.commonpath([d.pasta, pasta]) == d.pasta),
+                        key=lambda d: len(d.pasta), default=None)
+            self.janela.abrir("espaco")
+            tela = self.janela.telas["espaco"]
+            if disco:
+                tela.volumes = volumes
+                tela.ver_discos(disco)
+        em_segundo_plano(espaco.discos, pronto)
 
     @staticmethod
     def atalho(app):
@@ -472,5 +556,6 @@ class Instalar(Adw.Bin):
         try:
             subprocess.Popen(["gio", "launch", atalho], cwd=os.path.expanduser("~"), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True)
-        except OSError:
+        except OSError as e:
+            registro.aviso("instalar", "abrir_app_falhou", errno=e.errno)
             self.janela.mostrar_erro("Não deu para abrir", "Procure por ele no menu de aplicativos.")

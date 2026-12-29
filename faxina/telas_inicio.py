@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
-"""Visão geral, Atualizações e Este computador."""
+"""Visão geral e Atualizações."""
 
 import shutil
 import subprocess
 import time
 
-from . import atualizacoes, fontes, historico, limpeza, sistema, verificacao
+from . import atualizacoes, fontes, historico, limpeza, pecas, registro, sistema, verificacao
 from .base import Adw, Barra, GLib, Gtk, coluna, em_segundo_plano, esc, linhas, lista, pagina, texto
+from .tela_computador import CLASSES, PALAVRAS, QuenteDemais, graus
 from .tela_lentidao import Lentidao
 from .tela_novaversao import NovaVersao
 from .telas import icone_app, tamanho
@@ -16,12 +17,19 @@ ICONES = {verificacao.BOM: ("ph-check-circle-fill-symbolic", "bom"), verificacao
 ORDEM = {verificacao.ATENCAO: 0, verificacao.ESPERA: 1, verificacao.INFO: 2, verificacao.BOM: 3}
 
 def reiniciar(janela):
+    def lancar(cmd):
+        try:
+            subprocess.Popen(cmd, start_new_session=True)
+        except OSError as e:
+            registro.erro("inicio", "reiniciar_falhou", cmd=registro.sanitizar_cmd(cmd), exc=e)
+            janela.mostrar_erro("Não deu para reiniciar", "Tente reiniciar pelo menu do sistema.", anotar=False)
+
     if shutil.which("gnome-session-quit"):
         # A própria janela do sistema confirma e avisa sobre programas abertos.
-        subprocess.Popen(["gnome-session-quit", "--reboot"], start_new_session=True)
+        lancar(["gnome-session-quit", "--reboot"])
     else:
         janela.perguntar("Reiniciar agora?", "Salve o que estiver fazendo antes.", "Reiniciar",
-                         lambda: subprocess.Popen(["systemctl", "reboot"], start_new_session=True))
+                         lambda: lancar(["systemctl", "reboot"]))
 
 
 class VisaoGeral(Adw.Bin):
@@ -31,6 +39,8 @@ class VisaoGeral(Adw.Bin):
         super().__init__()
         self.janela, self.medidor = janela, sistema.Medidor()
         self.lendo, self.achados = False, {}
+        self.termometro = pecas.Termometro()
+        self.ouvintes = []  # quem quer saber a cada medição da temperatura
         tudo = coluna(18)
 
         self.topo = Gtk.Box(spacing=16, css_classes=["cartao"])
@@ -78,9 +88,24 @@ class VisaoGeral(Adw.Bin):
         cartao.append(cima)
         barra = Barra(8, 0)
         cartao.append(barra)
+        pe = Gtk.Box(spacing=6)
+        sinal = Gtk.Image(icon_name="ph-thermometer-symbolic", pixel_size=16, visible=False)
+        principal, palavra = texto("", "apoio", "numero"), texto("")
+        for peca in (sinal, principal, palavra):
+            pe.append(peca)
+        cartao.append(pe)
         self.barras.append(cartao)
 
-        def definir(parte):
+        def definir(parte, frase="", calor=None):
+            sinal.set_visible(bool(calor))
+            palavra.set_visible(bool(calor))
+            principal.set_css_classes(["forte" if calor else "apoio", "numero"])
+            principal.set_label(graus(calor.graus) if calor else frase)
+            if calor:
+                n = pecas.nivel(calor)
+                sinal.set_css_classes([CLASSES[n]])
+                palavra.set_css_classes(["apoio" if n == pecas.NORMAL else CLASSES[n]])
+                palavra.set_label(PALAVRAS[n])
             valor.set_label(f"{parte * 100:.0f}%")
             barra.definir([(cor, parte), (None, 1 - parte)])
         return definir
@@ -90,12 +115,24 @@ class VisaoGeral(Adw.Bin):
             return GLib.SOURCE_CONTINUE
         d = self.medidor.medir()
         self.medidor.lido = True
-        self.cpu(d["cpu"])
-        self.memoria(sistema.porcento(*d["memoria"]))
-        self.disco(sistema.porcento(*d["disco"]))
+        self.sentir()
+        nucleos = self.medidor.nucleos
+        self.cpu(d["cpu"], "1 núcleo" if nucleos == 1 else f"{nucleos} núcleos", self.termometro.calor)
+        usada, total = d["memoria"]
+        self.memoria(sistema.porcento(usada, total), f"{usada / 1024 ** 3:.1f} GB em uso".replace(".", ","))
+        self.disco(sistema.porcento(*d["disco"]), f"{tamanho(d['disco'][1] - d['disco'][0])} livres")
         if "computador" in self.janela.telas:
             self.janela.telas["computador"].mostrar(d)
         return GLib.SOURCE_CONTINUE
+
+    def sentir(self):
+        """Mede o calor e avisa só quando ele continua alto."""
+        estava = self.termometro.avisado
+        avisar = self.termometro.anotar(pecas.temperatura(), time.monotonic())
+        if avisar != estava:
+            self.receber("calor", verificacao.calor(self.termometro.calor) if avisar else None)
+        for ouvir in list(self.ouvintes):
+            ouvir()
 
     # ----- verificação -----
 
@@ -113,7 +150,7 @@ class VisaoGeral(Adw.Bin):
             self.lendo = False
             self.botao.set_sensitive(True)
             if erro:
-                self.janela.anotar(erro)
+                self.janela.anotar(erro, origem="visao")
                 self.titulo.set_label("Não deu para verificar")
                 self.frase.set_label("Tente de novo daqui a pouco")
                 return
@@ -134,7 +171,7 @@ class VisaoGeral(Adw.Bin):
             self.mostrar()
 
     def mostrar(self):
-        resultados = sorted(self.achados.values(), key=lambda r: ORDEM[r.estado])
+        resultados = sorted(self.achados.values(), key=lambda r: (ORDEM[r.estado], r.id != "calor"))
         esperando = any(r.estado == verificacao.ESPERA for r in resultados)
         titulo, frase = verificacao.resumir(resultados)
         atencao = any(r.estado == verificacao.ATENCAO for r in resultados)
@@ -157,6 +194,8 @@ class VisaoGeral(Adw.Bin):
     def agir(self, _botao, destino):
         if destino == "reiniciar":
             reiniciar(self.janela)
+        elif destino == "calor":
+            QuenteDemais(self.janela)
         else:
             self.janela.abrir(destino)
 
@@ -168,63 +207,6 @@ class VisaoGeral(Adw.Bin):
         self.topo.set_orientation(direcao)
         self.barras.set_orientation(direcao)
         self.barras.set_homogeneous(not sim)
-
-
-class Computador(Adw.Bin):
-    __gtype_name__ = "FaxinaComputador"
-
-    def __init__(self, janela):
-        super().__init__()
-        tudo = coluna(24)
-        m = janela.telas["visao"].medidor
-        nucleos = "1 núcleo" if m.nucleos == 1 else f"{m.nucleos} núcleos"
-        este = self.criar_secao(tudo, "Este computador")
-        self.criar_info(este, "Sistema", m.sistema)
-        self.criar_info(este, "Processador", f"{m.nome_cpu}, {nucleos}")
-        self.memoria = self.criar_info(este, "Memória", "")
-        self.disco = self.criar_info(este, "Disco", "")
-        self.criar_info(este, "Kernel", "Linux " + m.kernel)
-        self.ligado = self.criar_info(este, "Ligado há", "")
-        rede = self.criar_secao(tudo, "Rede")
-        self.recebendo = self.criar_rede(rede, "ph-arrow-down-symbolic", "Recebendo")
-        self.enviando = self.criar_rede(rede, "ph-arrow-up-symbolic", "Enviando")
-        self.set_child(pagina(tudo, 636))
-
-    def criar_secao(self, tudo, nome):
-        secao, corpo = coluna(10), lista()
-        secao.append(texto(nome, "secao", xalign=0))
-        secao.append(corpo)
-        tudo.append(secao)
-        return corpo
-
-    def criar_info(self, corpo, nome, conteudo):
-        caixa = Gtk.Box(spacing=12, margin_top=11, margin_bottom=11, margin_start=16, margin_end=16)
-        caixa.append(texto(nome, "apoio"))
-        valor = texto(conteudo, "numero", hexpand=True, xalign=1, wrap=True, justify=Gtk.Justification.RIGHT)
-        caixa.append(valor)
-        corpo.append(Gtk.ListBoxRow(child=caixa, activatable=False))
-        return valor
-
-    def criar_rede(self, corpo, icone, nome):
-        linha = Adw.ActionRow(title=nome, activatable=False)
-        linha.add_prefix(Gtk.Image(icon_name=icone, pixel_size=20))
-        valor = texto("", "forte", "numero")
-        linha.add_suffix(valor)
-        corpo.append(linha)
-
-        def definir(por_segundo, total):
-            valor.set_label((fontes.tamanho_legivel(por_segundo) or "0 KB") + "/s")
-            linha.set_subtitle(f"{tamanho(total)} desde que ligou")
-        return definir
-
-    def mostrar(self, d):
-        def gb(n):
-            return f"{n / 1024 ** 3:.1f}".replace(".", ",")
-        self.memoria.set_label(f"{gb(d['memoria'][0])} de {gb(d['memoria'][1])} GB em uso")
-        self.disco.set_label(f"{tamanho(d['disco'][0])} de {tamanho(d['disco'][1])} em uso")
-        self.ligado.set_label(d["ligado"])
-        self.recebendo(d["recebendo"], d["recebido"])
-        self.enviando(d["enviando"], d["enviado"])
 
 
 class Atualizacoes(Adw.Bin):
@@ -271,10 +253,10 @@ class Atualizacoes(Adw.Bin):
             self.lendo = False
             self.de_novo.set_sensitive(True)
             if erro:
-                self.janela.anotar(erro)
+                self.janela.anotar(erro, origem="atualizacoes")
                 busca = atualizacoes.Busca(erros=[str(erro)])
             for e in busca.erros:
-                self.janela.anotar(e)
+                self.janela.anotar(e, origem="atualizacoes")
             self.busca = busca
             self.mostrar()
             self.janela.telas["visao"].receber("atualizacoes", verificacao.de_atualizacoes(busca))

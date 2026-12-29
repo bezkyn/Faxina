@@ -5,6 +5,8 @@ import threading
 
 import gi
 
+from . import registro
+
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Gsk", "4.0")
@@ -23,6 +25,7 @@ SECOES = {
     "atualizacoes": ("#57d98f", "#1f7a45"), "privacidade": ("#4fd1c5", "#0f766e"), "apps": ("#f08cc0", "#b8327a"),
     "inicio": ("#ff9f43", "#b35000"), "processos": ("#ff8a80", "#c0302b"), "servicos": ("#a9bdd1", "#4a6078"),
     "repositorios": ("#dcae80", "#85562a"), "computador": ("#8fc7ff", "#1a62a8"), "historico": ("#b5d66b", "#527500"), "triturador": ("#ff7a70", "#b3261e"),
+    "nix": ("#8fb4f0", "#4058a8"),
 }
 
 
@@ -102,6 +105,7 @@ def css(escuro):
 .faxina .perigo {{ border-radius: 10px; min-height: 44px; padding: 0 18px; font-weight: 600; background: #c01c28; color: #ffffff; }}
 .faxina .zona {{ background: {c['cartao']}; border: 2px dashed {c['trilho']}; border-radius: 16px; padding: 16px 24px 28px; }}
 .faxina .zona:drop(active) {{ border-color: {c['destaque']}; background: {c['botao']}; box-shadow: none; }}
+.faxina .cartoes > flowboxchild {{ padding: 0; background: transparent; }}
 .faxina .tamanho-grande {{ font-size: 1.9em; font-weight: 800; }}
 .faxina .remover {{ color: {c['remover']}; }}
 .faxina .bloco {{ padding: 0; margin: 0; border: none; min-width: 0; min-height: 0; border-radius: 10px; box-shadow: none; background-image: none; outline: 3px solid transparent; outline-offset: -3px; }}
@@ -172,14 +176,29 @@ def linhas(caixa):
 
 def em_segundo_plano(tarefa, pronto):
     """Roda `tarefa` fora da interface e entrega (resultado, erro) de volta a ela."""
+    nome = getattr(tarefa, "__qualname__", "") or getattr(tarefa, "__name__", "")
+
     def fio():
         try:
             resultado, erro = tarefa(), None
         except Exception as e:  # noqa: BLE001
             resultado, erro = None, e
+            tipo = type(e).__name__
+            if tipo == "Falha":
+                try:
+                    msg_falha = str(e)
+                except Exception:  # noqa: BLE001
+                    msg_falha = "<str() falhou>"
+                registro.depurar("segundo_plano", "falha", tarefa=nome, msg=msg_falha)
+            elif tipo != "Cancelado":
+                registro.erro("segundo_plano", "excecao", tarefa=nome, exc=e)
 
         def entregar():
-            pronto(resultado, erro)
+            try:
+                pronto(resultado, erro)
+            except Exception as e:
+                registro.critico("ui", "callback_falhou", tarefa=nome, exc=e)
+                raise
             return GLib.SOURCE_REMOVE
         GLib.idle_add(entregar)
     threading.Thread(target=fio, daemon=True).start()
@@ -225,3 +244,32 @@ class Barra(Gtk.Widget):
             tela.append_color(cor or fundo, Graphene.Rect().init(x, 0, w, self.altura))
             x += w + self.vao
         tela.pop()
+
+
+class Colunas(Gtk.Widget):
+    """Gráfico de colunas: [(cor, altura de 0 a 1)]. As novas entram pela direita."""
+
+    __gtype_name__ = "FaxinaColunas"
+
+    def __init__(self, altura, quantas):
+        super().__init__(hexpand=True)
+        self.altura, self.quantas, self.valores = altura, quantas, []
+
+    def definir(self, valores):
+        self.valores = []
+        for cor, alto in valores[-self.quantas:]:
+            tinta = Gdk.RGBA()
+            tinta.parse(cor)
+            self.valores.append((tinta, min(1.0, max(0.0, alto))))
+        self.queue_draw()
+
+    def do_measure(self, orientacao, _outro):
+        n = 60 if orientacao == Gtk.Orientation.HORIZONTAL else self.altura
+        return n, n, -1, -1
+
+    def do_snapshot(self, tela):
+        passo = self.get_width() / self.quantas
+        vao, primeiro = min(4, passo * .3), self.quantas - len(self.valores)
+        for i, (cor, alto) in enumerate(self.valores, primeiro):
+            h = self.altura * alto
+            tela.append_color(cor, Graphene.Rect().init(i * passo, self.altura - h, max(1, passo - vao), h))

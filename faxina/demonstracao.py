@@ -4,7 +4,7 @@
 import os
 import time
 
-from . import (VERSAO, atualizacoes, backups, config, emuso, espaco, fontes, historico, inicio, instalador, lentidao, limpeza, mapa, metadados, navegadores, nix, novaversao, orfas, processos, repetidos, repositorios,
+from . import (VERSAO, atualizacoes, backups, config, emuso, espaco, fontes, historico, inicio, instalador, lentidao, limpeza, mapa, metadados, navegadores, nix, novaversao, orfas, pecas, processos, repetidos, repositorios,
                servicos, sistema, sobras, triturador, verificacao, vistos)
 from .fontes import APPIMAGE, DEB, FLATPAK, LOCAL, SNAP, App
 
@@ -30,7 +30,10 @@ ITENS = {
                 _item("apresentação-v1.odp", "Estava em ~/Documentos", 38 * MB, "~/.local/share/Trash/files/apresentação-v1.odp"),
                 _item("foto tremida.jpg", "Estava em ~/Imagens", 6 * MB, "~/.local/share/Trash/files/foto tremida.jpg")],
     "miniaturas": [_item("large", "", 96 * MB, "~/.cache/thumbnails/large"), _item("normal", "", 31 * MB, "~/.cache/thumbnails/normal")],
-    "cache": [_item("mesa_shader_cache", "", 210 * MB, "~/.cache/mesa_shader_cache"), _item("org.gimp.GIMP", "Cache do Flatpak", 84 * MB, "~/.var/app/org.gimp.GIMP/cache")],
+    "cache": [_item("org.gimp.GIMP", "Cache do Flatpak", 84 * MB, "~/.var/app/org.gimp.GIMP/cache")],
+    "jogos_cache": [_item("Shaders GPU: mesa_shader_cache", "Cache de compilação de shaders (recriável)", 210 * MB, "~/.cache/mesa_shader_cache"),
+                    _item("Heronite: thumbs", "Cache do Heronite (recriável)", 48 * MB, "~/.cache/heronite/thumbs")],
+    "jogos_dados": [_item("Steam: prefixo 999999", "O jogo não está mais instalado. Pode ter progresso salvo aqui.", 640 * MB, "~/.local/share/Steam/steamapps/compatdata/999999")],
     "pacotes": [_item("firefox", "Versão 146.0", 96 * MB, "/var/cache/apt/archives/firefox_146.0_amd64.deb"),
                 _item("libreoffice-core", "Versão 25.8.3", 74 * MB, "/var/cache/apt/archives/libreoffice-core_25.8.3_amd64.deb")],
     "sobras": [_item("linux-image-6.8.0-79-generic", "Versão 6.8.0-79", 148 * MB, "")],
@@ -67,7 +70,7 @@ def _retrato():
          a(CASA + "/Vídeos/Show de fim de ano.mp4", 1400 * MB, "~/Vídeos")], [])
 
 
-def _item(pasta, nome, n, aviso=mapa.CONFIRA, motivo="", meses=5):
+def _no_mapa(pasta, nome, n, aviso=mapa.CONFIRA, motivo="", meses=5):
     caminho = f"{CASA}/{pasta}/{nome}"
     e_pasta = "." not in nome
     if not motivo:
@@ -77,9 +80,9 @@ def _item(pasta, nome, n, aviso=mapa.CONFIRA, motivo="", meses=5):
 
 def _que_podem_sair(_certezas=None):
     ja_tem = "É o instalador de um programa que você já tem. Se precisar de novo, é só baixar."
-    return [_item("Vídeos", "Férias na praia (cópia).mp4", 8400 * MB, mapa.PODE, "É igualzinho a “Férias na praia.mp4”, que continua na mesma pasta."),
-            _item("Downloads", "blender.deb", 620 * MB, mapa.PODE, ja_tem), _item("Downloads", "gimp.deb", 480 * MB, mapa.PODE, ja_tem),
-            _item("Downloads", "krita.deb", 430 * MB, mapa.PODE, ja_tem)]
+    return [_no_mapa("Vídeos", "Férias na praia (cópia).mp4", 8400 * MB, mapa.PODE, "É igualzinho a “Férias na praia.mp4”, que continua na mesma pasta."),
+            _no_mapa("Downloads", "blender.deb", 620 * MB, mapa.PODE, ja_tem), _no_mapa("Downloads", "gimp.deb", 480 * MB, mapa.PODE, ja_tem),
+            _no_mapa("Downloads", "krita.deb", 430 * MB, mapa.PODE, ja_tem)]
 
 
 def _parte(nome, total, _certezas=None):
@@ -91,12 +94,12 @@ def _parte(nome, total, _certezas=None):
              "sozinho. O que dá para limpar com segurança aparece na tela Limpeza.", "limpeza"),
             ("Memória de reserva", 4 * GB, "O computador usa este espaço quando a memória enche.", ""), ("Programas instalados à parte", 2 * GB, apps, "apps"))]
     if nome == "Vídeos":
-        return [_item(nome, "Filmes", 14200 * MB), _item(nome, "Férias na praia.mp4", 8400 * MB, meses=6), _que_podem_sair()[0], _item(nome, "Gravações de tela", 7800 * MB),
+        return [_no_mapa(nome, "Filmes", 14200 * MB), _no_mapa(nome, "Férias na praia.mp4", 8400 * MB, meses=6), _que_podem_sair()[0], _no_mapa(nome, "Gravações de tela", 7800 * MB),
                 mapa.Item("Itens menores", f"{CASA}/{nome}", 4700 * MB, True, mapa.CONFIRA, "São 37 itens pequenos somados. Abra a pasta para ver um por um."),
-                _item(nome, "Aniversário.mov", 3100 * MB), _item(nome, "Show de fim de ano.mp4", 1400 * MB)]
+                _no_mapa(nome, "Aniversário.mov", 3100 * MB), _no_mapa(nome, "Show de fim de ano.mp4", 1400 * MB)]
     if nome == "Downloads":
-        return [_item(nome, "linux.iso", 3600 * MB), _item(nome, "fotos-celular.zip", 2200 * MB), *_que_podem_sair()[1:], _item(nome, "Trabalho", 900 * MB)]
-    return [_item(nome, "Família", total // 2), _item(nome, "Antigos", total // 3), _item(nome, "Diversos", total // 6)]
+        return [_no_mapa(nome, "linux.iso", 3600 * MB), _no_mapa(nome, "fotos-celular.zip", 2200 * MB), *_que_podem_sair()[1:], _no_mapa(nome, "Trabalho", 900 * MB)]
+    return [_no_mapa(nome, "Família", total // 2), _no_mapa(nome, "Antigos", total // 3), _no_mapa(nome, "Diversos", total // 6)]
 
 
 def _navegadores():
@@ -135,6 +138,20 @@ def _inicio():
 def _medir(_medidor):
     return {"cpu": .18, "memoria": (int(6.1 * 1024**3), int(15.5 * 1024**3)), "disco": (144 * GB, 240 * GB), "recebendo": 1.2 * MB,
             "enviando": 84_000, "recebido": 6.3 * GB, "enviado": 376 * MB, "ligado": "3 h 12 min"}
+
+
+def _pecas(*_):
+    p = pecas.Peca
+    return pecas.Retrato(False, "", [
+        p("processador", "Processador", "Intel Core i5-3470", "4 núcleos, até 3,6 GHz"), p("memoria", "Memória", "16 GB", "61% livre agora", "Está sobrando", True),
+        p("disco", "Armazenamento", "SSD de 240 GB", "96 GB livres", "Saudável", True), p("video", "Placa de vídeo", "Vídeo da Intel", "Junto do processador", "Usa a memória do computador"),
+        p("placa", "Placa-mãe", "H61-T", "Marca: TGT", "BIOS de 12/08/2024"), p("tela", "Tela", "1920 × 1080", "24 polegadas", "Ligada por HDMI")])
+
+
+def _aparelhos():
+    a = pecas.Aparelho
+    return [a("teclado", "Teclado HP", "HP USB Keyboard", "03f0:6941"), a("mouse", "Mouse HP", "HP USB Mouse", "03f0:6a41"),
+            a("teclado-mouse", "Teclado e mouse", "USB Receiver", "040a:2814"), a("bluetooth", "Bluetooth", "Adaptador", "0a12:0001")]
 
 
 def _backups():
@@ -213,11 +230,33 @@ def _orfas():
               ["Configurações", "Cache"])]
 
 
+def _nix():
+    r, c = nix.Raiz, "/nix/store/" + "a" * 32 + "-"
+    antigo = "nixos-system-casa-26.05.20261101"
+    saem = {"firefox-146.0": 268 * MB, "linux-6.12.58": 148 * MB, "libreoffice-25.8.3": 1400 * MB, "gimp-3.0.6": 412 * MB, "ffmpeg-8.0": 96 * MB, antigo: 12_000,
+            "firefox-146.0.drv": 9000, "gimp-3.0.6.drv": 7000}
+    pede = {"gimp-3.0.6": ["ffmpeg-8.0"], antigo: ["linux-6.12.58", "firefox-146.0"]}
+    return nix.Retrato(18_204, 41 * GB, {c + nome: n for nome, n in saem.items()},
+                       [r("/nix/var/nix/profiles/system-41-link", nix.SISTEMA, 1900 * MB), r(CASA + "/Projetos/site/result", nix.PROJETO, 1300 * MB),
+                        r("/nix/var/nix/profiles/system-40-link", nix.SISTEMA, 620 * MB), r(CASA + "/Projetos/robo/.direnv/flake-profile-1-link", nix.PROJETO, 480 * MB),
+                        r("", nix.ABERTO, 91 * MB)], pacotes={c + nome: nix.Pacote(n, "", [c + p for p in pede.get(nome, ())]) for nome, n in saem.items()})
+
+
+def _versoes():
+    def nova(perfil, base, n, dias, descricao="", situacao=()):
+        return nix.Versao(perfil, n, f"{base}-{n}-link", "", time.time() - dias * 86400, descricao, list(situacao))
+    sistema_ = "/nix/var/nix/profiles/system"
+    return [nova("Sistema", sistema_, 42, 1, "NixOS 26.05, kernel 6.12.61", ["Em uso agora"]), nova("Sistema", sistema_, 41, 9, "NixOS 26.05, kernel 6.12.60", ["O computador ligou com ela"]),
+            nova("Sistema", sistema_, 40, 23, "NixOS 26.05, kernel 6.12.58"), nova("Home Manager", CASA + "/.local/state/nix/profiles/home-manager", 7, 1, "", ["Em uso agora"]),
+            nova("Home Manager", CASA + "/.local/state/nix/profiles/home-manager", 6, 23)]
+
+
 def ativar(telas_sistema=None):
     """Troca as leituras do computador por exemplos, só neste processo."""
     v = verificacao
     # As fotos saem iguais em qualquer computador, até em um que o Faxina recusaria.
-    fontes.suportado, nix.base = lambda: True, lambda: False
+    fontes.suportado, nix.base, nix.disponivel = lambda: True, lambda: False, lambda: True
+    nix.retratar, nix.versoes = lambda *_: _nix(), _versoes
     for i, app in enumerate(APPS):
         app.instalado_em = time.time() - (i * 37 % 11 + 1) * 5 * 86400
         app.novo_desde = app.instalado_em = time.time() - 2 * 86400 if app.nome in ("Blender", "Krita") else app.instalado_em
@@ -245,6 +284,8 @@ def ativar(telas_sistema=None):
     triturador.garantia = lambda _c: triturador.MEDIA
     backups.listar, historico.listar = _backups, _historico
     inicio.listar = lambda *_: _inicio()
+    pecas.temperatura, pecas.discos_quentes, pecas.ventoinhas = lambda: pecas.Calor(52, 105, True), list, lambda: [1240]
+    pecas.retratar, pecas.conectados = _pecas, _aparelhos
     v.rapidas = lambda: [v.espaco(96 * GB, 240 * GB), v.Resultado("disco", v.BOM, "Disco saudável", "Nenhum sinal de defeito"), v.memoria(39, 100)]
     original = sistema.Medidor.__init__
 

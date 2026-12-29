@@ -6,7 +6,7 @@ import os
 import shutil
 from dataclasses import dataclass
 
-from . import arch, fontes, nix, sistema
+from . import arch, fontes, nix, registro, sistema
 from .fontes import rodar, tamanho_legivel
 
 BOM, ATENCAO, INFO, ESPERA = "bom", "atencao", "info", "espera"
@@ -25,7 +25,7 @@ class Resultado:
 def reinicio(marca="/var/run/reboot-required"):
     precisa = os.path.exists(marca)
     if not precisa and marca == "/var/run/reboot-required" and fontes.base_fedora():
-        r = rodar(["dnf5", "--cacheonly", "needs-restarting", "-r"], tempo=15)
+        r = rodar(["dnf5", "--cacheonly", "needs-restarting", "-r"], tempo=15, ok=(0, 1))
         precisa = r.returncode == 1 and "Reboot is required" in (r.stdout + r.stderr)
     if not precisa and marca == "/var/run/reboot-required" and fontes.base_arch():
         precisa = arch.falta_reiniciar()
@@ -54,11 +54,17 @@ def memoria(usada, total):
     return Resultado("memoria", BOM, "Memória tranquila", f"{livre * 100:.0f}% livre para abrir mais programas")
 
 
+def calor(medida):
+    return Resultado("calor", ATENCAO, "O processador está quente demais", f"{medida.graus:.0f} °C há mais de meio minuto. Para se proteger, ele pode ficar mais lento",
+                     "Ver o que fazer", "calor")
+
+
 def interpretar_discos(texto):
     """'bom', 'ruim' ou 'sem dados', a partir dos objetos do UDisks."""
     try:
         objetos = json.loads(texto)["data"][0]
-    except (ValueError, KeyError, IndexError, TypeError):
+    except (ValueError, KeyError, IndexError, TypeError) as e:
+        registro.aviso("verificacao", "udisks_json_invalido", erro=type(e).__name__)
         return "sem dados"
     visto = False
     for interfaces in objetos.values():
@@ -68,12 +74,17 @@ def interpretar_discos(texto):
         if valor(ata, "SmartUpdated"):
             visto = True
             if valor(ata, "SmartFailing"):
+                registro.aviso("verificacao", "disco_smart_ruim", tipo="ata")
                 return "ruim"
         if valor(nvme, "SmartUpdated"):
             visto = True
             if valor(nvme, "SmartCriticalWarning"):
+                registro.aviso("verificacao", "disco_smart_ruim", tipo="nvme")
                 return "ruim"
-    return "bom" if visto else "sem dados"
+    if not visto:
+        registro.depurar("verificacao", "disco_sem_dados")
+        return "sem dados"
+    return "bom"
 
 
 def saude_do_disco():
@@ -91,7 +102,12 @@ def rapidas():
     disco = shutil.disk_usage(os.path.expanduser("~"))
     usada, total = sistema.ler_memoria()
     achados = [reinicio(), espaco(disco.free, disco.used + disco.free), saude_do_disco(), memoria(usada, total)]
-    return [a for a in achados if a]
+    res = [a for a in achados if a]
+    if registro.depurando():
+        registro.depurar("verificacao", "rapidas", total=len(res),
+                         atencao=sum(a.estado == ATENCAO for a in res),
+                         estados=",".join(f"{a.id}:{a.estado}" for a in res))
+    return res
 
 
 def de_atualizacoes(busca):

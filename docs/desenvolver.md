@@ -30,14 +30,14 @@ A lógica não sabe que existe janela. Isso deixa os testes rápidos e permite r
 |---|---|
 | `fontes.py`, `sobras.py`, `backups.py` | Acham, removem, guardam e restauram aplicativos |
 | `arch.py` | O que é próprio do Arch: pacman, AUR e o jeito de atualizar |
-| `nix.py` | O que é próprio do NixOS |
+| `nix.py` | O que é próprio do NixOS, e o que o Nix guarda, em qualquer sistema |
 | `instalador.py` | Reconhece o arquivo baixado, simula e instala |
-| `limpeza.py`, `navegadores.py`, `triturador.py` | O que apaga |
+| `limpeza.py`, `jogos.py`, `navegadores.py`, `triturador.py` | O que apaga |
 | `metadados.py` | Lê os dados escondidos e cria a cópia limpa |
-| `espaco.py`, `repetidos.py`, `lentidao.py`, `emuso.py`, `verificacao.py` | O que só olha |
+| `pecas.py`, `espaco.py`, `repetidos.py`, `lentidao.py`, `emuso.py`, `verificacao.py` | O que só olha |
 | `atualizacoes.py`, `servicos.py`, `repositorios.py`, `processos.py`, `inicio.py` | O que conversa com o sistema |
 | `novaversao.py` | Procura, confere e instala a versão nova do próprio Faxina |
-| `config.py`, `historico.py`, `lembrete.py` | Preferências, histórico e aviso |
+| `config.py`, `historico.py`, `lembrete.py`, `registro.py` | Preferências, histórico, aviso e logs de diagnóstico |
 | `janela.py`, `telas*.py`, `tela_*.py`, `base.py` | A interface |
 | `vassoura.py`, `maquina.py`, `animacao.py` | As animações, desenhadas com formas simples |
 | `appimage.py` | Cuidados para rodar de dentro do AppImage |
@@ -49,6 +49,7 @@ A lógica não sabe que existe janela. Isso deixa os testes rápidos e permite r
 - **Na dúvida, não apaga.** Se um arquivo de preferências estiver ilegível, a limpeza para em vez de supor que não há nada protegido.
 - **Texto de tela é para quem nunca abriu um terminal.** Se precisar de termo técnico, explique ao lado.
 - **Correção vem com teste** que falharia sem ela.
+- **Logs de diagnóstico seguem [docs/logs.md](logs.md).** Leia antes de adicionar ou mudar logs, redação de privacidade, `ok=(...)` em `rodar()` ou testes relacionados.
 
 ## Montar os pacotes
 
@@ -59,7 +60,7 @@ bash ferramentas/montar-appimage.sh    # AppImage em dist/. Precisa de um Ubuntu
 
 Sem o `--so-montar`, o primeiro também instala.
 
-Para o Nix, o pacote está em `nix/pacote.nix`, e o `nix build` monta. Os testes estão em [Faxina no NixOS](nixos.md#mexer-no-código).
+Para o Nix, o pacote está em `nix/pacote.nix`, e o `nix build` monta. Os testes e os cuidados estão em [Faxina no NixOS](nixos.md#mexer-no-código).
 
 Trocou ou acrescentou um ícone em `dados/icons`? Rode `bash ferramentas/juntar-icones.sh`. O Faxina lê todos de um arquivo só.
 

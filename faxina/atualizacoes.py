@@ -5,9 +5,10 @@ import glob
 import os
 import re
 import shutil
+import time
 from dataclasses import dataclass, field
 
-from . import arch, fontes
+from . import arch, fontes, registro
 from .fontes import DEB, FLATPAK, PACMAN, RPM, SNAP, Cancelado, Falha, resumo_erro, rodar, rodar_vivo, tamanho_em_bytes
 
 # `upgrade` nunca remove pacotes; o que exigiria remoção fica de fora.
@@ -123,24 +124,30 @@ def interpretar_snap(saida):
 
 def procurar(apps=()):
     """`apps` são os aplicativos já listados, para mostrar nome e ícone conhecidos."""
+    depurar = registro.depurando()
+    t0 = time.monotonic() if depurar else 0.0
     b = Busca(quando=ultima_busca())
     if fontes.base_debian():
         r = rodar([APT[0], "-s", *APT[1:]], tempo=120)
         if r.returncode == 0:
             b.itens += interpretar_apt(r.stdout, rodar([APT[0], "--print-uris", "-y", *APT[1:]], tempo=120).stdout)
         else:
+            registro.aviso("atualizacoes", "busca_erro", origem_pm="apt", rc=r.returncode)
             b.erros.append("apt: " + resumo_erro(r))
     if fontes.base_fedora():
-        r = rodar(["dnf5", "check-upgrade"], tempo=120)
+        r = rodar(["dnf5", "check-upgrade"], tempo=120, ok=(0, 100))
         if r.returncode == 100:
             b.itens += interpretar_dnf(r.stdout)
         elif r.returncode != 0:
+            registro.aviso("atualizacoes", "busca_erro", origem_pm="dnf5", rc=r.returncode)
             b.erros.append("dnf5: " + resumo_erro(r))
     if fontes.base_arch():
         try:
             b.itens += [Atualizacao(PACMAN, nome, nome, de, para, peso) for nome, de, para, peso in arch.novidades()]
             b.quando = arch.ultima_busca()
         except (Falha, OSError) as e:
+            registro.aviso("atualizacoes", "busca_erro", origem_pm="pacman", erro=type(e).__name__,
+                           errno=getattr(e, "errno", None))
             b.erros.append(f"pacman: {e}")
     if shutil.which("flatpak"):
         instalados = {}
@@ -151,18 +158,23 @@ def procurar(apps=()):
         if r.returncode == 0:
             b.itens += interpretar_flatpak(r.stdout, instalados)
         else:
+            registro.aviso("atualizacoes", "busca_erro", origem_pm="flatpak", rc=r.returncode)
             b.erros.append("Flatpak: " + resumo_erro(r))
     if shutil.which("snap"):
         r = rodar(["snap", "refresh", "--list"], tempo=120)
         if r.returncode == 0:
             b.itens += interpretar_snap(r.stdout)
         else:
+            registro.aviso("atualizacoes", "busca_erro", origem_pm="snap", rc=r.returncode)
             b.erros.append("Snap: " + resumo_erro(r))
     conhecidos = {(a.tipo, a.id.split(":")[0]): a for a in apps}
     for i in b.itens:
         if a := conhecidos.get((i.tipo, i.id.split(":")[0])):
             i.nome, i.icone, i.aplicativo = a.nome, a.icone, True
     b.itens.sort(key=lambda i: (not i.aplicativo, i.nome.casefold()))
+    if depurar:
+        registro.depurar("atualizacoes", "procurar_resumo", itens=len(b.itens), erros=len(b.erros),
+                         ms=int((time.monotonic() - t0) * 1000))
     return b
 
 
@@ -185,26 +197,35 @@ def ultima_busca():
 def buscar_de_novo():
     if fontes.base_arch():
         if not shutil.which("checkupdates"):
+            registro.aviso("atualizacoes", "busca_lista_sem_checkupdates")
             raise Falha("Para procurar novidades sem mexer no sistema, falta o pacman-contrib. Abra o Terminal e rode: sudo pacman -S pacman-contrib")
         return  # a própria busca já baixa a lista, sem senha
     if fontes.base_nixos():
         return  # só o Flatpak se atualiza por aqui, e a busca dele também não pede senha
     partes = []
+    sistemas = []
     if fontes.base_debian():
         partes.append("/usr/bin/apt-get -o DPkg::Lock::Timeout=60 update")
+        sistemas.append("apt")
     if fontes.base_fedora():
         partes.append("/usr/bin/dnf5 makecache --refresh")
+        sistemas.append("dnf5")
     if len(partes) == 1:
         cmd = ["pkexec", *partes[0].split()]
     elif len(partes) > 1:
         cmd = ["pkexec", "/bin/sh", "-c", "set -e; " + "; ".join(partes)]
     else:
         cmd = ["pkexec", "/usr/bin/apt-get", "-o", "DPkg::Lock::Timeout=60", "update"]
-    r = rodar(cmd, tempo=None)
+        sistemas.append("apt")
+    registro.info("atualizacoes", "busca_lista_inicio", sistemas=",".join(sistemas))
+    r = rodar(cmd, tempo=None, ok=(0, 126))
     if r.returncode == 126:
+        registro.info("atualizacoes", "busca_lista_cancelada")
         raise Cancelado()
     if r.returncode != 0:
+        registro.erro("atualizacoes", "busca_lista_falha", rc=r.returncode, sistemas=",".join(sistemas))
         raise Falha("Não deu para buscar as novidades. " + resumo_erro(r))
+    registro.info("atualizacoes", "busca_lista_fim", sistemas=",".join(sistemas))
 
 
 def comando(tipos):
@@ -282,6 +303,8 @@ class Andamento:
 def instalar(itens, ao_andar=lambda fracao, frase: None):
     """`ao_andar` é chamado fora da interface."""
     tipos, falhas, a = {i.tipo for i in itens}, [], Andamento(itens)
+    tipos_txt = ",".join(sorted(tipos))
+    registro.info("atualizacoes", "atualizacao_inicio", tipos=tipos_txt, qtd=len(itens))
 
     def ler(linha):
         antes = (a.fracao, a.frase)
@@ -290,10 +313,12 @@ def instalar(itens, ao_andar=lambda fracao, frase: None):
             ao_andar(a.fracao, a.frase)
         return era
     if c := comando(tipos):
-        r = rodar_vivo(c, ler)
+        r = rodar_vivo(c, ler, ok=(0, 126))
         if r.returncode == 126:
+            registro.info("atualizacoes", "atualizacao_cancelada", tipos=tipos_txt)
             raise Cancelado()
         if r.returncode == 127:  # é sempre do pkexec, antes de rodar: o roteiro só sai com 0 ou 1
+            registro.erro("atualizacoes", "atualizacao_falha", tipos=tipos_txt, rc=127, falhas=1)
             raise Falha(resumo_erro(r) + " Nada foi atualizado.")
         if r.returncode != 0:
             falhas.append(resumo_erro(r))
@@ -304,4 +329,6 @@ def instalar(itens, ao_andar=lambda fracao, frase: None):
         if r.returncode != 0:
             falhas.append(resumo_erro(r))
     if falhas:
+        registro.erro("atualizacoes", "atualizacao_falha", tipos=tipos_txt, falhas=len(falhas))
         raise Falha("Nem tudo foi atualizado. " + " ".join(falhas))
+    registro.info("atualizacoes", "atualizacao_fim", tipos=tipos_txt, qtd=len(itens))

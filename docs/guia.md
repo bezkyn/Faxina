@@ -14,7 +14,7 @@ Mais abaixo fica **Descobrir por quê**, para quando o computador estiver lento.
 
 ![Limpeza](imagens/limpeza.png)
 
-Marque o que quer limpar e clique em **Limpar selecionados**. Antes de qualquer coisa sair, você vê a lista:
+Marque o que quer limpar e clique em **Revisar limpeza**. Antes de qualquer coisa sair, você vê a lista:
 
 ![Revisão antes de apagar](imagens/revisao.png)
 
@@ -145,11 +145,20 @@ O que abre junto com o computador. Desligar aqui não desinstala nada, e dá par
 
 O que o Faxina fez, dia por dia. Só existe no seu computador, e você pode apagar. O Triturador anota apenas quantos arquivos foram, sem os nomes.
 
+## Este computador
+
+Mostra as peças, a temperatura e o que está ligado por USB. Só lê, sem pedir senha.
+
+- **Temperatura.** 55 ou 70 °C parece muito para a gente, mas é normal para um processador. O Faxina compara com o limite do seu e só avisa se ele ficar perto dele por mais de meio minuto.
+- **Copiar para pedir ajuda.** Junta em um texto o que costumam perguntar nos fóruns. Você vê tudo antes de copiar.
+
+Cada computador informa uma coisa diferente. O que o seu não contar fica de fora. Discos em caixas USB aparecem em **Conectados**.
+
 ## Avançado
 
-Fica recolhido de propósito. Tem **Processos**, **Serviços**, **Repositórios** e **Este computador**. O que é essencial aparece com um cadeado e não pode ser desligado. Se não souber o que uma linha faz, deixe como está.
+Fica recolhido de propósito. Tem **Processos**, **Serviços** e **Repositórios**. O que é essencial aparece com um cadeado e não pode ser desligado. Se não souber o que uma linha faz, deixe como está.
 
-No NixOS, algumas telas mudam: veja [o que é diferente](nixos.md).
+Quem tem o Nix ganha também a tela **Nix**. Ela mostra quanto dá para liberar do que ele guarda, o que segura o resto do espaço e as versões anteriores. No NixOS, algumas telas mudam: veja [o que é diferente](nixos.md).
 
 ## Preferências
 

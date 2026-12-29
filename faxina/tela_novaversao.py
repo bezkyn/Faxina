@@ -107,7 +107,7 @@ class NovaVersao(Gtk.Box):
         def pronto(achado, erro):
             self.lendo = False
             if erro:
-                self.janela.anotar(erro)
+                self.janela.anotar(erro, origem="novaversao")
             else:
                 self.versao, self.quando = achado.versao, time.time()
             self.mostrar("" if calado or not erro else str(erro))

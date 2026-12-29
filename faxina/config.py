@@ -4,6 +4,8 @@
 import json
 import os
 
+from . import registro
+
 TEMAS = ("sistema", "claro", "escuro")
 
 
@@ -21,6 +23,7 @@ def ler():
     except FileNotFoundError:
         return {}
     except ValueError as e:
+        registro.aviso("config", "config_ilegivel", exc_tipo=type(e).__name__)
         raise ValueError(f"As preferências em {arquivo()} estão ilegíveis.") from e
     return dados
 
@@ -38,7 +41,8 @@ def tema():
     """'sistema', 'claro' ou 'escuro'."""
     try:
         valor = ler().get("tema")
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
+        registro.aviso("config", "config_tema_fallback", dedup="config_tema_fallback", exc_tipo=type(e).__name__, errno=getattr(e, "errno", None))
         valor = None
     return valor if valor in TEMAS else "sistema"
 
@@ -51,6 +55,7 @@ def cookies_mantidos():
     """Sites cujos cookies nunca são apagados. Um arquivo ilegível gera erro, em vez de virar 'nenhum'."""
     sites = ler().get("cookies_mantidos", [])
     if not isinstance(sites, list):
+        registro.aviso("config", "config_ilegivel", campo="cookies_mantidos")
         raise ValueError(f"As preferências em {arquivo()} estão ilegíveis.")
     return [s for s in sites if isinstance(s, str) and s]
 

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Testes da lógica. Nenhum deles remove nada do sistema."""
 
+import errno
 import hashlib
 import http.server
 import json
@@ -22,7 +23,7 @@ from unittest import mock
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-from faxina import appimage, arch, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, instalador, lembrete, lentidao, limpeza, mapa, maquina, metadados, navegadores, nix, novaversao, orfas, processos, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
+from faxina import appimage, arch, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, instalador, lembrete, lentidao, limpeza, mapa, maquina, metadados, navegadores, nix, novaversao, orfas, pecas, processos, registro, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
 
 
 def resposta(codigo=0, saida="", erro=""):
@@ -672,6 +673,9 @@ class CacheEmUso(unittest.TestCase):
             gravar(f"{self.t}/.cache/{nome}", "x" * 5000)
         os.makedirs(self.t + "/.local/bin")
         os.makedirs(self.t + "/vazio")
+        p = mock.patch.object(nix, "base", return_value=False)  # em um NixOS de verdade, ele leria a configuração do computador
+        p.start()
+        self.addCleanup(p.stop)
 
     def em_uso(self):
         return {os.path.basename(c): quem for c, quem in limpeza.cache_em_uso(self.t + "/vazio").items()}
@@ -714,6 +718,34 @@ class CacheEmUso(unittest.TestCase):
         os.symlink(self.t + "/.cache/orca/appimage/AppRun", self.t + "/.local/bin/orca-ide")  # chegou com a revisão aberta
         self.assertEqual(limpeza.limpar({"cache": vistos}), 1)
         self.assertEqual(os.listdir(self.t + "/.cache"), ["orca"])
+
+    def test_o_que_a_configuracao_do_nixos_declara(self):
+        """No NixOS, o atalho, o serviço e o arquivo do cache podem vir da configuração, sem passar pelas pastas da pessoa."""
+        perfil = self.t + "/perfil"
+        gravar(perfil + "/share/applications/o.desktop", "[Desktop Entry]\nType=Application\nName=Orca\nExec=/home/ana/.cache/orca/AppRun\n")
+        gravar(perfil + "/etc/xdg/autostart/o.desktop", "[Desktop Entry]\nType=Application\nName=Outro\nExec=sh -c ~/.cache/outro/b\n")
+        declarados = self.t + "/.local/state/home-manager/gcroots/current-home/home-files/.cache"
+        for nome in ("indice/files", ".keep"):
+            gravar(f"{declarados}/{nome}", "x")
+            gravar(f"{self.t}/.cache/{nome}", "x")
+        with mock.patch.object(nix, "perfis", return_value=[perfil, self.t + "/nada"]):
+            with mock.patch.object(nix, "base", return_value=False):  # nos outros sistemas, nada muda
+                self.assertEqual(self.em_uso(), {})
+            with mock.patch.object(nix, "base", return_value=True):
+                self.assertEqual(self.em_uso(), {"orca": "Orca", "outro": "Outro", "indice": limpeza.HOME_MANAGER})
+                self.assertEqual({i.nome for i in limpeza.itens("cache")}, {"comum", ".keep"})
+                fica = {i.nome: i.detalhe for i in limpeza.cache_que_fica()}
+        self.assertIn("“Orca” precisa", fica["orca"])
+        self.assertNotIn("programa", fica["indice"])
+
+    def test_servico_que_a_configuracao_do_nixos_declara(self):
+        servico, dentro = self.t + "/servicos/orca.service", limpeza.dentro
+        gravar(servico, "[Service]\nExecStart=%h/.cache/orca/appimage/AppRun\n")
+        with mock.patch.object(nix, "perfis", return_value=[]), \
+                mock.patch.object(limpeza, "dentro", side_effect=lambda pasta: [servico] if pasta == "/etc/systemd/user" else dentro(pasta)):
+            for nixos, certo in ((False, {}), (True, {"orca": "orca.service"})):
+                with mock.patch.object(nix, "base", return_value=nixos):
+                    self.assertEqual(self.em_uso(), certo)
 
 
 class Orfas(unittest.TestCase):
@@ -874,7 +906,7 @@ class Demonstracao(unittest.TestCase):
     def test_exemplos_completos_e_sem_dados_reais(self):
         # Em outro processo, para não trocar as leituras dos demais testes.
         codigo = """
-from faxina import demonstracao as d, espaco, fontes, limpeza, atualizacoes, navegadores, processos, sistema, verificacao
+from faxina import demonstracao as d, espaco, fontes, limpeza, atualizacoes, navegadores, nix, processos, sistema, verificacao
 fontes.shutil.which = lambda *_, **__: None  # um computador que o Faxina recusaria
 d.ativar()
 assert fontes.suportado()
@@ -886,6 +918,7 @@ assert verificacao.de_atualizacoes(b).estado == verificacao.ATENCAO
 assert len(fontes.listar_tudo()[0]) == len(d.APPS) and len(processos.Leitor().ler()) == 8
 assert sistema.Medidor().medir()['cpu'] == .18
 assert all(navegadores.contar(n) for n in navegadores.listar())
+assert nix.disponivel() and not nix.base() and nix.retratar().podem_sair and len(nix.versoes()) == 5
 assert all(s.explicado for s in d._servicos()) and d._repositorios() and d._inicio()
 """
         r = subprocess.run([sys.executable, "-B", "-c", codigo], cwd=os.path.dirname(os.path.dirname(os.path.realpath(__file__))),
@@ -1267,6 +1300,22 @@ class Backups(unittest.TestCase):
         m.start()
         self.addCleanup(m.stop)
 
+    def test_copia_de_appimage_permanece_se_volume_muda(self):
+        app = f.App(f.APPIMAGE, self.t + "/ssd/Editor.AppImage", "Editor")
+        gravar(app.id, b"\x7fELF" + b"\0"*4 + b"AI\x02")
+        pasta = self.t + "/copias"
+        os.mkdir(pasta)
+        dados = backups.criar_appimage(app, pasta)
+        dados["somas"] = {n: backups.sha256(os.path.join(pasta, n)) for n in os.listdir(pasta)}
+        backup = backups.Backup(pasta, app, 0, "", 11, dados)
+        os.unlink(app.id)
+        original = next(iter(dados["volumes"].values()))
+        with mock.patch.object(limpeza, "referencia_volume", return_value={**original, "fs": original["fs"] + 1}):
+            with self.assertRaisesRegex(f.Falha, "backup continua guardado"):
+                backups.restaurar(backup)
+        self.assertFalse(os.path.exists(app.id))
+        self.assertTrue(os.path.isdir(pasta))
+
     def test_appimage_vai_e_volta(self):
         gravar(self.t + "/AppImages/a.AppImage", "programa")
         gravar(self.t + "/menu/a.desktop", "atalho")
@@ -1525,6 +1574,74 @@ class Instalador(unittest.TestCase):
         self.assertEqual(r.call_args[0][0][-2:], [a.caminho, a.soma])
         gravar(a.caminho, b"!<arch>\ndebian-binary   outro")
         self.assertRaisesRegex(f.Falha, "mudou depois que você conferiu", instalador.instalar, a, visto)
+
+    def test_appimage_escolhe_pasta_e_recusa_destino_que_mudou(self):
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_DATA_HOME=self.t + "/data"):
+            origem = self.t + "/Downloads/editor.AppImage"
+            dados = b"\x7fELF" + b"\0" * 4 + b"AI\x02"
+            gravar(origem, dados)
+            a = instalador.Arquivo(origem, tipo=f.APPIMAGE, nome="Editor", tamanho=len(dados), soma=instalador.somar(origem))
+            pasta = self.t + "/Outro disco/Programas"
+            plano = instalador.simular(a, pasta=pasta)
+            self.assertEqual(plano.destino, pasta + "/editor.AppImage")
+            self.assertFalse(plano.bloqueio)
+            with mock.patch.object(instalador, "_de_dentro_do_appimage", return_value=({}, "")):
+                app = instalador.instalar(a, plano)
+                self.assertEqual(app.id, plano.destino)
+                self.assertTrue(app.atalhos)
+                self.assertTrue(os.path.isfile(origem))
+                self.assertTrue(os.path.isfile(plano.destino))
+                self.assertRaises(f.Falha, instalador.instalar, a, plano)
+
+    def test_appimage_em_volume_sem_link_fisico_nao_duplica_copia_e_limpa_falhas(self):
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_DATA_HOME=self.t + "/data"):
+            origem = self.t + "/Downloads/jogo.AppImage"
+            dados = b"\x7fELF" + b"\0" * 4 + b"AI\x02" + b"0" * 4096
+            gravar(origem, dados)
+            a = instalador.Arquivo(origem, tipo=f.APPIMAGE, nome="Jogo", tamanho=len(dados), soma=instalador.somar(origem))
+            pasta = self.t + "/Removivel/Apps"
+            plano = instalador.simular(a, pasta=pasta)
+            self.assertFalse(plano.bloqueio)
+
+            # Volume que recusa link físico (como exFAT/vfat) e chmod (EPERM com +x já ativo):
+            # usa renameat2(RENAME_NOREPLACE) sem copiar duas vezes.
+            with mock.patch.object(instalador.os, "link", side_effect=PermissionError(errno.EPERM, "sem link")), \
+                    mock.patch.object(instalador.os, "chmod", side_effect=PermissionError(errno.EPERM, "sem chmod")), \
+                    mock.patch.object(instalador.os, "access", return_value=True), \
+                    mock.patch.object(instalador.shutil, "copyfileobj", side_effect=AssertionError("não deve duplicar cópia")), \
+                    mock.patch.object(instalador, "_de_dentro_do_appimage", return_value=({}, "")):
+                app = instalador.instalar(a, plano)
+                self.assertEqual(app.id, plano.destino)
+                self.assertTrue(os.path.isfile(origem))
+                self.assertEqual(os.listdir(pasta), ["jogo.AppImage"])
+
+            # Se renameat2 também não existir e faltar espaço no fallback, não sobra parcial nem atalho.
+            pasta2 = self.t + "/Removivel2/Apps"
+            plano2 = instalador.simular(a, pasta=pasta2)
+            with mock.patch.object(instalador.os, "link", side_effect=OSError(errno.EOPNOTSUPP, "sem link")), \
+                    mock.patch.object(instalador, "_renameat2_sem_trocar", side_effect=OSError(errno.EINVAL, "sem noreplace")), \
+                    mock.patch.object(instalador.shutil, "copyfileobj", side_effect=OSError(errno.ENOSPC, "sem espaço")):
+                self.assertRaisesRegex(f.Falha, "Não deu para guardar", instalador.instalar, a, plano2)
+            self.assertTrue(os.path.isfile(origem))
+            self.assertEqual(os.listdir(pasta2), [])
+            atalhos_pasta2 = [c for c in os.listdir(self.t + "/data/applications") if "jogo" in c]
+            self.assertEqual(len(atalhos_pasta2), 1)  # só o da primeira instalação bem-sucedida
+
+            # Volume noexec ou somente leitura bloqueia já na simulação.
+            stat_real = os.statvfs(self.t)
+            for flag in (os.ST_NOEXEC, os.ST_RDONLY):
+                falso = mock.Mock(f_bavail=stat_real.f_bavail, f_frsize=stat_real.f_frsize, f_flag=stat_real.f_flag | flag)
+                with mock.patch.object(instalador.os, "statvfs", return_value=falso):
+                    self.assertIn("gravar e abrir programas", instalador.simular(a, pasta=pasta2).bloqueio)
+
+            # Desconexão durante a extração do ícone não deixa atalho órfão.
+            pasta3 = self.t + "/Removivel3/Apps"
+            plano3 = instalador.simular(a, pasta=pasta3)
+            with mock.patch.object(instalador, "_de_dentro_do_appimage", return_value=({"Name": "Jogo"}, "")), \
+                    mock.patch.object(instalador, "_mesmo_volume", side_effect=[True, False]):
+                self.assertRaisesRegex(f.Falha, "saiu antes de criar o atalho", instalador.instalar, a, plano3)
+            self.assertTrue(os.path.isfile(origem))
+            self.assertEqual(len([c for c in os.listdir(self.t + "/data/applications") if "jogo" in c]), 1)
 
     def test_appimage_vai_para_o_lugar_e_para_o_menu(self):
         """Um programa de mentira que sabe extrair, como os de verdade."""
@@ -2002,13 +2119,17 @@ class Confirmacao(unittest.TestCase):
             with open(os.path.join(raiz, nome), encoding="utf-8") as arq:
                 return arq.read()
         for nome, chamada, guarda in (("tela_espaco.py", "self.apagar(itens, depois)", "self.janela.perguntar("), ("tela_instalar.py", "self.instalar(a, plano)", "self.cabeca("), ("tela_repetidos.py", "self.mandar(escolhidas)", "self.janela.perguntar("),
-                                      ("tela_triturador.py", "self.triturar(plano, quantos_)", "janela_de_revisao("), ("telas.py", "self.limpar(f, sum(i.tamanho for _, its in f for i in its), antes_por_cat)", "janela_de_revisao("),
+                                      ("tela_triturador.py", "self.triturar(plano, quantos_)", "janela_de_revisao("),
                                       ("telas.py", "self.apagar_backup(b)", "self.janela.perguntar(")):
             s = ler(nome)
             self.assertEqual(s.count(chamada), 1, chamada)
             antes = s[:s.index(chamada)]
             self.assertIn(guarda, antes[antes.rindex("    def "):], chamada)
-        self.assertEqual(ler("telas.py").count("self.limpar("), 1)
+        telas_txt = ler("telas.py")
+        self.assertEqual(telas_txt.count("self.limpar("), 1)
+        revisao = telas_txt.split("    def revisar(self, grupos", 1)[1].split("    def varrer(", 1)[0]
+        self.assertLess(revisao.index("def confirmar(sel):"), revisao.index("self.limpar("))
+        self.assertIn("ao_confirmar=confirmar", revisao)
         for nome in os.listdir(raiz):
             if nome.startswith("tela") and nome.endswith(".py"):
                 self.assertNotIn("para_lixeira(", ler(nome), nome)
@@ -2022,8 +2143,18 @@ class Espaco(unittest.TestCase):
                 mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(total=100, used=40, free=60)), \
                 mock.patch.object(os, "scandir", side_effect=AssertionError):
             stat.return_value.st_dev = 5
-            self.assertCountEqual(espaco.discos(), [espaco.Disco("/mnt/dados", 5, False, 100, 40, 60),
+            self.assertCountEqual(espaco.discos(), [espaco.Disco("/mnt/dados", 5, False, 100, 40, 60,
+                                                                 (espaco.Disco("/mnt/dados/fotos", 5, False, 100, 40, 60),)),
                                                      espaco.Disco("/media/dvd", 5, True, 100, 40, 60)])
+
+    def test_mostra_raiz_customizada_e_prefere_montagem_gravavel(self):
+        montados = [("/dev/sda", "/jogos", False), ("/dev/sdb", "/mnt/a", True), ("/dev/sdb", "/mnt/b", False)]
+        with mock.patch.object(limpeza, "montagens", return_value=montados), mock.patch.object(os, "stat") as stat, \
+                mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(total=100, used=40, free=60)):
+            stat.return_value.st_dev = 5
+            volumes = {d.pasta: d for d in espaco.discos()}
+            self.assertEqual(set(volumes), {"/jogos", "/mnt/b"})
+            self.assertEqual(volumes["/mnt/b"].outras_montagens[0].pasta, "/mnt/a")
 
     def test_analise_de_disco_isolada(self):
         with tempfile.TemporaryDirectory() as t:
@@ -2032,16 +2163,32 @@ class Espaco(unittest.TestCase):
             gravar(t + "/Jogos/rede/midia", os.urandom(4096))
             os.symlink(t, t + "/Jogos/link")
             os.link(t + "/Jogos/jogo", t + "/Jogos/hardlink")
+            gravar(t + "/raiz.bin", os.urandom(8192))
             disco = espaco.Disco(t, os.stat(t).st_dev, True, 100000, 40000, 60000)
             montadas = [("/dev/sda", t, True), ("servidor:/p", t + "/Jogos/rede", True)]
             with mock.patch.object(limpeza, "montagens", return_value=montadas), mock.patch.object(espaco, "GRANDE", 1):
                 r = espaco.analisar_disco(disco)
-                self.assertEqual(len(r.grandes), 1)
+                self.assertEqual(len(r.grandes), 2)
                 self.assertTrue(os.path.samefile(r.grandes[0].caminho, t + "/Jogos/jogo"))
+                self.assertEqual(r.arquivos_na_raiz, os.stat(t + "/raiz.bin").st_blocks * 512)
                 self.assertEqual([p[0] for p in r.pastas], ["Jogos"])
                 self.assertRaises(InterruptedError, espaco.analisar_disco, disco, lambda: True)
                 montadas.clear()
                 self.assertRaises(OSError, espaco.analisar_disco, disco)
+
+    def test_disco_limita_a_lista_aos_maiores_e_cancela_dentro_da_pasta(self):
+        with tempfile.TemporaryDirectory() as t:
+            for i in range(120):
+                gravar(f"{t}/Dados/{i:03}", b"x" * (4096 * (1 + i)))
+            disco = espaco.Disco(t, os.stat(t).st_dev, False, 10**9, 10**8, 9 * 10**8)
+            chamadas = iter(range(200))
+            with mock.patch.object(limpeza, "montagens", return_value=[("/dev/sda", t, False)]), \
+                    mock.patch.object(espaco, "GRANDE", 1):
+                r = espaco.analisar_disco(disco)
+                self.assertEqual(len(r.grandes), 100)
+                self.assertEqual(os.path.basename(r.grandes[0].caminho), "119")
+                self.assertEqual(os.path.basename(r.grandes[-1].caminho), "020")
+                self.assertRaises(InterruptedError, espaco.analisar_disco, disco, lambda: next(chamadas) >= 12)
 
     def test_retrato_e_esquecidos(self):
         with tempfile.TemporaryDirectory() as t:
@@ -2550,6 +2697,125 @@ class Rastros(ComPastaPropria):
             self.assertEqual(limpeza.itens("externa"), [])
         self.assertTrue(os.path.exists(topo + "/.Trash-99999/files/de-outra-pessoa"))
 
+    def test_revisar_e_limpar_so_o_disco_escolhido(self):
+        a, b = self.t + "/disco a", self.t + "/disco b"
+        arquivo_a, arquivo_b = (f"{d}/.Trash-{os.getuid()}/files/pasta/exemplo" for d in (a, b))
+        gravar(arquivo_a, "a")
+        gravar(arquivo_b, "b")
+        with mock.patch.object(limpeza, "discos_externos", return_value=[a, b]):
+            i, = limpeza.itens_lixeira_externa(a)
+            apagados = []
+            self.assertEqual(limpeza.limpar({"externa": [i]}, apagados=apagados), 0)
+            self.assertEqual(apagados, [i])
+        self.assertFalse(os.path.exists(arquivo_a))
+        self.assertTrue(os.path.exists(arquivo_b))
+
+    def test_lixeira_externa_recusa_montagem_ou_arquivo_trocado(self):
+        topo = self.t + "/usb"
+        base = f"{topo}/.Trash-{os.getuid()}"
+        c, info = base + "/files/arquivo", base + "/info/arquivo.trashinfo"
+        gravar(c, "original")
+        gravar(info, "[Trash Info]\nPath=arquivo\n")
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            i, = limpeza.itens_lixeira_externa(topo)
+            identificar = limpeza._identidade_disco
+            with mock.patch.object(limpeza, "_identidade_disco", side_effect=lambda fd: (0, *identificar(fd)[1:])):
+                self.assertEqual(limpeza.limpar({"externa": [i]}), 1)
+            self.assertTrue(os.path.exists(c))
+            os.rename(c, c + ".velho")
+            gravar(c, "outro")
+            self.assertEqual(limpeza.limpar({"externa": [i]}), 1)
+        with open(c, encoding="utf-8") as arq:
+            self.assertEqual(arq.read(), "outro")
+        self.assertTrue(os.path.exists(info))
+
+    def test_lixeira_externa_preserva_pasta_quando_chega_arquivo_num_nivel_interno(self):
+        topo = self.t + "/usb"
+        pasta = f"{topo}/.Trash-{os.getuid()}/files/projeto/subpasta"
+        gravar(pasta + "/antigo", "estava na revisão")
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            i, = limpeza.itens_lixeira_externa(topo)
+            gravar(pasta + "/novo", "chegou depois")
+            self.assertEqual(limpeza.limpar({"externa": [i]}), 1)
+            self.assertTrue(os.path.exists(pasta + "/antigo"))
+            self.assertTrue(os.path.exists(pasta + "/novo"))
+            i, = limpeza.itens_lixeira_externa(topo)
+            self.assertEqual(limpeza.limpar({"externa": [i]}), 0)
+        self.assertFalse(os.path.exists(pasta))
+
+    def test_lixeira_externa_nao_promete_liberar_link_fisico(self):
+        topo = self.t + "/usb"
+        c = f"{topo}/.Trash-{os.getuid()}/files/link"
+        gravar(c, b"x" * 8192)
+        fora = topo + "/fica"
+        os.link(c, fora)
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            i, = limpeza.itens_lixeira_externa(topo)
+            self.assertEqual(i.tamanho, 0)
+            self.assertEqual(limpeza.limpar({"externa": [i]}), 0)
+        self.assertTrue(os.path.exists(fora))
+
+    def test_lixeira_externa_apaga_dois_links_fisicos_e_preserva_terceiro_e_mudanca_externa(self):
+        topo = self.t + "/usb"
+        lixeira = f"{topo}/.Trash-{os.getuid()}/files"
+        a, b = lixeira + "/a", lixeira + "/b"
+        terceiro = topo + "/fica"
+        gravar(a, b"x" * 4096)
+        os.link(a, b)
+        os.link(a, terceiro)
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            itens = limpeza.itens_lixeira_externa(topo)
+            self.assertEqual(len(itens), 2)
+            self.assertEqual(limpeza.limpar({"externa": itens}), 0)
+        self.assertFalse(os.path.exists(a))
+        self.assertFalse(os.path.exists(b))
+        self.assertTrue(os.path.exists(terceiro))
+
+        # Sem terceiro link (st_nlink cai de 2 para 1) e dentro de pastas distintas.
+        p1, p2 = lixeira + "/p1/x", lixeira + "/p2/y"
+        gravar(p1, b"y" * 4096)
+        os.makedirs(os.path.dirname(p2), exist_ok=True)
+        os.link(p1, p2)
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            itens = limpeza.itens_lixeira_externa(topo)
+            self.assertEqual(len(itens), 2)
+            self.assertEqual(limpeza.limpar({"externa": itens}), 0)
+        self.assertEqual(os.listdir(lixeira), [])
+
+        # Alteração externa (novo link físico após a revisão) continua recusada.
+        unico = lixeira + "/unico"
+        gravar(unico, b"z" * 4096)
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            item, = limpeza.itens_lixeira_externa(topo)
+            os.link(unico, topo + "/externo")
+            self.assertEqual(limpeza.limpar({"externa": [item]}), 1)
+        self.assertTrue(os.path.exists(unico))
+
+    def test_lixeira_externa_recusa_subpasta_trocada_por_link(self):
+        topo = self.t + "/usb"
+        base = f"{topo}/.Trash-{os.getuid()}"
+        gravar(base + "/files/pasta/arquivo", "lixeira")
+        gravar(self.t + "/fora/pasta/arquivo", "fora")
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            i, = limpeza.itens_lixeira_externa(topo)
+            os.rename(base + "/files", base + "/antes")
+            os.symlink(self.t + "/fora", base + "/files")
+            self.assertEqual(limpeza.limpar({"externa": [i]}), 1)
+            self.assertEqual(limpeza.itens_lixeira_externa(topo), [])
+        self.assertTrue(os.path.exists(self.t + "/fora/pasta/arquivo"))
+
+    def test_snaps_e_partes_do_sistema_nao_sao_outros_discos(self):
+        with open(self.t + "/mounts", "w", encoding="utf-8") as arq:
+            arq.write("/dev/sda2 / btrfs rw 0 0\n/dev/sda2 /home btrfs rw 0 0\n/dev/sda2 /.snapshots btrfs rw 0 0\n/dev/sda2 /srv btrfs rw 0 0\n"
+                      "/dev/loop3 /snap/core22/1122 squashfs ro 0 0\n/dev/loop4 /tmp/.mount_x squashfs rw 0 0\n/dev/sda1 /boot/efi vfat rw 0 0\n"
+                      "/dev/sda3 /nix ext4 rw 0 0\n/dev/sdb1 /jogos ext4 rw 0 0\n/dev/sda2 /mnt/tudo btrfs rw 0 0\n/dev/sdc1 /media/ana/PEN vfat rw 0 0\n")
+        self.assertEqual(limpeza.discos_externos(self.t + "/mounts"), ["/jogos", "/media/ana/PEN", "/mnt/tudo"])
+        lista = limpeza.montagens(self.t + "/mounts")
+        with mock.patch.object(limpeza, "montagens", return_value=lista), mock.patch.object(espaco.os, "stat", return_value=mock.Mock(st_dev=1)), \
+                mock.patch.object(espaco.shutil, "disk_usage", return_value=mock.Mock(total=3, used=2, free=1)), \
+                mock.patch.object(limpeza, "_ler_montagens_ou_none", return_value={}), mock.patch.object(limpeza, "_e_remoto_em", return_value=False):
+            self.assertEqual({d.pasta for d in espaco.discos()}, {"/jogos", "/media/ana/PEN", "/mnt/tudo"})
+
     def test_discos_externos(self):
         gravar(self.t + "/mounts", "/dev/sdb1 /media/ana/MEU\\040PEN vfat rw,nosuid 0 0\n/dev/sdc1 /media/ana/dvd iso9660 ro 0 0\n"
                                    "/dev/sda2 / ext4 rw 0 0\nservidor:/x /mnt/rede nfs rw 0 0\n/dev/sdd1 /mnt/disco ext4 rw 0 0\n")
@@ -2670,6 +2936,137 @@ class Maquina(unittest.TestCase):
             folhas, fim = maquina.ultima_folha(t)
             self.assertTrue(0 < fim - t <= maquina.QUEDA)
             self.assertEqual([f_[5] for f_ in maquina.desenhar(fim, True, True, folhas) if f_[0] == "corte"], [[], [], []])
+
+
+class Pecas(ComPastaPropria):
+    """Um computador de mentira, com os arquivos que o Linux mostraria. Os valores vieram de computadores de verdade."""
+
+    def arq(self, caminho, texto):
+        c = os.path.join(self.t, caminho)
+        os.makedirs(os.path.dirname(c), exist_ok=True)
+        with open(c, "w", encoding="utf-8") as a:
+            a.write(texto + "\n")
+
+    def sensor(self, n, nome, **valores):
+        self.arq(f"hw/hwmon{n}/name", nome)
+        for k, v in valores.items():
+            self.arq(f"hw/hwmon{n}/{k}", str(v))
+        return self.t + "/hw"
+
+    def test_temperatura_ignora_sensor_generico_e_valor_impossivel(self):
+        self.assertIsNone(pecas.temperatura(self.t + "/hw"))
+        raiz = self.sensor(0, "acpitz", temp1_input=29800)
+        self.assertIsNone(pecas.temperatura(raiz))
+        self.sensor(1, "coretemp", temp1_input=57000, temp1_label="Package id 0", temp1_crit=105000, temp2_input=127500, temp3_input=0, temp4_input=-5000)
+        self.assertEqual(pecas.temperatura(raiz), pecas.Calor(57, 105, True))
+        os.makedirs(raiz + "/hwmon1/temp9_input")  # um que não abre não pode derrubar os outros
+        self.assertEqual(pecas.temperatura(raiz).graus, 57)
+
+    def test_amd_prefere_a_temperatura_sem_acrescimo(self):
+        raiz = self.sensor(0, "k10temp", temp1_input=75000, temp1_label="Tctl", temp2_input=55000, temp2_label="Tdie", temp3_input=90000, temp3_label="Tccd1")
+        self.assertEqual(pecas.temperatura(raiz), pecas.Calor(55, pecas.LIMITE_COMUM, False))
+        os.unlink(raiz + "/hwmon0/temp2_input")
+        self.assertEqual(pecas.temperatura(raiz).graus, 75)
+
+    def test_nivel_depende_do_limite(self):
+        c = lambda g, m: pecas.nivel(pecas.Calor(g, m))  # noqa: E731
+        self.assertEqual([c(80, 105), c(90, 105), c(100, 105), c(85, 90)], [pecas.NORMAL, pecas.QUENTE, pecas.DEMAIS, pecas.DEMAIS])
+
+    def test_ventoinha_parada_nao_aparece(self):
+        raiz = self.sensor(0, "nct6775", fan1_input=0, fan2_input=1240, fan3_input=65535)
+        self.assertEqual(pecas.ventoinhas(raiz), [1240])
+
+    def test_aviso_so_com_calor_que_continua(self):
+        t, quente = pecas.Termometro(), pecas.Calor(101, 105, True)
+        self.assertFalse(any(t.anotar(quente, s) for s in range(0, 28, 2)))
+        self.assertFalse(t.anotar(pecas.Calor(70, 105), 28))  # um pico não conta
+        self.assertFalse(any(t.anotar(quente, s) for s in range(30, 60, 2)))
+        self.assertTrue(t.anotar(quente, 60))
+        self.assertTrue(t.anotar(pecas.Calor(95, 105), 62))  # ainda quente: não pisca
+        self.assertFalse(t.anotar(pecas.Calor(80, 105), 64))
+        self.assertFalse(t.anotar(None, 66))
+
+    def test_janela_parada_nao_vira_calor_continuo(self):
+        t, quente = pecas.Termometro(), pecas.Calor(101, 105, True)
+        t.anotar(quente, 0)
+        self.assertFalse(t.anotar(quente, 600))
+        self.assertEqual(len(t.historico), 2)
+
+    def test_texto_de_fabrica_nao_aparece(self):
+        for texto in ("To be filled by O.E.M.", "System Product Name", "Default string", "Not Specified", "0", "..", ""):
+            self.assertEqual(pecas.nome_valido(texto), "", texto)
+        for texto, certo in (("-H61-T", "H61-T"), ("B450M DS3H", "B450M DS3H"), ("TGT", "TGT")):
+            self.assertEqual(pecas.nome_valido(texto), certo)
+
+    def test_modelo_do_computador(self):
+        self.arq("dmi/sys_vendor", "LENOVO"), self.arq("dmi/product_name", "20KN001QBR"), self.arq("dmi/product_version", "ThinkPad E480"), self.arq("dmi/chassis_type", "10")
+        self.assertEqual(pecas.modelo_do_computador(self.t + "/dmi"), (True, "Lenovo ThinkPad E480"))
+        self.arq("dmi/sys_vendor", "TGT"), self.arq("dmi/product_name", "To be filled by O.E.M."), self.arq("dmi/chassis_type", "3")
+        self.assertEqual(pecas.modelo_do_computador(self.t + "/dmi"), (False, ""))
+        self.arq("dmi/board_vendor", "TGT"), self.arq("dmi/board_name", "-H61-T"), self.arq("dmi/bios_date", "08/12/2024")
+        p = pecas.placa_mae(self.t + "/dmi")
+        self.assertEqual((p.titulo, p.detalhe, p.estado), ("H61-T", "Marca: TGT", "BIOS de 12/08/2024"))
+        self.assertIsNone(pecas.placa_mae(self.t + "/nada"))
+
+    def test_memoria_como_na_etiqueta(self):
+        gb = 1024 ** 3
+        self.assertEqual([pecas.memoria_instalada(x * gb) for x in (15.5, 7.6, 31.2, 13.6)], ["16 GB", "8 GB", "32 GB", "13,6 GB"])
+        self.assertEqual([pecas.tamanho_de_venda(n) for n in (240057409536, 1000204886016, 3840755982336)], ["240 GB", "1 TB", "3,8 TB"])
+
+    def test_nome_tecnico_do_video_nao_aparece(self):
+        nomes = lambda _a, _q: {"8086": "Intel Corporation", ("8086", "0152"): "Xeon E3-1200 v2/3rd Gen Core processor Graphics Controller",  # noqa: E731
+                                "10de": "NVIDIA Corporation", ("10de", "2504"): "GA106 [GeForce RTX 3060 Lite Hash Rate]"}
+        for lugar, marca, modelo in (("0000:00:02.0", "0x8086", "0x0152"), ("0000:01:00.0", "0x10de", "0x2504")):
+            self.arq(f"pci/{lugar}/class", "0x030000"), self.arq(f"pci/{lugar}/vendor", marca), self.arq(f"pci/{lugar}/device", modelo)
+        self.arq("pci/0000:00:1f.0/class", "0x060100")
+        self.assertEqual([(p.titulo, p.detalhe) for p in pecas.placas_de_video(self.t + "/pci", nomes)],
+                         [("Vídeo da Intel", "Junto do processador"), ("NVIDIA GeForce RTX 3060 Lite Hash Rate", "")])
+        self.assertEqual(pecas.placas_de_video(self.t + "/pci", lambda *_: {})[1].titulo, "Vídeo da NVIDIA")
+
+    def usb(self, nome, codigo, proprio, *partes, classe="00"):
+        a, b = codigo.split(":")
+        for k, v in (("idVendor", a), ("idProduct", b), ("bDeviceClass", classe), ("product", proprio), ("serial", "SEGREDO")):
+            self.arq(f"usb/{nome}/{k}", v)
+        for i, p in enumerate(partes):
+            for k, v in zip(("Class", "SubClass", "Protocol"), p.split("/")):
+                self.arq(f"usb/{nome}/{nome}:1.{i}/bInterface{k}", v)
+
+    def test_usb_diz_o_que_e_e_nao_confia_na_marca_emprestada(self):
+        self.usb("1-1", "03f0:6a41", "HP USB Mouse", "03/01/02")
+        self.usb("1-2", "03f0:6941", "HP Keyboard", "03/01/01", "03/00/00")
+        self.usb("1-3", "040a:2814", "USB Receiver", "03/01/01", "03/01/02")
+        self.usb("1-4", "0a12:0001", "", "e0/01/01", "e0/01/01")
+        self.usb("1-5", "8087:0024", "", "09/00/00", classe="09")
+        self.usb("1-6", "06cb:009a", "", "ff/00/00")
+        nomes = lambda _a, _q: {"03f0": "HP, Inc", "040a": "Kodak Co.", "0a12": "Cambridge Silicon Radio, Ltd"}  # noqa: E731
+        achados = pecas.conectados(self.t + "/usb", nomes)
+        self.assertEqual([a.titulo for a in achados], ["Teclado HP", "Mouse HP", "Teclado e mouse", "Bluetooth", "Outro aparelho"])
+        self.assertEqual([bool(a.atencao) for a in achados], [False] * 4 + [True])
+
+    def test_texto_de_ajuda_nao_leva_dado_pessoal(self):
+        self.usb("1-1", "18d1:4ee1", "Celular da Maria", "06/01/01")
+        r = pecas.Retrato(False, "", [pecas.Peca("memoria", "Memória", "16 GB", "61% livre agora")])
+        texto = pecas.texto_de_ajuda(r, pecas.conectados(self.t + "/usb", lambda *_: {}), "Zorin OS 18", "6.8", pecas.Calor(55))
+        self.assertNotIn("Maria", texto)
+        self.assertNotIn("SEGREDO", texto)
+        self.assertIn("celular ou câmera (18d1:4ee1)", texto)
+        self.assertIn("Memória: 16 GB", texto)
+
+    def test_bateria_e_tela(self):
+        for k, v in (("type", "Battery"), ("capacity", "80"), ("status", "Discharging"), ("energy_full", "40000"), ("energy_full_design", "50000")):
+            self.arq("ps/BAT0/" + k, v)
+        self.arq("ps/hidpp/type", "Battery"), self.arq("ps/hidpp/scope", "Device"), self.arq("ps/hidpp/capacity", "10")
+        b = pecas.bateria(self.t + "/ps")
+        self.assertEqual((b.titulo, b.estado, b.bom), ("80%", "Guarda 80% do que guardava nova", True))
+        self.arq("drm/card1-HDMI-A-1/status", "connected"), self.arq("drm/card1-HDMI-A-1/modes", "1920x1080\n1280x720"), self.arq("drm/card1-DP-1/status", "disconnected")
+        self.assertEqual([(p.titulo, p.detalhe, p.estado) for p in pecas.telas(self.t + "/drm")], [("1920 × 1080", "", "Ligada por HDMI")])
+
+    def test_lentidao_por_calor(self):
+        base = dict(memoria=(1, 16), disco=(90 * 10 ** 9, 200 * 10 ** 9))
+        ids = lambda **k: [x.id for x in lentidao.avaliar(lentidao.Leitura(**base, **k))]  # noqa: E731
+        self.assertEqual(ids(calor=pecas.Calor(80, 105)), [])
+        self.assertEqual(ids(calor=pecas.Calor(101, 105)), ["calor"])
+        self.assertEqual(ids(calor=None, freou=True), ["calor"])
 
 
 class Lentidao(unittest.TestCase):
@@ -4229,6 +4626,21 @@ class SelecaoRevisao(unittest.TestCase):
         self.assertEqual(limpeza.filtrar_escolhidos(grupos, {"sobras": [True, 1], "cache": [False, 1]}),
                          [(cat_sobras, [i1, i2]), (cat_cache, [i2])])
 
+    def test_revisao_abre_excedentes_e_permite_desmarcar_um(self):
+        telas = _carregar_telas_com_stubs()
+        itens = [(str(i), "", "1 KB") for i in range(telas.MOSTRAR + 2)]
+        sel = []
+        dialogo = telas.janela_de_revisao(object(), "", [("icone", "Lixeira", "", "", itens)],
+                                          "", "", lambda: None, selecionavel=True, ao_confirmar=sel.append)
+        grupo = dialogo.child.content.children[1].children[0]
+        grupo.remove = grupo.rows.remove
+        grupo.rows[-1].suffixes[-1].emit("clicked")
+        self.assertEqual(grupo.rows[-1].props["title"], str(telas.MOSTRAR + 1))
+        self.assertFalse(grupo.rows[-1].suffixes[-1].get_active())
+        grupo.rows[-2].suffixes[-1].set_active(True)
+        dialogo.child.bottom_bar.children[1].children[-1].emit("clicked")
+        self.assertEqual(sel, [{0: set(range(telas.MOSTRAR + 1))}])
+
     def test_janela_revisao_excedentes_inconsistent_e_totais(self):
         telas = _carregar_telas_com_stubs()
         itens = [(f"item {i}", "", "1 MB") for i in range(205)]
@@ -4247,6 +4659,9 @@ class SelecaoRevisao(unittest.TestCase):
         linha_extra = grupo_row.rows[-1]
         self.assertEqual(linha_extra.props["title"], "E mais 5 menores")
         caixa_extra = linha_extra.suffixes[0]
+        self.assertFalse(caixa_extra.get_active())
+        self.assertEqual(apagar_btn.get_label(), "Apagar 200 MB")
+        caixa_extra.set_active(True)
 
         for row in grupo_row.rows[:telas.MOSTRAR]:
             row.suffixes[1].set_active(False)
@@ -4415,6 +4830,40 @@ class SelecaoRevisao(unittest.TestCase):
         tela.fazendo.set_label.assert_called_with("50 MB liberados")
         self.assertEqual(registros[0][1], "Liberou 50 MB")
 
+        # Itens sem espaço atribuível (ex.: links físicos) não dizem "0 B liberados".
+        avisos.clear()
+        registros.clear()
+        item_zero = limpeza.Item("link", "", 0)
+        tela.carregar = lambda depois=None, falhou=None: depois({"cache": 0}) if depois else None
+        with mock.patch.object(telas, "em_segundo_plano", side_effect=lambda fn, cb: cb(fn(), None)), \
+                mock.patch.object(telas.limpeza, "limpar", return_value=0):
+            tela.limpar([(cat_cache, [item_zero])], 0, {"cache": 0})
+        self.assertEqual(avisos, ["Limpeza concluída."])
+        tela.fazendo.set_label.assert_called_with("Limpeza concluída")
+        self.assertEqual(registros, [])
+
+    def test_limpeza_resumo_contribuicao(self):
+        telas = _carregar_telas_com_stubs()
+        cats = [
+            mock.Mock(id="pacotes", nome="Pacotes baixados"),
+            mock.Mock(id="lixeira", nome="Lixeira"),
+            mock.Mock(id="cache", nome="Cache"),
+            mock.Mock(id="logs", nome="Registros"),
+        ]
+        self.assertEqual(telas.Limpeza._resumo_contribuicao(cats, {"pacotes": 0, "lixeira": 0, "cache": 0, "logs": 0}), "")
+        self.assertEqual(
+            telas.Limpeza._resumo_contribuicao(cats[:1], {"pacotes": 13_000_000_000}),
+            "Pacotes baixados (13,0 GB)",
+        )
+        self.assertEqual(
+            telas.Limpeza._resumo_contribuicao(cats[:3], {"pacotes": 13_000_000_000, "lixeira": 100_000_000, "cache": 50_000_000}),
+            "Maior parte: Pacotes baixados (13,0 GB) · Lixeira (100 MB) · Cache (50 MB)",
+        )
+        self.assertEqual(
+            telas.Limpeza._resumo_contribuicao(cats, {"pacotes": 13_000_000_000, "lixeira": 100_000_000, "cache": 50_000_000, "logs": 10_000_000}),
+            "Maior parte: Pacotes baixados (13,0 GB) · Lixeira (100 MB) e mais 2",
+        )
+
     def test_css_checkbutton_indeterminate(self):
         from faxina import base
         for escuro in (False, True):
@@ -4468,6 +4917,7 @@ class SelecaoRevisao(unittest.TestCase):
         stubs = {
             "gi.repository": types.SimpleNamespace(Gio=types.SimpleNamespace()),
             "faxina.base": base_stub,
+            "faxina.tela_computador": vazio_mod("faxina.tela_computador", Computador=type("Computador", (), {})),
             "faxina.telas": vazio_mod(
                 "faxina.telas",
                 Aplicativos=type("Aplicativos", (), {}),
@@ -4483,6 +4933,7 @@ class SelecaoRevisao(unittest.TestCase):
                 Lentidao=lambda _j: types.SimpleNamespace(dialogo=DialogoFake("lentidao"), mostrar=lambda *_a: None),
             ),
             "faxina.telas_inicio": vazio_mod("faxina.telas_inicio", Atualizacoes=object, Computador=object, VisaoGeral=object),
+            "faxina.tela_nix": vazio_mod("faxina.tela_nix", Nix=object),
             "faxina.tela_privacidade": vazio_mod("faxina.tela_privacidade", Privacidade=object),
             "faxina.tela_triturador": vazio_mod("faxina.tela_triturador", Triturador=object),
             "faxina.telas_sistema": vazio_mod("faxina.telas_sistema", Processos=object, Repositorios=object, Servicos=object),
@@ -5192,7 +5643,7 @@ class PacotesOrfaos(unittest.TestCase):
             def falso_sem_uso(levantar=False):
                 return [(o, r, "N", "1", 10) for o, r in sorted(estado_fp)]
 
-            def falso_rodar_fp(cmd, tempo=None):
+            def falso_rodar_fp(cmd, tempo=None, **_):
                 chamadas_fp.append(cmd)
                 if "--system" in cmd:
                     estado_fp.discard(("system", "org.s.P/x86_64/1"))
@@ -5229,6 +5680,817 @@ class PacotesOrfaos(unittest.TestCase):
                     mock.patch.object(limpeza.os, "lstat", side_effect=lstat_sumiu):
                 self.assertTrue(limpeza._apagar_dev_cache(rot_dir, real_home))
             self.assertFalse(os.path.exists(rot_dir))
+class Jogos(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.t = os.path.realpath(t.name)
+        env = mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=self.t + "/.cache", XDG_CONFIG_HOME=self.t + "/.config",
+                              XDG_DATA_HOME=self.t + "/.local/share", HERONITE_DATA_DIR="")
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_pasta_de_rede_fica_de_fora(self):
+        from faxina import jogos
+        alvo = os.path.join(self.t, "compatdata", "200")
+        gravar(os.path.join(alvo, "pfx"), "save")
+        self.assertTrue(jogos._seguro(alvo, [], self.t))
+        with mock.patch.object(limpeza, "e_remoto", return_value=True):
+            self.assertFalse(jogos._seguro(alvo, [], self.t))
+            self.assertFalse(jogos.prefixo_orfao_seguro(alvo, []))
+
+    def test_steam_deduplica_symlink_e_bibliotecas_fail_closed(self):
+        from faxina import jogos
+        steam = os.path.join(self.t, ".local", "share", "Steam")
+        os.makedirs(os.path.join(steam, "steamapps", "compatdata", "100"))
+        gravar(os.path.join(steam, "steamapps", "compatdata", "200", "pfx"), b"x" * 4096)
+        os.makedirs(os.path.join(steam, "steamapps", "compatdata", str(2**31 + 5)))
+        gravar(os.path.join(steam, "steamapps", "appmanifest_100.acf"), '"AppState" { "appid" "100" }')
+        os.makedirs(os.path.join(self.t, ".steam"))
+        os.symlink(steam, os.path.join(self.t, ".steam", "steam"))
+
+        # Biblioteca adicional ausente: deve falhar fechado e não listar nenhum prefixo órfão.
+        lib_ausente = os.path.join(self.t, "disco-fora")
+        gravar(os.path.join(steam, "steamapps", "libraryfolders.vdf"), f'"libraryfolders" {{ "1" {{ "path" "{lib_ausente}" }} }}')
+        self.assertEqual(jogos.itens_prefixos_orfaos(), [])
+
+        # Agora com a biblioteca acessível e sem manifesto para o 200.
+        os.makedirs(os.path.join(lib_ausente, "steamapps"))
+        orfaos = jogos.itens_prefixos_orfaos()
+        self.assertEqual([i.nome for i in orfaos], ["Steam: prefixo 200"])
+
+    def test_acf_maiusculo_vazio_compatdata_especiais(self):
+        from faxina import jogos
+        steam = os.path.join(self.t, ".local", "share", "Steam")
+        gravar(os.path.join(steam, "steamapps", "compatdata", "0", "pfx"), b"x" * 4096)
+        gravar(os.path.join(steam, "steamapps", "compatdata", "00102", "pfx"), b"x" * 4096)
+        gravar(os.path.join(steam, "steamapps", "compatdata", "300", "pfx"), b"x" * 4096)
+        gravar(os.path.join(steam, "steamapps", "compatdata", "400"), b"arquivo-regular" * 300)
+        os.makedirs(os.path.join(steam, "steamapps", "compatdata", "500"))  # vazio
+        # Manifesto com AppID maiúsculo e zeros à esquerda: deve casar com 00102.
+        gravar(os.path.join(steam, "steamapps", "appmanifest_102.acf"), '"AppState" { "AppID" "00102" }')
+        with mock.patch.object(limpeza, "rodando", return_value=False):
+            orfaos = jogos.itens_prefixos_orfaos()
+        self.assertEqual([i.nome for i in orfaos], ["Steam: prefixo 300"])
+
+        # Manifesto vazio/corrompido: fail closed.
+        gravar(os.path.join(steam, "steamapps", "appmanifest_999.acf"), "")
+        self.assertIsNone(jogos.appids_instalados([steam]))
+        self.assertEqual(jogos.itens_prefixos_orfaos(), [])
+
+    def test_libraryfolders_vdf_comentarios_case_e_escapes(self):
+        from faxina import jogos
+        steam = os.path.join(self.t, ".local", "share", "Steam")
+        os.makedirs(os.path.join(steam, "steamapps"))
+        lib_ok = os.path.join(self.t, 'lib "jogos"')
+        os.makedirs(os.path.join(lib_ok, "steamapps"))
+        lib_escape = lib_ok.replace("\\", "\\\\").replace('"', '\\"')
+        vdf = (
+            '"libraryfolders"\n{\n'
+            '  // "path" "/caminho/inexistente/comentado"\n'
+            '  "1"\n  {\n'
+            f'    "Path" "{lib_escape}" // comentario inline\n'
+            '  }\n}\n'
+        )
+        gravar(os.path.join(steam, "steamapps", "libraryfolders.vdf"), vdf)
+        libs = jogos.ler_bibliotecas_steam(steam)
+        self.assertEqual(set(libs), {os.path.realpath(steam), os.path.realpath(lib_ok)})
+
+        # Caminho com barra invertida escapada.
+        self.assertEqual(jogos._desescapar_vdf(r'a\\b\"c'), 'a\\b"c')
+
+        # libraryfolders.vdf como symlink quebrado: fail closed.
+        vdf_path = os.path.join(steam, "steamapps", "libraryfolders.vdf")
+        os.unlink(vdf_path)
+        os.symlink(os.path.join(self.t, "nao-existe.vdf"), vdf_path)
+        self.assertIsNone(jogos.ler_bibliotecas_steam(steam))
+
+    def test_heronite_heroic_lutris_shaders_e_sem_dupla_contagem(self):
+        from faxina import jogos
+        gravar(os.path.join(self.t, ".cache", "heronite", "thumbs", "a.png"), b"x" * 9000)
+        gravar(os.path.join(self.t, ".cache", "heronite", "protondb", "p.json"), b"{}" * 500)
+        gravar(os.path.join(self.t, ".cache", "mesa_shader_cache", "s.bin"), b"s" * 5000)
+        gravar(os.path.join(self.t, ".cache", "nvidia", "GLCache", "g.bin"), b"g" * 5000)
+        gravar(os.path.join(self.t, ".cache", "nvidia", "outro", "o.bin"), b"o" * 4000)
+        gravar(os.path.join(self.t, ".cache", "AMD", "VkCache", "v.bin"), b"v" * 5000)
+        gravar(os.path.join(self.t, ".cache", "AMD", "outro-amd", "a.bin"), b"a" * 4000)
+        gravar(os.path.join(self.t, ".cache", "lutris", "banners", "b.png"), b"b" * 4000)
+        gravar(os.path.join(self.t, ".cache", "lutris", "installer", "setup.exe"), b"i" * 4000)
+        gravar(os.path.join(self.t, ".cache", "app-comum", "c.bin"), b"c" * 4000)
+        gravar(os.path.join(self.t, ".config", "heroic", "images-cache", "i.png"), b"i" * 4000)
+        gravar(os.path.join(self.t, ".local", "share", "Steam", "depotcache", "d.bin"), b"d" * 4000)
+        gravar(os.path.join(self.t, ".local", "share", "Steam", "logs", "l.log"), b"l" * 4000)
+        custom = os.path.join(self.t, "custom-heronite")
+        gravar(os.path.join(custom, ".heronite", "cache", "store-media", "m.jpg"), b"m" * 4000)
+        with mock.patch.dict(os.environ, HERONITE_DATA_DIR=custom), mock.patch.object(limpeza, "rodando", return_value=False):
+            itens_j = jogos.itens_cache()
+            nomes_j = {i.nome for i in itens_j}
+            self.assertIn("Heronite: thumbs", nomes_j)
+            self.assertIn("Heronite: store-media", nomes_j)
+            self.assertIn("Heroic: images-cache", nomes_j)
+            self.assertIn("Lutris: banners", nomes_j)
+            self.assertNotIn("Lutris: installer", nomes_j)
+            self.assertIn("Steam: logs", nomes_j)
+            self.assertNotIn("Steam: depotcache", nomes_j)
+            self.assertIn("Shaders GPU: mesa_shader_cache", nomes_j)
+            self.assertIn("Shaders GPU: nvidia/GLCache", nomes_j)
+            self.assertIn("Shaders GPU: AMD/VkCache", nomes_j)
+            # Não deve aparecer duplicado em cache geral, mas subpastas vizinhas legítimas ficam.
+            nomes_c = {i.nome for i in limpeza.itens("cache")}
+            self.assertEqual(nomes_c, {"app-comum", "nvidia/outro", "AMD/outro-amd"})
+
+    def test_heronite_data_dir_relativo_ignorado(self):
+        from faxina import jogos
+        with mock.patch.dict(os.environ, HERONITE_DATA_DIR="relativo/heronite"):
+            pastas = jogos._pastas_heronite()
+        self.assertEqual(pastas, [])
+
+    def test_symlinks_em_pais_bloqueados(self):
+        from faxina import jogos
+        alvo = os.path.join(self.t, "alvo-real")
+        gravar(os.path.join(alvo, "GLCache", "s.bin"), b"s" * 5000)
+        gravar(os.path.join(alvo, "images-cache", "i.png"), b"i" * 5000)
+        gravar(os.path.join(alvo, "banners", "b.png"), b"b" * 5000)
+        os.makedirs(os.path.join(self.t, ".cache"))
+        os.makedirs(os.path.join(self.t, ".config"))
+        os.symlink(alvo, os.path.join(self.t, ".cache", "nvidia"))
+        os.symlink(alvo, os.path.join(self.t, ".config", "heroic"))
+        os.symlink(alvo, os.path.join(self.t, ".cache", "lutris"))
+
+        # HERONITE_DATA_DIR com .heronite symlink.
+        custom = os.path.join(self.t, "heronite-pai")
+        os.makedirs(custom)
+        os.symlink(alvo, os.path.join(custom, ".heronite"))
+
+        # Steam com steamapps symlink.
+        steam = os.path.join(self.t, ".local", "share", "Steam")
+        os.makedirs(steam)
+        os.symlink(alvo, os.path.join(steam, "steamapps"))
+        os.makedirs(os.path.join(alvo, "compatdata"))
+        gravar(os.path.join(alvo, "compatdata", "777", "pfx"), b"x" * 4096)
+
+        with mock.patch.dict(os.environ, HERONITE_DATA_DIR=custom), mock.patch.object(limpeza, "rodando", return_value=False):
+            nomes_j = {i.nome for i in jogos.itens_cache()}
+            self.assertNotIn("Shaders GPU: nvidia/GLCache", nomes_j)
+            self.assertNotIn("Heroic: images-cache", nomes_j)
+            self.assertNotIn("Lutris: banners", nomes_j)
+            self.assertEqual(jogos._pastas_heronite(), [])
+            self.assertEqual(jogos.itens_prefixos_orfaos(), [])
+
+    def test_xdg_custom_e_flatpak_nao_oculto(self):
+        from faxina import jogos
+        cfg = os.path.join(self.t, "cfg-custom")
+        data = os.path.join(self.t, "data-custom")
+        gravar(os.path.join(cfg, "heroic", "images-cache", "i.png"), b"i" * 4000)
+        gravar(os.path.join(data, "Steam", "logs", "s.log"), b"s" * 4000)
+        gravar(os.path.join(data, "lutris", "logs", "l.log"), b"l" * 4000)
+        with mock.patch.dict(os.environ, XDG_CONFIG_HOME=cfg, XDG_DATA_HOME=data), \
+                mock.patch.object(limpeza, "rodando", return_value=False):
+            nomes_j = {i.nome for i in jogos.itens_cache()}
+        self.assertIn("Heroic: images-cache", nomes_j)
+        self.assertIn("Steam: logs", nomes_j)
+        self.assertIn("Lutris: l.log", nomes_j)
+
+        # Caches com mesmo nome dentro de Flatpak NÃO devem ser ocultados por mantivel().
+        fp_base = os.path.join(self.t, ".var", "app", "org.exemplo.App", "cache")
+        for nome in ("mesa_shader_cache", "heronite", "lutris"):
+            self.assertTrue(limpeza.mantivel(os.path.join(fp_base, nome)))
+
+    def test_jogos_dados_vai_para_lixeira_e_nunca_apagar(self):
+        steam = os.path.join(self.t, ".local", "share", "Steam")
+        prefixo = os.path.join(steam, "steamapps", "compatdata", "200")
+        gravar(os.path.join(prefixo, "pfx"), "save")
+        item = limpeza.Item("Steam: prefixo 200", "", 10, [prefixo])
+        with mock.patch.object(limpeza, "rodando", return_value=False), \
+                mock.patch.object(limpeza, "apagar") as apagar, \
+                mock.patch.object(limpeza, "rodar", return_value=resposta(0)) as rodar:
+            restaram = limpeza.limpar({"jogos_dados": [item]})
+            apagar.assert_not_called()
+            rodar.assert_called_once_with(["gio", "trash", "--", prefixo], tempo=600)
+            self.assertEqual(restaram, 1)  # prefixo ainda existe no mock
+
+        # Erro do gio deve contar em restaram.
+        with mock.patch.object(limpeza, "rodando", return_value=False), \
+                mock.patch.object(limpeza, "rodar", return_value=resposta(1, erro="falhou")):
+            self.assertEqual(limpeza.limpar({"jogos_dados": [item]}), 1)
+
+        # Symlink deve ser recusado sem chamar gio.
+        link = os.path.join(self.t, "link-prefixo")
+        os.symlink(prefixo, link)
+        item_link = limpeza.Item("Steam: prefixo 201", "", 10, [link])
+        with mock.patch.object(limpeza, "rodando", return_value=False), \
+                mock.patch.object(limpeza, "rodar") as rodar:
+            self.assertEqual(limpeza.limpar({"jogos_dados": [item_link]}), 1)
+            rodar.assert_not_called()
+
+        # Launcher rodando deve recusar limpeza em limpar().
+        item_ativo = limpeza.Item("Steam: logs", "", 10, [prefixo], dados=("processos", ("steam",)))
+        with mock.patch.object(limpeza, "rodando", return_value=True), \
+                mock.patch.object(limpeza, "apagar") as apagar:
+            self.assertEqual(limpeza.limpar({"jogos_cache": [item_ativo]}), 1)
+            apagar.assert_not_called()
+
+    def test_pastas_vazias_ignoradas_com_blocos_de_diretorio_ext4(self):
+        import stat as stat_mod
+        from faxina import jogos
+        steam = os.path.join(self.t, ".local", "share", "Steam")
+        os.makedirs(os.path.join(steam, "steamapps", "compatdata", "500"))
+        os.makedirs(os.path.join(steam, "steamapps", "compatdata", "501", "pfx", "drive_c"))
+        gravar(os.path.join(steam, "steamapps", "compatdata", "502", "pfx"), b"x" * 4096)
+        os.makedirs(os.path.join(steam, "logs"))
+        os.makedirs(os.path.join(steam, "steamapps", "shadercache", "500"))
+        os.makedirs(os.path.join(self.t, ".config", "heroic", "images-cache"))
+        os.makedirs(os.path.join(self.t, ".cache", "lutris", "banners"))
+        os.makedirs(os.path.join(self.t, ".cache", "heronite", "thumbs"))
+        os.makedirs(os.path.join(self.t, ".cache", "mesa_shader_cache"))
+
+        lstat_real = os.lstat
+
+        def lstat_ext4(caminho, *args, **kwargs):
+            st = lstat_real(caminho, *args, **kwargs)
+            if stat_mod.S_ISDIR(st.st_mode):
+                return os.stat_result(tuple(st), {"st_blksize": st.st_blksize, "st_blocks": 8, "st_rdev": st.st_rdev})
+            return st
+
+        with mock.patch("os.lstat", side_effect=lstat_ext4), \
+                mock.patch.object(limpeza, "rodando", return_value=False):
+            self.assertEqual(limpeza.ocupado(os.path.join(steam, "steamapps", "compatdata", "500")), 4096)
+            orfaos = [i.nome for i in jogos.itens_prefixos_orfaos()]
+            self.assertEqual(orfaos, ["Steam: prefixo 502"])
+            self.assertEqual(jogos.itens_cache(), [])
+
+    def test_xdg_relativo_ou_espacos_usa_padrao(self):
+        from faxina import jogos
+        with mock.patch.dict(os.environ, XDG_CACHE_HOME="relativo/cache", XDG_CONFIG_HOME="   ", XDG_DATA_HOME="rel/data"):
+            self.assertEqual(jogos._pasta_cache(), os.path.join(self.t, ".cache"))
+            self.assertEqual(jogos._pasta_config(), os.path.join(self.t, ".config"))
+            self.assertEqual(jogos._pasta_dados(), os.path.join(self.t, ".local", "share"))
+        abs_cache = os.path.join(self.t, "cache-padded")
+        with mock.patch.dict(os.environ, XDG_CACHE_HOME=f"  {abs_cache}  "):
+            self.assertEqual(jogos._pasta_cache(), abs_cache)
+
+    def test_home_symlink_permitido_mas_subpastas_bloqueadas(self):
+        from faxina import jogos
+        real_home = os.path.join(self.t, "real-home")
+        link_home = os.path.join(self.t, "link-home")
+        gravar(os.path.join(real_home, ".cache", "mesa_shader_cache", "s.bin"), b"s" * 4096)
+        gravar(os.path.join(real_home, ".config", "heroic", "images-cache", "i.png"), b"i" * 4096)
+        gravar(os.path.join(real_home, ".cache", "heronite", "thumbs", "t.png"), b"t" * 4096)
+        os.symlink(real_home, link_home)
+
+        with mock.patch.dict(
+            os.environ,
+            HOME=link_home,
+            XDG_CACHE_HOME=os.path.join(link_home, ".cache"),
+            XDG_CONFIG_HOME=os.path.join(link_home, ".config"),
+            XDG_DATA_HOME=os.path.join(link_home, ".local", "share"),
+            HERONITE_DATA_DIR="",
+        ), mock.patch.object(limpeza, "rodando", return_value=False):
+            nomes_j = {i.nome for i in jogos.itens_cache()}
+            self.assertIn("Shaders GPU: mesa_shader_cache", nomes_j)
+            self.assertIn("Heroic: images-cache", nomes_j)
+            self.assertIn("Heronite: thumbs", nomes_j)
+
+        # Se .cache ou .config dentro do HOME symlink for symlink, deve continuar bloqueado.
+        fora = os.path.join(self.t, "fora-home")
+        gravar(os.path.join(fora, "mesa_shader_cache", "x.bin"), b"x" * 4096)
+        home2 = os.path.join(self.t, "real-home2")
+        link_home2 = os.path.join(self.t, "link-home2")
+        os.makedirs(home2)
+        os.symlink(fora, os.path.join(home2, ".cache"))
+        os.symlink(home2, link_home2)
+        with mock.patch.dict(
+            os.environ,
+            HOME=link_home2,
+            XDG_CACHE_HOME=os.path.join(link_home2, ".cache"),
+            XDG_CONFIG_HOME=os.path.join(link_home2, ".config"),
+            XDG_DATA_HOME=os.path.join(link_home2, ".local", "share"),
+            HERONITE_DATA_DIR="",
+        ), mock.patch.object(limpeza, "rodando", return_value=False):
+            self.assertEqual(jogos.itens_cache(), [])
+
+    def test_demonstracao_habilita_jogos_e_icone_existe(self):
+        raiz = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+        codigo = (
+            "from faxina import demonstracao, limpeza; "
+            "demonstracao.ativar(); "
+            "assert limpeza.disponivel('jogos_cache'); "
+            "assert limpeza.disponivel('jogos_dados')"
+        )
+        subprocess.run([sys.executable, "-B", "-c", codigo], cwd=raiz, check=True)
+
+        from gi.repository import Gio, GLib
+        gresource = os.path.join(raiz, "dados", "icones.gresource")
+        with open(gresource, "rb") as arq:
+            juntos = Gio.Resource.new_from_data(GLib.Bytes.new(arq.read()))
+        onde = "/local/faxina/icones/scalable/actions/"
+        self.assertIn("ph-game-controller-symbolic.svg", juntos.enumerate_children(onde, 0))
+
+    def test_tela_limpeza_nixos_e_nao_mede_no_init(self):
+        raiz = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+        codigo = """
+import importlib, sys, types
+from unittest import mock
+
+class Widget:
+    def __init__(self, **kw):
+        self.visible = True
+        self.active = bool(kw.get("active", False))
+        self.label = kw.get("label", "")
+        self.sensitive = bool(kw.get("sensitive", True))
+    def append(self, _w): pass
+    def add_prefix(self, _w): pass
+    def add_suffix(self, _w): pass
+    def add_named(self, _w, _n): pass
+    def set_activatable_widget(self, _w): pass
+    def set_visible(self, v): self.visible = bool(v)
+    def get_visible(self): return self.visible
+    def set_active(self, v): self.active = bool(v)
+    def get_active(self): return self.active
+    def set_label(self, s): self.label = s
+    def set_sensitive(self, v): self.sensitive = bool(v)
+    def set_hhomogeneous(self, _v): pass
+    def set_child(self, _w): pass
+    def connect(self, *_a): pass
+
+class Bin(Widget):
+    pass
+
+gtk = types.SimpleNamespace(
+    Box=Widget, Button=Widget, CheckButton=Widget, Image=Widget, Stack=Widget,
+    Align=types.SimpleNamespace(CENTER=0), Justification=types.SimpleNamespace(CENTER=0),
+    StackTransitionType=types.SimpleNamespace(CROSSFADE=0),
+)
+adw = types.SimpleNamespace(ActionRow=Widget, Bin=Bin)
+base_stub = types.SimpleNamespace(
+    Adw=adw, Gio=types.SimpleNamespace(), GLib=types.SimpleNamespace(), Gtk=gtk, Pango=types.SimpleNamespace(),
+    coluna=lambda *a, **kw: Widget(**kw),
+    em_segundo_plano=lambda fn, cb: cb(fn(), None),
+    esc=lambda s: s, linhas=lambda *a, **kw: Widget(**kw),
+    lista=lambda *a, **kw: Widget(**kw), pagina=lambda *a, **kw: Widget(**kw),
+    texto=lambda s="", *a, **kw: Widget(label=s, **kw),
+)
+sys.modules["faxina.base"] = base_stub
+sys.modules["faxina.animacao"] = types.SimpleNamespace(Animacao=lambda *a, **kw: Widget(**kw))
+sys.modules["faxina.tela_instalar"] = types.SimpleNamespace(Instalar=Widget)
+sys.modules["faxina.vassoura"] = types.SimpleNamespace(desligar=lambda: None)
+from faxina import fontes, limpeza, orfas
+telas = importlib.import_module("faxina.telas")
+telas.Orfas = lambda *a, **kw: Widget(**kw)
+janela = mock.Mock(ocupado=False)
+janela.telas = {"visao": mock.Mock()}
+with mock.patch.object(fontes, "base_nixos", return_value=True), \
+     mock.patch.object(limpeza, "disponivel", side_effect=AssertionError("disponivel no __init__")) as disp:
+    tela = telas.Limpeza(janela)
+assert disp.call_count == 0
+assert not tela.linhas["jogos_cache"].get_visible()
+assert not tela.linhas["jogos_dados"].get_visible()
+assert not tela.secoes["Jogos"].get_visible()
+assert "pacotes" not in tela.linhas
+chamadas = []
+def rodar_ja(fn, pronto):
+    try:
+        res, erro = fn(), None
+    except Exception as e:
+        res, erro = None, e
+    chamadas.append(erro)
+    pronto(res, erro)
+itens_chamadas = {"jogos_cache": 0, "jogos_dados": 0}
+def fake_itens(cid):
+    if cid in itens_chamadas:
+        itens_chamadas[cid] += 1
+    if cid == "jogos_cache":
+        return [limpeza.Item("Steam: shaders", "", 2048)]
+    return []
+with mock.patch.object(fontes, "base_nixos", return_value=True), \
+     mock.patch.object(telas, "em_segundo_plano", side_effect=rodar_ja), \
+     mock.patch.object(orfas, "procurar", return_value=[]), \
+     mock.patch.object(limpeza, "itens", side_effect=fake_itens), \
+     mock.patch.object(limpeza, "disponivel", return_value=True):
+    tela.carregar()
+    assert chamadas == [None, None], chamadas
+    assert itens_chamadas == {"jogos_cache": 1, "jogos_dados": 1}, itens_chamadas
+    assert tela.linhas["jogos_cache"].get_visible()
+    assert not tela.linhas["jogos_dados"].get_visible()
+    assert tela.secoes["Jogos"].get_visible()
+    assert "jogos_cache" not in [c.id for c in tela.escolhidas()]
+    assert "jogos_dados" not in [c.id for c in tela.escolhidas()]
+    tela.caixas["jogos_dados"].set_active(True)
+    assert "jogos_dados" not in [c.id for c in tela.escolhidas()]
+    tela.caixas["jogos_cache"].set_active(True)
+    assert "jogos_cache" in [c.id for c in tela.escolhidas()]
+"""
+        subprocess.run([sys.executable, "-B", "-c", codigo], cwd=raiz, check=True)
+
+    def test_redteam_v0230_invariantes(self):
+        from faxina import jogos
+
+        # 1. apagar(sym_dir + '/') remove só o symlink.
+        victim = os.path.join(self.t, "victim_j")
+        vf = os.path.join(victim, "keep.txt")
+        gravar(vf, "KEEP")
+        sym = os.path.join(self.t, "sym_j")
+        os.symlink(victim, sym)
+        self.assertTrue(limpeza.apagar(sym + "/"))
+        self.assertFalse(os.path.lexists(sym))
+        self.assertTrue(os.path.exists(vf))
+
+        # 2. disco_local rejeita /dev/fuse.
+        self.assertFalse(limpeza.disco_local("/dev/fuse", "/mnt/gdrive"))
+
+        # 3. appmanifest case-insensitive + divergência filename vs appid falha fechado.
+        steam = os.path.join(self.t, ".local", "share", "Steam")
+        sa = os.path.join(steam, "steamapps")
+        gravar(os.path.join(sa, "compatdata", "440", "pfx"), b"x" * 4096)
+        gravar(os.path.join(sa, "AppManifest_440.acf"), '"AppState" { "appid" "440" }')
+        with mock.patch.object(limpeza, "rodando", return_value=False):
+            self.assertEqual(jogos.itens_prefixos_orfaos(), [])
+        gravar(os.path.join(sa, "appmanifest_570.acf"), '"AppState" { "appid" "999" }')
+        self.assertIsNone(jogos.appids_instalados([steam]))
+
+        # 4. EC-003: bloco adicional sem `path` em libraryfolders.vdf falha fechado mesmo havendo bloco válido.
+        gravar(os.path.join(sa, "libraryfolders.vdf"), f'"libraryfolders" {{ "0" {{ "path" "{steam}" }} "1" {{ "apps" {{ "440" "1" }} }} }}')
+        self.assertIsNone(jogos.ler_bibliotecas_steam(steam))
+
+        # 5. rodando() detecta wrappers NixOS truncados e python -wrapped.
+        fake_proc = os.path.join(self.t, "proc_nix")
+        gravar(os.path.join(fake_proc, "101", "comm"), ".heroicgameslau\n")
+        gravar(os.path.join(fake_proc, "101", "cmdline"), b"/nix/store/x/bin/.heroicgameslauncher-wrapped\x00")
+        gravar(os.path.join(fake_proc, "102", "comm"), "python3.12\n")
+        gravar(os.path.join(fake_proc, "102", "cmdline"), b"/nix/store/py/bin/python3.12\x00-s\x00/nix/store/l/bin/.lutris-wrapped\x00")
+        self.assertTrue(limpeza.rodando(("heroic", "heroicgameslauncher", "heroic-bin"), raiz=fake_proc))
+        self.assertTrue(limpeza.rodando(("lutris",), raiz=fake_proc))
+
+        # 6. HERONITE_DATA_DIR bloqueia ~/.ssh e diretório externo fora de $HOME.
+        ssh_h = os.path.join(self.t, ".ssh", ".heronite", "cache", "sub")
+        gravar(os.path.join(ssh_h, "f"), b"x" * 4096)
+        with mock.patch.dict(os.environ, HERONITE_DATA_DIR=os.path.join(self.t, ".ssh")):
+            self.assertFalse(jogos.cache_seguro_para_apagar(ssh_h))
+        with tempfile.TemporaryDirectory() as ext:
+            ext_h = os.path.join(ext, ".heronite", "cache", "sub")
+            gravar(os.path.join(ext_h, "f"), b"x" * 4096)
+            with mock.patch.dict(os.environ, HERONITE_DATA_DIR=ext):
+                self.assertFalse(jogos.cache_seguro_para_apagar(ext_h))
+
+    def test_redteam_r1_vdf_acf_glob_unicode_e_legado(self):
+        from faxina import jogos
+        steam = os.path.join(self.t, ".local", "share", "Steam")
+        lib_colchetes = os.path.join(self.t, "Games [SSD]")
+        lib_legado = os.path.join(self.t, "GamesLegado")
+        gravar(os.path.join(steam, "steamapps", "compatdata", "555", "pfx"), b"x" * 4096)
+        gravar(os.path.join(steam, "steamapps", "compatdata", "666", "pfx"), b"x" * 4096)
+        gravar(os.path.join(steam, "steamapps", "compatdata", "777", "pfx"), b"x" * 4096)
+        gravar(os.path.join(steam, "steamapps", "compatdata", str(2**31 + 5), "pfx"), b"x" * 4096)
+        gravar(os.path.join(steam, "steamapps", "compatdata", "²", "pfx"), b"x" * 4096)
+        gravar(os.path.join(steam, "steamapps", "compatdata", "١٢٣", "pfx"), b"x" * 4096)
+        gravar(os.path.join(lib_colchetes, "steamapps", "appmanifest_555.acf"),
+               '"AppState" {\n // "appid" "999"\n "name" "appid 999"\n "appid" "555"\n "nested" { "appid" "888" }\n}')
+        gravar(os.path.join(lib_legado, "steamapps", "appmanifest_777.acf"), '"AppState" { "appid" "777" }')
+        vdf = (
+            '"libraryfolders" {\n'
+            f'  "0" {{ "path" "{steam}" "apps" {{ "666" "1" }} }}\n'
+            f'  "1" {{ "path" "{lib_colchetes}" }}\n'
+            f'  "2" "{lib_legado}"\n'
+            '}\n'
+        )
+        gravar(os.path.join(steam, "steamapps", "libraryfolders.vdf"), vdf)
+        with mock.patch.object(limpeza, "rodando", return_value=False):
+            self.assertEqual(jogos.itens_prefixos_orfaos(), [])
+        gravar(os.path.join(lib_legado, "steamapps", "appmanifest_huge.acf"), f'"AppState" {{ "appid" "{"1" * 4500}" }}')
+        self.assertIsNone(jogos.appids_instalados([lib_legado]))
+        gravar(os.path.join(lib_legado, "steamapps", "appmanifest_huge.acf"),
+               '"AppState" { "appid" "1" "appid" "2" }')
+        self.assertIsNone(jogos.appids_instalados([lib_legado]))
+        with mock.patch("os.listdir", side_effect=PermissionError(13, "denied")):
+            self.assertIsNone(jogos.appids_instalados([lib_colchetes]))
+
+    def test_redteam_r1_toctou_symlinks_processos_e_disponivel(self):
+        from faxina import jogos
+        steam = os.path.join(self.t, ".local", "share", "Steam")
+        prefixo = os.path.join(steam, "steamapps", "compatdata", "300")
+        gravar(os.path.join(prefixo, "pfx"), b"x" * 4096)
+        with mock.patch.object(limpeza, "rodando", return_value=False):
+            itens_o = jogos.itens_prefixos_orfaos()
+        self.assertEqual(len(itens_o), 1)
+        with mock.patch.object(limpeza, "rodando", return_value=True), \
+                mock.patch.object(limpeza, "rodar") as rodar:
+            self.assertEqual(limpeza.limpar({"jogos_dados": itens_o}), 1)
+            rodar.assert_not_called()
+        gravar(os.path.join(steam, "steamapps", "appmanifest_300.acf"), '"AppState" { "appid" "300" }')
+        with mock.patch.object(limpeza, "rodando", return_value=False), \
+                mock.patch.object(limpeza, "rodar") as rodar:
+            self.assertEqual(limpeza.limpar({"jogos_dados": itens_o}), 1)
+            rodar.assert_not_called()
+        fora = os.path.join(self.t, "fora_gl")
+        sentinela = os.path.join(fora, "GLCache", "keep.bin")
+        gravar(sentinela, b"KEEP" * 1024)
+        nv = os.path.join(self.t, ".cache", "nvidia")
+        os.makedirs(nv, exist_ok=True)
+        shutil.rmtree(nv)
+        os.symlink(fora, nv)
+        item_nv = limpeza.Item("Shaders GPU: nvidia/GLCache", "", 4096, [os.path.join(nv, "GLCache")])
+        self.assertEqual(limpeza.limpar({"jogos_cache": [item_nv]}), 1)
+        self.assertTrue(os.path.exists(sentinela))
+        # Pasta de shader vazia não deixa disponivel=True.
+        mesa_vazia = os.path.join(self.t, ".cache", "mesa_shader_cache")
+        os.makedirs(mesa_vazia, exist_ok=True)
+        self.assertFalse(limpeza.disponivel("jogos_cache"))
+        self.assertFalse(limpeza.disponivel("jogos_dados"))
+        gravar(os.path.join(self.t, ".local", "share", "bottles", "temp", "dl.exe"), b"b" * 4096)
+        gravar(os.path.join(self.t, ".local", "share", "PrismLauncher", "cache", "assets", "a"), b"p" * 4096)
+        por_nome = {i.nome: i.dados for i in jogos.itens_cache()}
+        self.assertEqual(por_nome["Bottles: dl.exe"], ("processos", ("bottles",)))
+        self.assertEqual(por_nome["Prism Launcher: assets"], ("processos", ("prismlauncher",)))
+        proc = os.path.join(self.t, "fake_proc")
+        gravar(os.path.join(proc, "123", "comm"), "heroicgameslaun\n")
+        self.assertTrue(limpeza.rodando(("heroicgameslauncher",), proc))
+        self.assertTrue(limpeza.tem_montagem(self.t, os.path.join(self.t, "nao_existe")))
+        with mock.patch.dict(os.environ, XDG_CACHE_HOME="rel/cache"):
+            self.assertEqual(limpeza.pasta_cache(), jogos._pasta_cache())
+        os.unlink(nv)
+
+    def test_r2_vdf_iterativo_fifo_nul_xdg_flatpak_toctou_rodando_e_mutantes(self):
+        from faxina import jogos
+        # 1. _parse_vdf iterativo rejeita aninhamento profundo sem RecursionError; rejeita NUL, '}' solto e string aberta; preserva escape desconhecido.
+        profundo = ('"a" {' * 1200) + ('}' * 1200)
+        self.assertIsNone(jogos._parse_vdf(profundo))
+        self.assertIsNone(jogos._parse_vdf('"libraryfolders" { "0" { "path" "/tmp/bad\x00path" } }'))
+        self.assertIsNone(jogos._parse_vdf('"a" "b" }'))
+        self.assertIsNone(jogos._parse_vdf('"a" "b'))
+        self.assertEqual(jogos._parse_vdf('"k" "/tmp/a\\xb"'), [("k", r"/tmp/a\xb")])
+
+        # 2. _ler_vdf_arquivo() recusa FIFO sem travar, symlink, UTF-8 inválido e arquivo > MAX_VDF_BYTES.
+        fifo = os.path.join(self.t, "fifo.vdf")
+        os.mkfifo(fifo)
+        self.assertIsNone(jogos._ler_vdf_arquivo(fifo))
+        bad_utf8 = os.path.join(self.t, "bad.vdf")
+        with open(bad_utf8, "wb") as arq:
+            arq.write(b'"a" "\xff\xfe"')
+        self.assertIsNone(jogos._ler_vdf_arquivo(bad_utf8))
+        real_vdf = os.path.join(self.t, "real.vdf")
+        gravar(real_vdf, '"k" "v"')
+        sym_vdf = os.path.join(self.t, "sym.vdf")
+        os.symlink(real_vdf, sym_vdf)
+        self.assertIsNone(jogos._ler_vdf_arquivo(sym_vdf))
+        with mock.patch.object(jogos, "MAX_VDF_BYTES", 4):
+            self.assertIsNone(jogos._ler_vdf_arquivo(real_vdf))
+
+        # 3. _pasta_xdg / _xdg_dir rejeitam symlink + '..' apontando para '/' ou HOME.
+        sym_root = os.path.join(self.t, "sym_root")
+        sym_home = os.path.join(self.t, "sym_home")
+        os.symlink("/", sym_root)
+        os.symlink(self.t, sym_home)
+        for ruim in (f"{sym_root}/etc/..", f"{sym_home}/x/..", sym_home, "/", self.t):
+            with mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=ruim):
+                self.assertEqual(limpeza.pasta_cache(), os.path.join(self.t, ".cache"), ruim)
+                self.assertEqual(jogos._pasta_cache(), os.path.join(self.t, ".cache"), ruim)
+
+        # 4. _raizes_steam() recusa ~/.steam/steam -> HOME, fuga de HOME e ~/.local/share symlinked.
+        steam_dir = os.path.join(self.t, ".steam")
+        os.makedirs(steam_dir, exist_ok=True)
+        steam_link = os.path.join(steam_dir, "steam")
+        os.symlink(self.t, steam_link)
+        self.assertNotIn(self.t, jogos._raizes_steam())
+        os.unlink(steam_link)
+        fora_st = os.path.join(self.t, "..", "fora_steam_nao_existe")
+        os.symlink(fora_st, steam_link)
+        self.assertEqual(jogos._raizes_steam(), [])
+        os.unlink(steam_link)
+
+        # 5. Flatpak Lutris e Bottles ficam só em jogos_cache (sem dupla contagem em cache).
+        lut_fp = os.path.join(self.t, ".var", "app", "net.lutris.Lutris", "cache", "lutris", "banners", "a.png")
+        bot_fp = os.path.join(self.t, ".var", "app", "com.usebottles.bottles", "cache", "dxvk", "b.bin")
+        gravar(lut_fp, b"L" * 4096)
+        gravar(bot_fp, b"B" * 4096)
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=self.t + "/.cache"):
+            caminhos_cache = [c for it in limpeza.itens("cache") for c in it.caminhos]
+            self.assertNotIn(os.path.dirname(os.path.dirname(lut_fp)), caminhos_cache)
+            self.assertNotIn(os.path.dirname(bot_fp), caminhos_cache)
+            caminhos_jogos = [c for it in limpeza.itens("jogos_cache") for c in it.caminhos]
+            self.assertIn(os.path.dirname(lut_fp), caminhos_jogos)
+            self.assertIn(os.path.dirname(bot_fp), caminhos_jogos)
+
+        # 6. cache_seguro_para_apagar() recusa arquivo fora da allow-list (ex.: ~/.ssh/id_ed25519).
+        ssh_key = os.path.join(self.t, ".ssh", "id_ed25519")
+        gravar(ssh_key, "KEY")
+        self.assertFalse(jogos.cache_seguro_para_apagar(ssh_key))
+
+        # 7. Anti-TOCTOU dir_fd em jogos_cache: troca de pai por symlink após validação não apaga vítima.
+        mesa = os.path.join(self.t, ".cache", "mesa_shader_cache")
+        gravar(os.path.join(mesa, "a"), "1")
+        vit = os.path.join(self.t, "vit_nv")
+        gravar(os.path.join(vit, "GLCache", "KEEP.txt"), "VIVA")
+        nv = os.path.join(self.t, ".cache", "nvidia")
+        os.makedirs(os.path.join(nv, "GLCache"), exist_ok=True)
+        gravar(os.path.join(nv, "GLCache", "x"), "1")
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_CACHE_HOME=self.t + "/.cache"):
+            self.assertTrue(jogos.cache_seguro_para_apagar(os.path.join(nv, "GLCache")))
+            shutil.rmtree(nv)
+            os.symlink(vit, nv)
+            self.assertFalse(limpeza._apagar_jogo_cache(os.path.join(nv, "GLCache"), self.t))
+            self.assertTrue(os.path.exists(os.path.join(vit, "GLCache", "KEEP.txt")))
+        os.unlink(nv)
+
+        # 8. jogos_dados TOCTOU: compatdata trocado por symlink não chama gio trash.
+        st_root = os.path.join(self.t, ".local", "share", "Steam")
+        gravar(os.path.join(st_root, "steamapps", "libraryfolders.vdf"), f'"libraryfolders" {{ "0" {{ "path" "{st_root}" }} }}')
+        compat = os.path.join(st_root, "steamapps", "compatdata")
+        pfx = os.path.join(compat, "300")
+        gravar(os.path.join(pfx, "pfx"), "1")
+        vit_c = os.path.join(self.t, "vit_compat")
+        gravar(os.path.join(vit_c, "300", "SAVE"), "KEEP")
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_DATA_HOME=self.t + "/.local/share"):
+            itens_o = jogos.itens_prefixos_orfaos()
+            self.assertEqual([i.caminhos[0] for i in itens_o], [pfx])
+            shutil.rmtree(compat)
+            os.symlink(vit_c, compat)
+            with mock.patch.object(limpeza, "rodar") as rodar:
+                self.assertEqual(limpeza.limpar({"jogos_dados": itens_o}), 1)
+                rodar.assert_not_called()
+            self.assertTrue(os.path.exists(os.path.join(vit_c, "300", "SAVE")))
+
+        # 9. rodando(): PrismLauncher case-insensitive, Bottles/Lutris em Python, sem falso positivo em python3 -c.
+        proc = os.path.join(self.t, "fake_proc_r2")
+        gravar(os.path.join(proc, "10", "comm"), "PrismLauncher\n")
+        self.assertTrue(limpeza.rodando(("prismlauncher",), proc))
+        gravar(os.path.join(proc, "11", "comm"), "python3\n")
+        with open(os.path.join(proc, "11", "cmdline"), "wb") as arq:
+            arq.write(b"python3\x00/app/bin/bottles\x00")
+        self.assertTrue(limpeza.rodando(("bottles",), proc))
+        with open(os.path.join(proc, "11", "cmdline"), "wb") as arq:
+            arq.write(b"python3\x00-c\x00print('lutris')\x00")
+        self.assertFalse(limpeza.rodando(("lutris",), proc))
+        with open(os.path.join(proc, "11", "cmdline"), "wb") as arq:
+            arq.write(b"python3\x00-m\x00lutris\x00")
+        self.assertTrue(limpeza.rodando(("lutris",), proc))
+
+        # 10. Mata M10/M11/M14/M15/M20: VDF dup path, bloco sem path, _seguro mount/protegido, appmanifest symlink.
+        lib_dup = os.path.join(self.t, "lib_dup")
+        gravar(os.path.join(lib_dup, "steamapps", "libraryfolders.vdf"),
+               f'"libraryfolders" {{ "0" {{ "path" "{lib_dup}" "path" "{lib_dup}" }} }}')
+        self.assertIsNone(jogos.ler_bibliotecas_steam(lib_dup))
+        gravar(os.path.join(lib_dup, "steamapps", "libraryfolders.vdf"),
+               '"libraryfolders" { "0" { "label" "sem_path" } }')
+        self.assertIsNone(jogos.ler_bibliotecas_steam(lib_dup))
+        alvo_m = os.path.join(self.t, "alvo_m")
+        os.makedirs(alvo_m, exist_ok=True)
+        with mock.patch.object(jogos.os.path, "ismount", return_value=True):
+            self.assertFalse(jogos._seguro(alvo_m, [], self.t))
+        self.assertFalse(jogos._seguro(alvo_m, [alvo_m], self.t))
+        acf_sym = os.path.join(lib_dup, "steamapps", "appmanifest_55.acf")
+        os.symlink(os.path.join(self.t, "real.vdf"), acf_sym)
+        self.assertIsNone(jogos.appids_instalados([lib_dup]))
+
+        # 11. HERONITE_DATA_DIR funciona sob HOME symlinked.
+        real_h = os.path.join(self.t, "real_h")
+        link_h = os.path.join(self.t, "link_h")
+        os.makedirs(real_h)
+        os.symlink(real_h, link_h)
+        hd = os.path.join(link_h, "custom_heronite")
+        gravar(os.path.join(hd, ".heronite", "cache", "img", "a.png"), b"H" * 4096)
+        with mock.patch.dict(os.environ, HOME=link_h, XDG_CACHE_HOME=link_h + "/.cache", HERONITE_DATA_DIR=hd):
+            self.assertEqual(len(jogos._pastas_heronite()), 1)
+
+        # 12. Round 3: NUL em comentário VDF, AppID 0 em prefixo_orfao_seguro, bibliotecas Steam compartilhadas, flags Python em rodando() e _apagar_arvore_fd iterativo.
+        self.assertIsNone(jogos._parse_vdf('"a" "b" // c\x00x\n"c" "d"'))
+        # Dual Steam roots sharing a library: app 300 in Flatpak apps_vdf protects native view.
+        st_nat = os.path.join(self.t, ".local", "share", "Steam")
+        st_fp = os.path.join(self.t, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam")
+        ext_lib = os.path.join(self.t, "ext_steam_lib")
+        gravar(os.path.join(ext_lib, "steamapps", "compatdata", "300", "pfx"), "1")
+        gravar(os.path.join(ext_lib, "steamapps", "compatdata", "0", "pfx"), "1")
+        gravar(os.path.join(st_nat, "steamapps", "libraryfolders.vdf"),
+               f'"libraryfolders" {{ "0" {{ "path" "{st_nat}" }} "1" {{ "path" "{ext_lib}" }} }}')
+        gravar(os.path.join(st_fp, "steamapps", "libraryfolders.vdf"),
+               f'"libraryfolders" {{ "0" {{ "path" "{st_fp}" }} "1" {{ "path" "{ext_lib}" "apps" {{ "300" "123" }} }} }}')
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_DATA_HOME=self.t + "/.local/share"):
+            self.assertEqual(jogos.itens_prefixos_orfaos(), [])
+            self.assertFalse(jogos.prefixo_orfao_seguro(os.path.join(ext_lib, "steamapps", "compatdata", "300"), []))
+            self.assertFalse(jogos.prefixo_orfao_seguro(os.path.join(ext_lib, "steamapps", "compatdata", "0"), []))
+        # rodando() Python flags -W, -X, --check-hash-based-pycs, -m<mod>, -c<script>.
+        for cmdline, esperado in (
+            (b"python3\x00-W\x00ignore\x00-m\x00lutris\x00", True),
+            (b"python3\x00-X\x00dev\x00/usr/bin/lutris\x00", True),
+            (b"python3\x00-mlutris\x00", True),
+            (b"python3\x00--check-hash-based-pycs\x00always\x00-m\x00bottles\x00", True),
+            (b"python3\x00-cpass\x00lutris\x00", False),
+        ):
+            with open(os.path.join(proc, "11", "cmdline"), "wb") as arq:
+                arq.write(cmdline)
+            self.assertEqual(limpeza.rodando(("lutris", "bottles"), proc), esperado, cmdline)
+        # _apagar_arvore_fd iterativo suporta árvore mais funda que recursionlimit.
+        deep_root = os.path.join(self.t, "deep_fd")
+        cur = deep_root
+        for _ in range(80):
+            cur = os.path.join(cur, "d")
+        gravar(os.path.join(cur, "f.txt"), "1")
+        import sys
+        old_lim = sys.getrecursionlimit()
+        try:
+            sys.setrecursionlimit(150)
+            self.assertTrue(limpeza._apagar_jogo_cache(deep_root, self.t))
+        finally:
+            sys.setrecursionlimit(old_lim)
+        self.assertFalse(os.path.exists(deep_root))
+
+    def test_biblioteca_desmontada_com_apps_appinfo_e_proton(self):
+        import struct
+        from faxina import jogos
+
+        def kv_bytes(appid, nome, tipo):
+            # strings: 0=appinfo, 1=common, 2=name, 3=type
+            b = bytearray()
+            b += bytes([0]) + struct.pack("<I", 0)  # appinfo {
+            b += bytes([0]) + struct.pack("<I", 1)  # common {
+            b += bytes([1]) + struct.pack("<I", 2) + nome.encode("utf-8") + b"\x00"
+            b += bytes([1]) + struct.pack("<I", 3) + tipo.encode("utf-8") + b"\x00"
+            b += bytes([8, 8])  # }}
+            return bytes(b)
+
+        def montar_v41(itens):
+            strs = b"appinfo\x00common\x00name\x00type\x00"
+            corpo = bytearray()
+            for appid, nome, tipo in itens:
+                kv = kv_bytes(appid, nome, tipo)
+                hdr_entry = b"\x00" * 60
+                corpo += struct.pack("<II", appid, len(hdr_entry) + len(kv)) + hdr_entry + kv
+            corpo += struct.pack("<I", 0)
+            st_off = 16 + len(corpo)
+            return struct.pack("<IIq", 0x07564429, 1, st_off) + bytes(corpo) + struct.pack("<I", 4) + strs
+
+        def montar_v42(itens, inflar_ultimo=0):
+            strs = b"appinfo\x00common\x00name\x00type\x00"
+            n_apps = len(itens)
+            table_end = n_apps * 80
+            entries = bytearray()
+            blobs = bytearray()
+            for idx, (appid, nome, tipo) in enumerate(itens):
+                kv = kv_bytes(appid, nome, tipo)
+                off = len(blobs)
+                blobs += kv
+                sz = len(kv) + (inflar_ultimo if idx == n_apps - 1 else 0)
+                entries += struct.pack("<III", appid, off, sz) + b"\x00" * 68
+            cab = struct.pack("<8I", 0x0756442A, 1, 0xDE, 256, n_apps, table_end, 4, len(strs)) + b"\x00" * 12
+            return cab + bytes(entries) + strs + b"\x00" * 20 + bytes(blobs)
+
+        steam = os.path.join(self.t, ".local", "share", "Steam")
+        sa = os.path.join(steam, "steamapps")
+        lib_off = os.path.join(self.t, "disco-desmontado")
+        gravar(os.path.join(sa, "compatdata", "2502760", "pfx"), b"w" * 4096)  # órfão (Wolvesville)
+        gravar(os.path.join(sa, "compatdata", "2180100", "pfx"), b"h" * 4096)  # Proton Hotfix (Tool)
+        gravar(os.path.join(sa, "compatdata", "3400930", "pfx"), b"g" * 4096)  # instalado na lib desmontada
+        gravar(os.path.join(sa, "compatdata", "777001", "pfx"), b"r" * 4096)   # jogo cujo nome começa com Proton
+        gravar(os.path.join(sa, "compatdata", "888002", "pfx"), b"s" * 4096)   # sem appinfo (fallback)
+        gravar(os.path.join(sa, "shadercache", "100", "cache.bin"), b"c" * 4096)
+        gravar(os.path.join(sa, "appmanifest_100.acf"), '"AppState" { "appid" "100" "name" "Jogo Teste" }')
+
+        # Biblioteca desmontada COM bloco apps: mantém lib montada e protege 3400930.
+        gravar(
+            os.path.join(sa, "libraryfolders.vdf"),
+            f'"libraryfolders" {{ "0" {{ "path" "{steam}" }} "1" {{ "path" "{lib_off}" "apps" {{ "3400930" "1" }} }} }}',
+        )
+        # appinfo v42 com inflar_ultimo=20 reproduzindo exatamente o caso do Proton Hotfix.
+        gravar(
+            os.path.join(steam, "appcache", "appinfo", "appinfo_de.vdf"),
+            montar_v42([(2502760, "Wolvesville", "Game"), (2180100, "Proton Hotfix", "Tool")], inflar_ultimo=20),
+        )
+        # appinfo v41 com jogo chamado "Proton Racer" (type=Game não deve ser ocultado).
+        gravar(
+            os.path.join(steam, "appcache", "appinfo.vdf"),
+            montar_v41([(777001, "Proton Racer", "Game")]),
+        )
+        with mock.patch.object(limpeza, "rodando", return_value=False):
+            orfaos = jogos.itens_prefixos_orfaos()
+            nomes = sorted(i.nome for i in orfaos)
+            self.assertEqual(nomes, [
+                "Steam: prefixo 888002",
+                "Steam: prefixo Proton Racer - 777001",
+                "Steam: prefixo Wolvesville - 2502760",
+            ])
+            self.assertFalse(jogos.prefixo_orfao_seguro(os.path.join(sa, "compatdata", "2180100"), []))
+            self.assertFalse(jogos.prefixo_orfao_seguro(os.path.join(sa, "compatdata", "3400930"), []))
+            self.assertTrue(jogos.prefixo_orfao_seguro(os.path.join(sa, "compatdata", "2502760"), []))
+            shaders = [i.nome for i in jogos.itens_cache() if i.nome.startswith("Steam: shader")]
+            self.assertEqual(shaders, ["Steam: shader Jogo Teste - 100"])
+
+        # apps inválido (string em vez de bloco): fail closed.
+        gravar(
+            os.path.join(sa, "libraryfolders.vdf"),
+            f'"libraryfolders" {{ "0" {{ "path" "{steam}" }} "1" {{ "path" "{lib_off}" "apps" "invalido" }} }}',
+        )
+        self.assertIsNone(jogos.ler_bibliotecas_steam(steam))
+
+        # appinfo corrompido: não quebra, cai para AppID puro.
+        gravar(os.path.join(steam, "appcache", "appinfo.vdf"), b"corrompido")
+        gravar(os.path.join(steam, "appcache", "appinfo", "appinfo_de.vdf"), b"curto")
+        gravar(
+            os.path.join(sa, "libraryfolders.vdf"),
+            f'"libraryfolders" {{ "0" {{ "path" "{steam}" }} "1" {{ "path" "{lib_off}" "apps" {{ "3400930" "1" }} }} }}',
+        )
+        with mock.patch.object(limpeza, "rodando", return_value=False):
+            nomes_fb = sorted(i.nome for i in jogos.itens_prefixos_orfaos())
+            self.assertIn("Steam: prefixo 2502760", nomes_fb)
+            self.assertNotIn("Steam: prefixo 3400930", nomes_fb)
 
 
 class NixOS(unittest.TestCase):
@@ -5367,6 +6629,55 @@ class NixOS(unittest.TestCase):
                     with open(meu, encoding="utf-8") as arq:
                         self.assertIn(mudou, arq.read())
 
+    def ligar_de_novo(self, sistema, copia, no_path=()):
+        """Liga um item desligado e devolve a cópia que ficou, sem as linhas de ligar e desligar. Vazio: ela saiu, e vale a do sistema."""
+        inicio_, meu = "[Desktop Entry]\nType=Application\nName=A\n", self.t + "/meu/a.desktop"
+        gravar(self.t + "/sistema/a.desktop", inicio_ + sistema + "\n")
+        gravar(meu, inicio_ + copia + "\n" + inicio.CHAVE + "=false\nHidden=true\n")
+        with mock.patch.object(inicio.shutil, "which", side_effect=lambda n: "/bin/" + n if n in no_path else None), \
+                mock.patch.object(inicio, "pastas_do_sistema", return_value=[self.t + "/sistema"]):
+            inicio.alternar(inicio.listar(self.t + "/meu")[0], True, self.t + "/meu")
+            self.assertTrue(inicio.listar(self.t + "/meu")[0].ativo)
+        if not os.path.exists(meu):
+            return ""
+        with open(meu, encoding="utf-8") as arq:
+            return arq.read().removeprefix(inicio_).removesuffix("\n" + inicio.CHAVE + "=true\nHidden=false\n")
+
+    def test_ligar_de_novo_so_o_endereco_envelheceu(self):
+        """O programa pode estar em libexec, vir como argumento ou ser um arquivo solto na loja. A cópia sai, e vale a do sistema."""
+        for linhas in ("Exec=/nix/store/{}-a-{}/libexec/a --oi", "Exec=/nix/store/{}-a-{}/bin/a\nTryExec=/nix/store/{}-a-{}/libexec/a",
+                       "Exec=gio launch /nix/store/{}-a-{}/share/applications/b.desktop",
+                       'Exec=sh -c "systemctl --user start a.service 2>/dev/null || exec /nix/store/{}-a-{}/lib/a/a"',  # o xfce4-notifyd
+                       'Exec="/nix/store/{}-a-{}/libexec/a" --oi',
+                       "Exec=a\nIcon=/nix/store/{}-a-{}/share/a.png", "Exec=/nix/store/{}-a.sh --oi"):
+            self.assertEqual(self.ligar_de_novo(linhas.format(*["novo", "2.0"] * 2), linhas.format(*["velho", "1.0"] * 2)), "", linhas)
+
+    def test_ligar_de_novo_atualiza_o_endereco_da_copia_que_fica(self):
+        """A cópia velha abriria a versão antiga, e nada depois que o Nix a apagasse. O que a pessoa escreveu em volta fica."""
+        novo, velho = "/nix/store/novo-a-2.0/libexec/a", "/nix/store/velho-a-1.0/libexec/a"
+        for sistema, copia, certo in (
+                (f"Exec={novo} --oi", f"Exec={velho} --escondido", f"Exec={novo} --escondido"),
+                (f"Exec={novo} --oi", f"Exec=env LANG=C {velho} --oi\nX-GNOME-Autostart-Delay=30", f"Exec=env LANG=C {novo} --oi\nX-GNOME-Autostart-Delay=30"),
+                (f"Comment=Novo\nTryExec={novo}\nExec={novo}", f"Comment=Velho\nTryExec={velho}\nExec={velho}", f"Comment=Velho\nTryExec={novo}\nExec={novo}"),
+                ("Exec=/nix/store/novo-a.sh", "Exec=/nix/store/velho-a.sh --meu", "Exec=/nix/store/novo-a.sh --meu")):
+            self.assertEqual(self.ligar_de_novo(sistema, copia), certo)
+        self.assertEqual(self.ligar_de_novo("Exec=/nix/store/novo-a-2.0/bin/a", "Exec=/nix/store/velho-a-1.0/bin/a --meu", ("a",)), "Exec=a --meu")
+
+    def test_ligar_de_novo_nao_troca_outro_endereco(self):
+        """Só muda o endereço da loja que o item do sistema também tem, e só quando dá para saber qual é o novo."""
+        novo = "Exec=/nix/store/novo-a-2.0/libexec/a --oi"
+        for copia in ("Exec=/home/ana/libexec/a --oi", "Exec=/usr/libexec/a --oi", "Exec=/run/current-system/sw/libexec/a --oi", "Exec=/nix/store/xyz-b-1.0/libexec/b --oi",
+                      "Exec=/home/ana/nix/store/velho-a-1.0/libexec/a --oi", "Exec=a --oi"):
+            self.assertEqual(self.ligar_de_novo(novo, copia), copia)
+        dois = "Exec=a /nix/store/novo-a-2.0/share:/nix/store/novo-b-2.0/share"
+        copia = "Exec=a /nix/store/velho-a-1.0/share --meu"
+        self.assertEqual(self.ligar_de_novo(dois, copia), copia)
+
+    def test_fora_do_nixos_ligar_de_novo_so_muda_a_chave(self):
+        copia = "Exec=/nix/store/velho-a-1.0/libexec/a --oi"
+        with mock.patch.object(nix, "base", return_value=False):
+            self.assertEqual(self.ligar_de_novo("Exec=/nix/store/novo-a-2.0/libexec/a --oi", copia), copia)
+
     def test_atalho_do_home_manager_fica_como_esta(self):
         gravar(self.t + "/loja/a.desktop", "[Desktop Entry]\nType=Application\nName=A\nExec=/sumiu/a\n")
         os.makedirs(self.t + "/meu")
@@ -5376,6 +6687,37 @@ class NixOS(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "Home Manager", inicio.alternar, item, False, self.t + "/meu")
             self.assertEqual(f.listar_local(self.t + "/meu"), [])
         self.assertTrue(os.path.islink(self.t + "/meu/a.desktop"))
+
+    def test_atalho_do_home_manager_que_volta_para_a_pasta_da_pessoa(self):
+        """O mkOutOfStoreSymlink passa pela loja e termina em um arquivo da pessoa. Trocar o atalho por um arquivo trava a próxima ativação."""
+        gravar(self.t + "/pontos/a.desktop", f"[Desktop Entry]\nType=Application\nName=A\nExec={self.t}/sumiu/a\n")
+        for pasta in ("loja/abc-home-manager-files", "meu", "casa/.local/share/applications"):
+            os.makedirs(f"{self.t}/{pasta}")
+        na_loja, meu = self.t + "/loja/abc-home-manager-files/a.desktop", self.t + "/meu/a.desktop"
+        os.symlink(self.t + "/pontos/a.desktop", na_loja)
+        os.symlink(na_loja, meu)
+        os.symlink(na_loja, self.t + "/casa/.local/share/applications/a.desktop")
+        with mock.patch.object(nix, "LOJA", self.t + "/loja"), mock.patch.dict(os.environ, {"HOME": self.t + "/casa", "XDG_DATA_HOME": self.t + "/casa/.local/share"}):
+            for ativo in (False, True):
+                self.assertRaisesRegex(ValueError, "Home Manager", inicio.alternar, inicio.listar(self.t + "/meu", self.t + "/nada")[0], ativo, self.t + "/meu")
+            self.assertEqual(os.readlink(meu), na_loja)
+            self.assertEqual(limpeza.itens("atalhos"), [])
+            with mock.patch.object(nix, "base", return_value=False):  # nos outros sistemas, nada muda
+                self.assertFalse(nix.da_loja(meu))
+
+    def test_atalho_da_propria_pessoa_nao_e_do_home_manager(self):
+        """Um atalho para a pasta dela, ou uma pasta inteira que o Home Manager liga para fora da loja, a pessoa pode mudar."""
+        gravar(self.t + "/pontos/a.desktop", "[Desktop Entry]\nType=Application\nName=A\nExec=a\n")
+        for pasta in ("loja", "meu"):
+            os.makedirs(f"{self.t}/{pasta}")
+        os.symlink(self.t + "/pontos/a.desktop", self.t + "/meu/a.desktop")
+        os.symlink(self.t + "/pontos", self.t + "/loja/abc-pasta")
+        os.symlink(self.t + "/loja/abc-pasta", self.t + "/ligada")
+        with mock.patch.object(nix, "LOJA", self.t + "/loja"), mock.patch.object(inicio, "pastas_do_sistema", return_value=[]):
+            for meu in (self.t + "/meu", self.t + "/ligada"):
+                self.assertFalse(nix.da_loja(meu + "/a.desktop"))
+                inicio.alternar(inicio.listar(meu)[0], False, meu)
+                self.assertFalse(inicio.listar(meu)[0].ativo)
 
     def programa_do_nix(self, nome, atalho):
         """Um perfil do Nix com um programa, como o do sistema ou o do Home Manager."""
@@ -5450,6 +6792,905 @@ class NixOS(unittest.TestCase):
             self.assertTrue(instalador.procure_por())
         with mock.patch.object(nix, "abre_appimage", return_value=True):
             self.assertTrue(instalador.serve_aqui(f.APPIMAGE))
+
+
+def loja(*pacotes):
+    """A saída de `nix-store --dump-db` para [(nome, tamanho, receita, [usa])]."""
+    c = lambda n: f"{nix.LOJA}/{hashlib.sha256(n.encode()).hexdigest()[:32]}-{n}" if n else ""
+    return {n: c(n) for n, *_ in pacotes}, "".join(f"{c(n)}\nsoma\n{t}\n{c(r)}\n{len(u)}\n" + "".join(c(x) + "\n" for x in u) for n, t, r, u in pacotes)
+
+
+def saiu(texto="", codigo=0, erro=""):
+    arq = tempfile.TemporaryFile("w+", encoding="utf-8")
+    arq.write(texto)
+    arq.seek(0)
+    return codigo, arq, erro
+
+
+class LojaDoNix(unittest.TestCase):
+    """app usa lib; velho usa lib; solto não usa nada. Só o app está em uso."""
+
+    def setUp(self):
+        self.c, self.lista = loja(("app", 10, "app.drv", ["lib"]), ("lib", 5, "", []), ("velho", 7, "", ["lib", "velha"]), ("velha", 3, "", []),
+                                  ("solto", 2, "", []), ("app.drv", 1, "", ["fonte"]), ("fonte", 4, "", []))
+        self.donos, self.abertos = [("/home/ana/projeto/result", self.c["app"])], set()
+
+    def retratar(self, junto=(True, False), lista=None, **k):
+        with mock.patch.object(nix, "chamar", side_effect=lambda *_a, **_k: saiu(lista or self.lista)), mock.patch.object(nix, "guarda_tambem", return_value=junto), \
+                mock.patch.object(nix, "atalhos", return_value=self.donos), mock.patch.object(nix, "em_execucao", return_value=(self.abertos, 0)):
+            return nix.retratar(**k)
+
+    def nomes(self, caminhos):
+        return {c.split("-", 1)[1] for c in caminhos}
+
+    def test_quem_segura_o_que(self):
+        r = self.retratar()
+        self.assertEqual((r.quantos, r.tamanho), (7, 32))
+        # A peça comum fica, porque o app ainda usa.
+        self.assertEqual(self.nomes(r.podem_sair), {"velho", "velha", "solto"})
+        self.assertEqual(self.nomes(self.retratar((False, False)).podem_sair), {"velho", "velha", "solto", "app.drv", "fonte"})
+        self.assertEqual([x.so_dela for x in r.raizes if x.tipo == nix.PROJETO], [20])
+
+    def test_programa_aberto_segura(self):
+        self.abertos = {self.c["velho"]}
+        r = self.retratar()
+        self.assertEqual(self.nomes(r.podem_sair), {"solto"})
+        self.assertEqual({x.tipo: x.so_dela for x in r.raizes}, {nix.PROJETO: 15, nix.ABERTO: 10})  # a lib é dos dois
+
+    def test_resultados_da_receita_quando_a_configuracao_pede(self):
+        self.donos = [("/home/ana/x", self.c["app.drv"])]
+        self.assertIn(self.c["app"], self.retratar().podem_sair)
+        self.assertNotIn(self.c["app"], self.retratar((True, True)).podem_sair)
+
+    def test_lista_cortada_ou_estranha(self):
+        for texto in (self.lista[:-30], "qualquer\ncoisa\nx\n", "/nix/store/a\n"):
+            self.assertRaises(f.Falha, nix.interpretar_lista, texto.splitlines())
+        self.assertEqual(nix.interpretar_lista([]), {})
+
+    def test_so_sai_o_que_a_pessoa_viu(self):
+        antes = self.retratar()
+        # Depois da revisão surgiu um programa sem uso que precisa da `velha`: os dois ficam.
+        _, extra = loja(("novo", 1, "", ["velha"]))
+        depois = self.retratar(lista=self.lista + extra)
+        self.assertIn("novo", self.nomes(depois.podem_sair))
+        self.assertEqual(self.nomes(nix.ainda_podem(antes.podem_sair, depois)), {"velho", "solto"})
+        self.donos.append(("/home/ana/outro", self.c["velho"]))
+        self.assertEqual(self.nomes(nix.ainda_podem(antes.podem_sair, self.retratar())), {"solto"})
+
+    def test_o_que_o_nix_ve_e_a_conta_nao(self):
+        self.assertEqual(self.nomes(self.retratar(tambem={self.c["velho"]}).podem_sair), {"solto"})
+
+    def limpar(self, respostas, validos=()):
+        pedidos, vistos = [], self.retratar().podem_sair
+
+        def chamar(args, _parar=None, entrada="", *_a, **_k):
+            pedidos.append((args, set(entrada.split())))
+            r = respostas.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+        with mock.patch.object(nix, "versao", return_value=(2, 31, 0)), mock.patch.object(nix, "em_uso_pelo_nix", return_value=set()), \
+                mock.patch.object(nix, "retratar", return_value=self.retratar()), mock.patch.object(nix, "chamar", side_effect=chamar), \
+                mock.patch.object(nix, "quais_sairam", side_effect=lambda cs: {c for c in cs if c not in validos}):
+            return nix.limpar(vistos), pedidos
+
+    def test_nunca_usa_a_limpeza_geral(self):
+        r, pedidos = self.limpar([saiu("3 store paths deleted, 1.5 KiB freed\n")])
+        self.assertEqual((len(r.sairam), r.ficaram, r.livre, r.exato), (3, [], 1536, True))
+        self.assertEqual([a for a, _ in pedidos], [["nix-store", "--delete", "--stdin"]])
+        self.assertEqual(self.nomes(pedidos[0][1]), {"velho", "velha", "solto"})
+        with open(nix.__file__, encoding="utf-8") as arq:
+            codigo = arq.read()
+        for proibido in ("ignore-liveness", "delete-old", "delete-generations", "pkexec", '"--gc"]'):
+            self.assertNotIn(proibido, codigo)
+
+    def test_o_que_passou_a_ser_usado_fica(self):
+        vivo = f"error: Cannot delete path '{self.c['velho']}' since it is still alive. To find out why"
+        r, pedidos = self.limpar([saiu("0 store paths deleted, 0 B freed", 1, vivo), saiu("1 store paths deleted, 2 B freed")],
+                                 validos={self.c["velho"], self.c["velha"], self.c["solto"]})
+        self.assertEqual(self.nomes(pedidos[1][1]), {"solto"})
+        self.assertFalse(r.exato)
+
+    def test_cancelar_no_meio_conta_o_que_saiu(self):
+        r, pedidos = self.limpar([f.Cancelado(), saiu()], validos={self.c["velho"], self.c["velha"]})
+        self.assertEqual((self.nomes(r.sairam), self.nomes(r.ficaram), r.parou, r.livre, r.exato), ({"solto"}, {"velho", "velha"}, True, 2, False))
+        self.assertEqual(self.nomes(pedidos[1][1]), {"solto"})  # termina de tirar o que estava no meio
+        r, _ = self.limpar([f.Cancelado(), f.Falha("o serviço caiu")], validos={self.c["velho"], self.c["velha"]})
+        self.assertEqual((self.nomes(r.sairam), r.parou), ({"solto"}, True))  # e conta o que saiu, mesmo se isso falhar
+
+    def test_erro_do_nix_nao_vira_sucesso(self):
+        with self.assertRaisesRegex(f.Falha, "nix-daemon"):
+            self.limpar([saiu("", 1, "error: cannot connect to socket at '/nix/var/nix/daemon-socket/socket': Connection refused")], validos=set(self.c.values()))
+
+    def test_nix_antigo_so_mostra(self):
+        with mock.patch.object(nix, "versao", return_value=(2, 11, 0)), mock.patch.object(nix, "chamar") as chamar:
+            self.assertRaisesRegex(f.Falha, "antigo", nix.limpar, {})
+        chamar.assert_not_called()
+
+    def test_versao_de_cada_familia(self):
+        for texto, certo in (("nix-store (Nix) 2.35.6", (2, 35, 6)), ("nix-store (Nix) 2.31pre20260101_abc", (2, 31, 0)),
+                             ("nix-store (Lix, like Nix) 2.93.3", (2, 93, 3)), ("nix (Determinate Nix 3.8.5) 2.30.2", (2, 30, 2)), ("", ())):
+            with mock.patch.object(nix, "ler", return_value=texto + "\n"):
+                self.assertEqual(nix.versao(), certo, texto)
+
+    def test_quanto_liberou(self):
+        for texto, certo in (("2 store paths deleted, 0.5 GiB freed", 2**29), ("1 store path deleted, 10 B freed", 10), ("9 store paths deleted, 12.25 MiB freed", 12845056),
+                             ("0 store paths deleted, 0.00 MiB freed", 0), ("nada", None)):
+            self.assertEqual(nix.liberado(texto), certo, texto)
+
+    def test_sem_nix_sem_configuracao(self):
+        with mock.patch.object(nix, "programa", return_value=""):
+            self.assertFalse(nix.disponivel())
+            self.assertRaisesRegex(f.Falha, "não foi encontrado", nix.chamar, ["nix-store-que-nao-existe"])
+            self.assertEqual(nix.guarda_tambem(), (True, True))
+        with mock.patch.object(nix, "ler", side_effect=[f.Falha("antigo"), "keep-derivations = false\nkeep-outputs = true\n"]):
+            self.assertEqual(nix.guarda_tambem(), (False, True))
+
+
+class ChamarONix(unittest.TestCase):
+    """Com programas de mentira no lugar do Nix."""
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.t = t.name
+        troca = mock.patch.object(nix, "programa", side_effect=lambda n: f"{self.t}/{n}")
+        troca.start()
+        self.addCleanup(troca.stop)
+
+    def fingir(self, corpo):
+        gravar(self.t + "/nix-store", "#!/bin/sh\n" + corpo)
+        os.chmod(self.t + "/nix-store", 0o755)
+
+    def test_entrada_saida_e_andamento(self):
+        self.fingir("echo \"deleting 'a'\" >&2; echo sem fim >&2; cat")
+        linhas = []
+        codigo, saida, erro = nix.chamar(["nix-store"], entrada="x\n" * 200_000, ao_ler=linhas.append)
+        with saida:
+            self.assertEqual((codigo, len(saida.read())), (0, 400_000))
+        self.assertIn("deleting 'a'", linhas)
+        self.assertIn("sem fim", erro)
+
+    def test_andamento_da_leitura(self):
+        um = "/nix/store/" + "a" * 32 + "-x{}\n" + "0" * 64 + "\n10\n\n0\n"
+        self.fingir("".join(f"printf '{um.format(i)}'; sleep 0.3\n".replace("\n", "\\n", 5) for i in range(3)))
+        passos = []
+        with mock.patch.object(nix, "guarda_tambem", return_value=(True, False)), mock.patch.object(nix, "atalhos", return_value=[]), \
+                mock.patch.object(nix, "em_execucao", return_value=(set(), 0)), mock.patch.object(nix.os, "listdir", return_value=["x"] * 4):
+            self.assertEqual(nix.retratar(ao_olhar=lambda a, b: passos.append((a, b))).quantos, 3)
+        self.assertIn((1, 4), passos)
+        self.assertEqual(passos[-1], (3, 4))
+        self.assertEqual(passos, sorted(passos))  # nunca anda para trás
+
+    def test_cancelar_e_demorar_encerram(self):
+        self.fingir("exec sleep 60")
+        antes = time.monotonic()
+        self.assertRaises(f.Cancelado, nix.chamar, ["nix-store"], lambda: True)
+        self.assertRaisesRegex(f.Falha, "demorou", nix.chamar, ["nix-store"], tempo=0.2)
+        self.assertLess(time.monotonic() - antes, 10)
+
+    def test_explica_o_erro(self):
+        for texto, certo in (("error: cannot connect to socket at '/nix/var/nix/daemon-socket/socket'", "nix-daemon"), ("error: opening lock file: Permission denied", "permissão"),
+                             # O que o Nix 2.35 diz a quem ficou fora do allowed-users: ele só encerra a conexão.
+                             ("error: cannot open connection to remote store 'daemon': error: read of 32768 bytes: Connection reset by peer", "permissão"),
+                             ("aviso\nerror: outra coisa\n", "outra coisa"), ("", "sem dizer")):
+            self.fingir(f"cat >&2 <<'FIM'\n{texto}\nFIM\nexit 1\n")
+            self.assertRaisesRegex(f.Falha, certo, nix.ler, ["nix-store"])
+
+
+class RaizesDoNix(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.t = os.path.realpath(t.name)
+        self.p = f"{nix.LOJA}/{'a' * 32}-coisa"
+
+    def test_atalhos_diretos_indiretos_e_quebrados(self):
+        os.makedirs(self.t + "/raizes/auto")
+        os.makedirs(self.t + "/projeto")
+        os.symlink(self.p, self.t + "/raizes/direto")
+        os.symlink(self.p + "/bin", self.t + "/projeto/result")
+        os.symlink(self.t + "/projeto/result", self.t + "/raizes/auto/xyz")
+        os.symlink(self.t + "/sumiu", self.t + "/raizes/auto/velho")
+        achados = nix.atalhos([self.t + "/raizes", self.t + "/nao-existe"])
+        self.assertEqual(sorted(achados), [(self.t + "/projeto/result", self.p), (self.t + "/raizes/direto", self.p)])
+        # Só lê: o atalho quebrado continua lá. O Nix o apagaria se a pergunta fosse feita a ele.
+        self.assertTrue(os.path.islink(self.t + "/raizes/auto/velho"))
+
+    def test_programas_abertos(self):
+        gravar(self.t + "/12/maps", f"7f00-7f01 r-xp 0 0 0 {self.p}/lib/x.so\n")
+        gravar(self.t + "/12/environ", b"A=1\0PATH=" + self.p.replace("coisa", "outra").encode() + b"/bin\0")
+        os.makedirs(self.t + "/12/fd")
+        self.assertEqual(nix.em_execucao(self.t), ({self.p, self.p.replace("coisa", "outra")}, 0))
+
+    def test_tipos(self):
+        for dono, certo in (("/run/current-system", nix.SISTEMA), ("/nix/var/nix/profiles/system-3-link", nix.SISTEMA), ("/home/ana/p/result", nix.PROJETO),
+                            ("/home/ana/.local/state/nix/profiles/home-manager-4-link", nix.CONTA), ("/nix/var/nix/profiles/per-user/ana/profile-1-link", nix.CONTA),
+                            ("/nix/var/nix/gcroots/algo", nix.OUTRO)):
+            self.assertEqual(nix.tipo_do(dono), certo, dono)
+
+    def test_motivo_de_cada_pacote(self):
+        def c(nome):
+            return "/nix/store/" + "a" * 32 + "-" + nome
+        pede = {"nixos-system-mesa-26.11.20261220.abc": ["kernel"], "kernel": ["peca"], "home-manager-generation": ["editor"], "gimp": ["ffmpeg"], "um": ["outro"], "outro": ["um"],
+                "ffmpeg.drv": ["fonte"], "app-em-uso": ["solto"]}
+        nomes = {*pede, "peca", "editor", "ffmpeg", "fonte", "solto"} - {"app-em-uso"}
+        r = nix.Retrato(0, 0, {c(n): 10 for n in nomes}, [], pacotes={c(n): nix.Pacote(10, "", [c(n), *map(c, pede.get(n, ()))]) for n in {*nomes, *pede}})
+        frases = {nix.nome_de(p): frase for p, frase in nix.motivos(r).items()}
+        self.assertEqual(set(frases), nomes)
+        self.assertEqual(frases["peca"], "Peça do sistema mesa, fora das versões guardadas")
+        self.assertEqual(frases["editor"], "Peça do Home Manager, fora das versões guardadas")
+        self.assertEqual(frases["ffmpeg"], "Peça de gimp, que também sobrou")
+        self.assertEqual((frases["um"], frases["outro"]), ("Peça de outro, que também sobrou", "Peça de um, que também sobrou"))  # um pede o outro: não gira para sempre
+        for nome in ("gimp", "fonte", "solto", "nixos-system-mesa-26.11.20261220.abc"):
+            self.assertEqual(frases[nome], "Nada mais usa", nome)
+
+    def test_nomes_que_a_pessoa_reconhece(self):
+        for dono, certo in (("/nix/var/nix/profiles/system-3-link", "Sistema, versão 3"), ("/home/ana/.local/state/nix/profiles/home-manager-4-link", "Home Manager, versão 4"),
+                            ("/home/ana/site/result", "Projeto site"), ("/home/ana/robo/.direnv/flake-profile-1-link", "Projeto robo"),
+                            ("/home/ana/robo/.direnv/flake-inputs/abc-source", "Projeto robo"), ("/run/booted-system", "Sistema em uso"),
+                            ("/nix/var/nix/gcroots/algo", "algo")):
+            self.assertEqual(nix.Raiz(dono, nix.tipo_do(dono)).nome, certo, dono)
+        self.assertEqual(nix.Raiz("", nix.ABERTO).nome, "Programas abertos agora")
+        self.assertEqual(nix.nome_de(self.p), "coisa")
+
+    def test_versoes_protegidas(self):
+        sistemas = {}
+        for n in (1, 2, 3, 4, 10):
+            sistemas[n] = f"{self.t}/loja/s{n}"
+            gravar(sistemas[n] + "/nixos-version", f"26.05.{n}")
+            os.makedirs(self.t + "/profiles", exist_ok=True)
+            os.symlink(sistemas[n], f"{self.t}/profiles/system-{n}-link")
+        os.symlink("system-10-link", self.t + "/profiles/system")
+        gravar(self.t + "/profiles/system-x-link", "")
+        os.symlink(sistemas[3], self.t + "/atual")
+        os.symlink(sistemas[2], self.t + "/ligado")
+        with mock.patch.multiple(nix, ESTADO=self.t, ATUAL=self.t + "/atual", LIGADO=self.t + "/ligado"):
+            v = nix.versoes([self.t + "/profiles", self.t + "/profiles", self.t + "/nada"])
+        self.assertEqual([x.numero for x in v], [10, 4, 3, 2, 1])
+        self.assertEqual({x.numero: x.situacao for x in v}, {10: ["Abre no próximo início"], 4: [], 3: ["Em uso agora"], 2: ["O computador ligou com ela"], 1: []})
+        self.assertEqual((v[0].perfil, v[0].descricao), ("Sistema", "NixOS 26.05.10"))
+
+
+class TelaDoNix(unittest.TestCase):
+    def test_versao_que_nao_segura_nada_sozinha_fica_sem_numero(self):
+        """O sistema em uso tem outros atalhos para ele. "0 MB" ao lado dele parece dizer que ele não ocupa nada."""
+        from faxina import tela_nix
+        v = [nix.Versao("Sistema", n, f"/p/system-{n}-link", "", 0) for n in (3, 2, 1)]
+        tela = mock.Mock(retrato=nix.Retrato(0, 0, {}, [nix.Raiz(v[0].caminho, nix.SISTEMA), nix.Raiz(v[1].caminho, nix.SISTEMA, 15 * 10**6)]), linhas_de_versao=[(x, mock.Mock()) for x in v])
+        tela_nix.Nix.somar_versoes(tela)
+        self.assertEqual([linha.quanto.set_label.call_args.args for _, linha in tela.linhas_de_versao], [("",), ("15 MB",), ("",)])
+
+
+@unittest.skipUnless(shutil.which("nix-store"), "sem o Nix")
+class LojaDescartavel(unittest.TestCase):
+    """O Nix de verdade, em uma loja só do teste. A do computador nem é aberta."""
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(lambda: (subprocess.run(["chmod", "-R", "u+w", t.name], check=False), t.cleanup()))
+        self.t = os.path.realpath(t.name)
+        for troca in (mock.patch.dict(os.environ, {"NIX_REMOTE": f"local?root={self.t}/raiz", "HOME": self.t}),
+                      mock.patch.object(nix, "ESTADO", self.t + "/raiz/nix/var/nix")):
+            troca.start()
+            self.addCleanup(troca.stop)
+        self.lib = self.por("lib", "peça")
+        self.assertTrue(os.path.exists(self.t + "/raiz" + self.lib), "a loja descartável não foi usada")
+        self.app, self.velho = self.por("app", "programa", self.lib), self.por("velho", "outro programa", self.lib)
+        self.velha = self.por("velha", "sozinha")
+        self.segurar("app", self.app)
+
+    def nix(self, *args, entrada=None):
+        return subprocess.run(["nix-store", *args], input=entrada, capture_output=True, text=True, check=True).stdout
+
+    def por(self, nome, conteudo, usa=""):
+        gravar(f"{self.t}/fontes/{nome}/x", conteudo)
+        c = self.nix("--add", f"{self.t}/fontes/{nome}").strip()
+        if usa:  # o --add não procura o que o arquivo usa: anota à mão, só nesta loja
+            linhas = self.nix("--dump-db").splitlines()
+            i = linhas.index(c)
+            self.nix("--load-db", entrada="\n".join([*linhas[i:i + 4], "1", usa]) + "\n")
+        return c
+
+    def segurar(self, nome, caminho):
+        os.makedirs(nix.ESTADO + "/gcroots", exist_ok=True)
+        os.symlink(caminho, f"{nix.ESTADO}/gcroots/{nome}")
+
+    def existe(self, caminho):
+        return os.path.exists(self.t + "/raiz" + caminho)
+
+    def test_olhar_nao_muda_nada(self):
+        os.makedirs(nix.ESTADO + "/gcroots/auto", exist_ok=True)
+        os.symlink(self.t + "/sumiu", nix.ESTADO + "/gcroots/auto/quebrado")
+        os.makedirs(self.t + "/raiz/nix/store/tmp-1-0")
+        r = nix.retratar()
+        self.assertEqual((set(r.podem_sair), r.quantos), ({self.velho, self.velha}, 4))
+        self.assertTrue(os.path.islink(nix.ESTADO + "/gcroots/auto/quebrado"))
+        self.assertTrue(self.existe("/nix/store/tmp-1-0"))
+
+    def test_limpa_so_o_que_foi_visto(self):
+        vistos = nix.retratar().podem_sair
+        depois = self.por("depois", "chegou depois da revisão")
+        r = nix.limpar(vistos)
+        self.assertEqual((set(r.sairam), r.ficaram, r.exato), ({self.velho, self.velha}, [], True))
+        self.assertEqual([self.existe(c) for c in (self.app, self.lib, self.velho, self.velha, depois)], [True, True, False, False, True])
+
+    def test_ganhou_dono_depois_da_revisao(self):
+        vistos = nix.retratar().podem_sair
+        self.segurar("velho", self.velho)
+        r = nix.limpar(vistos)
+        self.assertEqual((r.sairam, r.ficaram), ([self.velha], [self.velho]))
+        self.assertTrue(self.existe(self.velho))
+
+    def test_ganhou_dono_no_ultimo_instante(self):
+        """Depois de todas as conferências do Faxina, quem segura é o próprio Nix."""
+        vistos, retrato = nix.retratar().podem_sair, nix.retratar()
+        self.segurar("velho", self.velho)
+        with mock.patch.object(nix, "retratar", return_value=retrato), mock.patch.object(nix, "em_uso_pelo_nix", return_value=set()):
+            r = nix.limpar(vistos)
+        self.assertEqual((r.sairam, r.ficaram, r.exato), ([self.velha], [self.velho], False))
+        self.assertTrue(self.existe(self.velho) and self.existe(self.lib))
+
+    def test_cancelar_no_meio_deixa_a_loja_inteira(self):
+        for i in range(400):
+            gravar(f"{self.t}/fontes/muitos/{i}", str(i))
+        self.nix("--add", *(f"{self.t}/fontes/muitos/{i}" for i in range(400)))
+        vistos, comecou = nix.retratar().podem_sair, []
+        r = nix.limpar(vistos, lambda: bool(comecou), lambda feitos, _total: comecou.append(feitos))
+        self.assertEqual(set(r.sairam) | set(r.ficaram), set(vistos))
+        self.assertTrue(r.sairam)
+        self.assertEqual({c for c in vistos if self.existe(c)}, set(r.ficaram))
+        self.nix("--verify")
+        self.assertTrue(self.existe(self.app) and self.existe(self.lib))
+
+    def test_o_nix_concorda_com_a_conta(self):
+        nossa = set(nix.retratar().podem_sair)
+        dele = self.nix("--gc", "--print-dead").split()
+        self.assertEqual(nossa, set(dele))
+
+
+class TestesRegistro(unittest.TestCase):
+    def setUp(self):
+        self.t = tempfile.mkdtemp(prefix="faxina-reg-")
+        self.logs = os.path.join(self.t, "faxina", "logs")
+        registro.desligar()
+
+    def tearDown(self):
+        registro.desligar()
+        shutil.rmtree(self.t, ignore_errors=True)
+
+    def _ler_ativo(self):
+        with open(registro.caminho_atual(), encoding="utf-8") as arq:
+            return arq.read()
+
+    def test_permissoes_e_retencao_cinco_sessoes_e_lembrete_separado(self):
+        caminhos = []
+        for _ in range(7):
+            c = registro.iniciar_sessao(prefixo="sessao", limite=5, pasta=self.logs, nivel=registro.INFO)
+            caminhos.append(c)
+            registro.encerrar(0)
+        restantes = sorted(n for n in os.listdir(self.logs) if n.startswith("sessao-"))
+        self.assertEqual(len(restantes), 5)
+        self.assertEqual(os.path.basename(caminhos[-1]), restantes[-1])
+        self.assertEqual(os.stat(self.logs).st_mode & 0o777, 0o700)
+        self.assertEqual(os.stat(caminhos[-1]).st_mode & 0o777, 0o600)
+        # Execuções do lembrete não expulsam sessões interativas.
+        for _ in range(4):
+            registro.iniciar_sessao(prefixo="lembrete", limite=2, pasta=self.logs, nivel=registro.INFO)
+            registro.encerrar(0)
+        self.assertEqual(len([n for n in os.listdir(self.logs) if n.startswith("sessao-")]), 5)
+        self.assertEqual(len([n for n in os.listdir(self.logs) if n.startswith("lembrete-")]), 2)
+
+    def test_colisao_mesmo_segundo_tenta_sufixo_seq(self):
+        with mock.patch.object(registro.time, "strftime", return_value="20261228-120000"):
+            c1 = registro.iniciar_sessao(prefixo="sessao", limite=5, pasta=self.logs)
+            c2 = registro.iniciar_sessao(prefixo="sessao", limite=5, pasta=self.logs)
+        self.assertTrue(c1 and c2)
+        self.assertNotEqual(c1, c2)
+        self.assertTrue(registro.ativo())
+
+    def test_poda_nunca_remove_sessao_ativa_com_mtime_antigo(self):
+        for i in range(6):
+            c = registro.iniciar_sessao(prefixo="sessao", limite=5, pasta=self.logs)
+            if i < 5:
+                registro.encerrar(0)
+            else:
+                os.utime(c, (1000, 1000))
+                ativo = c
+        self.assertTrue(os.path.exists(ativo))
+        # Mesmo em nova abertura, a sessão recém-criada fica preservada.
+        with mock.patch.object(registro.time, "strftime", return_value="20200101-000000"):
+            nova = registro.iniciar_sessao(prefixo="sessao", limite=5, pasta=self.logs)
+        self.assertTrue(os.path.exists(nova))
+
+    def test_xdg_state_home_relativo_ignorado(self):
+        with mock.patch.dict(os.environ, {"HOME": self.t, "XDG_STATE_HOME": "relativo/logs"}):
+            self.assertEqual(registro.pasta_logs(), os.path.join(self.t, ".local", "state", "faxina", "logs"))
+        with mock.patch.dict(os.environ, {"HOME": self.t, "XDG_STATE_HOME": self.t + "/estado"}):
+            self.assertEqual(registro.pasta_logs(), os.path.join(self.t, "estado", "faxina", "logs"))
+
+    def test_symlink_no_diretorio_rejeitado_sem_excecao(self):
+        alvo = os.path.join(self.t, "real")
+        os.makedirs(alvo)
+        falso_faxina = os.path.join(self.t, "base", "faxina")
+        os.makedirs(os.path.dirname(falso_faxina))
+        os.symlink(alvo, falso_faxina)
+        c = registro.iniciar_sessao(prefixo="sessao", pasta=os.path.join(falso_faxina, "logs"))
+        self.assertEqual(c, "")
+        self.assertFalse(registro.ativo())
+        self.assertEqual(os.listdir(alvo), [])
+
+    def test_redacao_privacidade_e_scripts_e_credenciais(self):
+        real_home = os.path.join(self.t, "home_real")
+        link_home = os.path.join(self.t, "home_link")
+        os.makedirs(real_home)
+        os.symlink(real_home, link_home)
+        with mock.patch.dict(os.environ, {"HOME": link_home}):
+            registro._mods = None  # recalcula regexes para o HOME de teste
+            try:
+                amostra = (
+                    f"{link_home}/Documentos/ImpostoRenda.pdf "
+                    f"{link_home}/sub dir/NotaPrivada.txt "
+                    f"'{link_home}/Meus Docs/Planilha Secreta.xlsx' "
+                    f"file://{quote(real_home)}/Fotos/Ferias%20Segredo.jpg "
+                    "/run/media/ana/PenDrive/Privado.txt "
+                    "/run/user/1000/segredo.sock "
+                    "https://alice:senha123@repo.exemplo/a?token=abc123&sig=xyz "
+                    "Authorization: Bearer eyJ0eXAiOiJKV1Q "
+                    "--password=minhasenha"
+                )
+                saida = registro.sanitizar_texto(amostra, limite=2048)
+                for vazado in ("ImpostoRenda", "NotaPrivada", "sub dir", "Meus Docs", "Planilha Secreta", "Ferias", "Segredo", "PenDrive", "Privado", "senha123", "alice:", "abc123", "xyz", "eyJ0eXAi", "minhasenha", "/run/media/ana"):
+                    self.assertNotIn(vazado, saida)
+                self.assertIn(".pdf", saida)
+                self.assertIn(".txt", saida)
+                self.assertIn(".xlsx", saida)
+                self.assertIn(".jpg", saida)
+                cmd = registro.sanitizar_cmd(["pkexec", "/bin/sh", "-c", "echo segredo_super_longo", "--token", "tok999", "--bypass-check"], rotulo="limpeza")
+                self.assertNotIn("segredo_super_longo", cmd)
+                self.assertNotIn("tok999", cmd)
+                self.assertIn("script:limpeza:", cmd)
+                self.assertIn("--bypass-check", cmd)
+            finally:
+                registro._mods = None
+
+    def test_pendrive_do_ubuntu_nao_mostra_o_nome_da_pessoa(self):
+        for texto in ("falhou /media/ana/PENDRIVE/exame.pdf aqui", "falhou '/media/ana/MEU PENDRIVE/exame.pdf'", "file:///media/ana/PENDRIVE/x", "alvo=/media/ana/PENDRIVE",
+                      "cp: /run/media/ana/PENDRIVE/x: erro"):
+            limpo = registro.sanitizar_texto(texto)
+            self.assertIn("/run/media/h:", limpo)
+            for vazou in ("ana", "PENDRIVE", "exame"):
+                self.assertNotIn(vazou, limpo)
+        self.assertNotIn("ana", registro.anonimizar_caminho("/media/ana/PENDRIVE/x"))
+        self.assertEqual(registro.sanitizar_texto("/usr/share/media/tema/x"), "/usr/share/media/tema/x")
+
+    def test_logfmt_escapa_controle_ansi_bidi_e_surrogates(self):
+        registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+        registro.info("teste", "escape", msg="a b=c \"d\" \\e\r\n\t\x1b[31m\u202efake\udc80\u2028z")
+        registro.encerrar(0)
+        texto = self._ler_ativo()
+        linhas = texto.splitlines()
+        self.assertEqual(len(linhas), 3)
+        linha = linhas[1]
+        for proibido in ("\r", "\t", "\x1b", "\u202e", "\u2028"):
+            self.assertNotIn(proibido, linha)
+        self.assertIn("\\n", linha)
+        self.assertIn("\\u001b", linha)
+        self.assertIn("\\u202e", linha)
+        self.assertIn("\\udc80", linha)
+
+    def test_preslice_e_extrair_erro_preserva_linha_fatal_e_fallback_stdout(self):
+        gigante = ("I: linha normal de progresso\n" * 400000) + "E: Unmet dependencies detected\n"
+        self.assertGreater(len(gigante), 10_000_000)
+        extraido = registro.extrair_erro(stderr=gigante)
+        self.assertIn("Unmet dependencies detected", extraido)
+        self.assertLessEqual(len(extraido), 1024)
+        fb = registro.extrair_erro(stderr="W: aviso inocente\n", stdout="ERROR: disco cheio no espelho\n")
+        self.assertIn("disco cheio no espelho", fb)
+
+    def test_classificar_pkexec_real_vs_sintetico(self):
+        self.assertEqual(registro.classificar_pkexec(0), "ok")
+        self.assertEqual(registro.classificar_pkexec(126, "Error executing command as another user: Request dismissed"), "cancelado")
+        self.assertEqual(registro.classificar_pkexec(127, "Error executing command as another user: Not authorized"), "negado")
+        self.assertEqual(registro.classificar_pkexec(127, "No authentication agent found."), "sem_agente")
+        self.assertEqual(registro.classificar_pkexec(127, "pkexec must be setuid root"), "erro_polkit")
+        self.assertEqual(registro.classificar_pkexec(127, "pkexec não está instalado", sintetico=True), "ausente")
+        self.assertEqual(registro.classificar_pkexec(124, "demorou", sintetico=True), "timeout")
+        self.assertEqual(registro.classificar_pkexec(1, "erro qualquer"), "falha")
+
+    def test_dedup_permite_escalonamento_e_despeja_suprimidos(self):
+        registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.AVISO)
+        for _ in range(10):
+            registro.aviso("emuso", "ler_falhou", exc=PermissionError(13, "sem permissao"), dedup="emuso_ler")
+        # Causa diferente não é suprimida.
+        registro.aviso("emuso", "ler_falhou", exc=TimeoutError("lento"), dedup="emuso_ler")
+        # Nível superior não é suprimido.
+        registro.erro("emuso", "ler_falhou", exc=PermissionError(13, "sem permissao"), dedup="emuso_ler")
+        registro.encerrar(0)
+        texto = self._ler_ativo()
+        self.assertIn("suprimidos=9", texto)
+        self.assertEqual(texto.count("ler_falhou "), 3)
+
+    def test_teto_max_bytes_e_enospc_e_epipe_stderr(self):
+        c = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+        with mock.patch.object(registro, "MAX_BYTES", 512):
+            for i in range(50):
+                registro.info("t", "carga", msg="x" * 100, i=i)
+        registro.encerrar(0)
+        self.assertLessEqual(os.path.getsize(c), 512)
+        # ENOSPC suspende sem exceção.
+        registro.desligar()
+        registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+        with mock.patch.object(registro.os, "write", side_effect=OSError(28, "No space left")):
+            registro.erro("t", "disco_cheio")
+        self.assertFalse(registro.ativo())
+        # EPIPE em stderr não desliga o arquivo.
+        registro.desligar()
+        c2 = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO, espelhar_stderr=True)
+
+        class StderrQuebrado:
+            def write(self, _):
+                raise BrokenPipeError(32, "Broken pipe")
+
+            def flush(self):
+                raise BrokenPipeError(32, "Broken pipe")
+
+        with mock.patch.object(registro.sys, "stderr", StderrQuebrado()):
+            registro.info("t", "apos_epipe")
+        registro.encerrar(0)
+        self.assertTrue(os.path.exists(c2))
+        with open(c2, encoding="utf-8") as arq:
+            self.assertIn("apos_epipe", arq.read())
+
+    def test_concorrencia_sem_deadlock_e_linhas_inteiras(self):
+        registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+
+        def trabalhador(tid):
+            for i in range(40):
+                registro.info("thr", "ev", tid=tid, i=i)
+
+        threads = [threading.Thread(target=trabalhador, args=(t,)) for t in range(12)]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join(timeout=5)
+            self.assertFalse(th.is_alive())
+        registro.encerrar(0)
+        linhas = self._ler_ativo().splitlines()
+        self.assertEqual(len(linhas), 12 * 40 + 2)
+        self.assertTrue(all(x.startswith("20") and " thr ev " in x for x in linhas[1:-1]))
+
+    def test_rodar_ok_esperado_nao_emite_aviso(self):
+        registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.AVISO)
+        with mock.patch.object(f.subprocess, "run", return_value=resposta(100, "pkg 2.0\n")):
+            r = f.rodar(["dnf5", "check-upgrade"], ok=(0, 100))
+        self.assertEqual(r.returncode, 100)
+        registro.encerrar(0)
+        self.assertNotIn("cmd_falhou", self._ler_ativo())
+
+    def test_resumo_arquivo_breadcrumbs_e_appimage_sem_exec(self):
+        home = os.path.join(self.t, "home")
+        data = os.path.join(home, ".local", "share")
+        apps_dir = os.path.join(home, "Apps")
+        os.makedirs(apps_dir)
+        os.makedirs(data)
+        app_bin = os.path.join(apps_dir, "Segredo.AppImage")
+        gravar(app_bin, "#!/bin/sh\necho ok\n")
+        os.chmod(app_bin, 0o755)
+        res = registro.resumo_arquivo(app_bin)
+        self.assertEqual(res["modo"], "0o755")
+        self.assertTrue(res["exec"])
+        self.assertNotIn("Segredo", str(res))
+        self.assertIn("erro", registro.resumo_arquivo(os.path.join(apps_dir, "nao_existe")))
+
+        with mock.patch.dict(os.environ, {"HOME": home, "XDG_DATA_HOME": data}):
+            registro._mods = None
+            registro.desligar()
+            c = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+            app = f.App(tipo=f.APPIMAGE, id=app_bin, nome="Segredo", tamanho=os.path.getsize(app_bin), atalhos=[])
+            bk = backups.criar(app, outros=(), apagar_dados=False, sobras=())
+            # 50 breadcrumbs consecutivos não expulsam `backups:criar:appimage`.
+            for _ in range(50):
+                registro.marcar("limpeza:apagar")
+            # Simula perda de +x no inode compartilhado antes de restaurar.
+            os.chmod(app_bin, 0o600)
+            os.unlink(app_bin)
+            backups.restaurar(bk)
+            registro.encerrar(0)
+            with open(c, encoding="utf-8") as arq:
+                txt = arq.read()
+            self.assertNotIn("Segredo", txt)
+            self.assertIn("appimage_guardado", txt)
+            self.assertIn("via=hardlink", txt)
+            self.assertIn("appimage_sem_exec", txt)
+            self.assertIn("modo_dest=0o600", txt)
+            self.assertIn("backups:criar:appimage", txt)
+            self.assertIn("limpeza:apagar", txt)
+            self.assertIn("backups:restaurar:appimage", txt)
+            registro._mods = None
+
+    def test_instalar_glib_aceita_quatro_args_e_formata_campos(self):
+        script = (
+            "import os, sys\n"
+            "from gi.repository import GLib\n"
+            "sys.path.insert(0, os.getcwd())\n"
+            "from faxina import registro\n"
+            "pasta = sys.argv[1]\n"
+            "home = sys.argv[2]\n"
+            "os.environ['HOME'] = home\n"
+            "registro._mods = None\n"
+            "caminho = registro.iniciar_sessao(prefixo='autoteste', limite=2, pasta=pasta, nivel=registro.DEPURAR)\n"
+            "segredo = os.path.join(home, 'segredo.txt')\n"
+            "GLib.log_variant('FaxinaTeste', GLib.LogLevelFlags.LEVEL_WARNING, "
+            "GLib.Variant('a{sv}', {'MESSAGE': GLib.Variant('s', f'falhou em {segredo}')}))\n"
+            "registro.encerrar(0)\n"
+            "print(caminho)\n"
+        )
+        home = os.path.join(self.t, "home_glib")
+        os.makedirs(home, exist_ok=True)
+        raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        r = subprocess.run(
+            [sys.executable, "-c", script, self.logs, home],
+            cwd=raiz, capture_output=True, text=True, timeout=15, check=False,
+        )
+        if r.returncode != 0 and "No module named 'gi'" in r.stderr:
+            self.skipTest("PyGObject indisponível")
+        self.assertEqual(r.returncode, 0, msg=r.stderr)
+        self.assertNotIn("TypeError", r.stderr)
+        caminho = r.stdout.strip().splitlines()[-1]
+        with open(caminho, encoding="utf-8") as arq:
+            txt = arq.read()
+        self.assertIn("FaxinaTeste-WARNING", txt)
+        self.assertIn("falhou em", txt)
+        self.assertNotIn("segredo.txt", txt)
+
+    def test_redacao_avancada_cmd_preslice_e_unicode(self):
+        with mock.patch.dict(os.environ, {"HOME": "/home/vitima"}):
+            registro._mods = None
+            for inp, seg in (
+                ("erro /home/vitima/Minha Pasta Secreta/imposto_2026.pdf", "imposto_2026.pdf"),
+                ("open /home/vitima/my secret file.txt", "secret file"),
+                ("https://api.example.com?access_token=SEC1", "SEC1"),
+                ("https://api.example.com?client_secret=SEC2", "SEC2"),
+                ("https://api.example.com?refresh_token=SEC3", "SEC3"),
+                ("api-key=SEC4", "SEC4"),
+                ('{"password": "SEC5"}', "SEC5"),
+                ("Authorization: Basic SEC6", "SEC6"),
+                ("X-API-Key: SEC7", "SEC7"),
+                ("https://user:p@ssword@example.com/repo", "ssword"),
+                ("%2Fhome%2Fvitima%2Fseg_pct.txt", "seg_pct"),
+                ("%252fhome%252fvitima%252fseg_dbl.txt", "seg_dbl"),
+                ("/home//vitima/seg_slash.txt", "seg_slash"),
+                ("X" * 4000 + "/home/vitima/pasta_sigilosa/banco.kdbx" + "Y" * 14300, "banco.kdbx"),
+            ):
+                out = registro.sanitizar_texto(inp, limite=0)
+                self.assertNotIn(seg, out, f"vazou {seg!r} em {out!r}")
+
+            for args, seg in (
+                (["pkexec", "/bin/sh", "-ec", "echo S1"], "echo S1"),
+                (["pkexec", "/bin/sh", "-e", "-c", "echo S2"], "echo S2"),
+                (["/bin/bash", "-lc", "echo S3"], "echo S3"),
+                (["curl", "-pSEG_P", "https://example.com"], "SEG_P"),
+                (["curl", "--passwd", "SEG_PW", "https://example.com"], "SEG_PW"),
+                (["curl", "--key", "SEG_K", "https://example.com"], "SEG_K"),
+                (["curl", "--sig", "SEG_S", "https://example.com"], "SEG_S"),
+                (["pkexec", "env", "MY_TOKEN=SEG_ENV", "/usr/bin/true"], "SEG_ENV"),
+                ([b"pkexec", b"/bin/sh", b"-c", b"echo SEG_B"], "SEG_B"),
+                ("pkexec /bin/sh -c 'echo SEG_STR'", "SEG_STR"),
+            ):
+                out = registro.sanitizar_cmd(args)
+                self.assertNotIn(seg, out, f"cmd vazou {seg!r} em {out!r}")
+
+            # `_formatar_linha` também sanitiza e limita `cmd` e deduplica chaves colidentes.
+            linha = registro._formatar_linha(
+                registro.INFO, "t", "e",
+                {"cmd": "/home/vitima/seg.txt token=TOK " + "Z" * 3000, "foo-bar": "1", "foo_bar": "2"},
+            )
+            self.assertNotIn("seg.txt", linha)
+            self.assertNotIn("TOK", linha)
+            self.assertIn("foo_bar=1 foo_bar_2=2", linha)
+            self.assertLessEqual(len(linha), 1300)
+
+            # `re_ext` não deixa `\n` vazar e `limite` limita bytes escapados (`\x00` -> `\u0000`).
+            self.assertNotIn("\n", registro._redigir_bruto("/home/vitima/doc.txt\n", "~"))
+            esc_nul = registro._escapar_valor(registro.sanitizar_texto("\x00" * 1024, limite=registro.MAX_CAMPO_ERR))
+            self.assertLessEqual(len(esc_nul.encode("utf-8")), registro.MAX_CAMPO_ERR + 2)
+            # C1, BiDi isolates/embeddings e controles invisíveis são escapados (mata mutante M4).
+            for cp in (0x7F, 0x85, 0x9F, 0x061C, 0x180E, 0x200B, 0x202A, 0x202E, 0x2060, 0x2066, 0x2069, 0xFEFF):
+                self.assertIn(f"\\u{cp:04x}", registro._escapar_valor(chr(cp)))
+
+        # Cache de `$HOME` invalida se `$HOME` mudar.
+        with mock.patch.dict(os.environ, {"HOME": "/home/outro"}):
+            self.assertNotIn("secreto.txt", registro.sanitizar_texto("/home/outro/secreto.txt"))
+        registro._mods = None
+
+    def test_hooks_dedup_concorrencia_e_mutantes_criticos(self):
+        # Mata M1/M2: rejeita st_uid estrangeiro no diretório pai e em logs/.
+        for target_idx in (0, 1):
+            base_st = os.path.join(self.t, f"uid_{target_idx}")
+            os.makedirs(os.path.join(base_st, "faxina", "logs"), mode=0o700, exist_ok=True)
+            os.chmod(base_st, 0o700)
+            os.chmod(os.path.join(base_st, "faxina"), 0o700)
+            chamadas = [0]
+            orig_fstat = os.fstat
+
+            def fake_fstat(fd, _idx=target_idx, _c=chamadas, _orig=orig_fstat):
+                st = _orig(fd)
+                pos = _c[0]
+                _c[0] += 1
+                if pos == _idx + 1:
+                    return mock.Mock(st_uid=os.getuid() + 1, st_mode=st.st_mode, st_gid=st.st_gid)
+                return st
+
+            with mock.patch("os.fstat", side_effect=fake_fstat):
+                self.assertEqual(registro.iniciar_sessao(pasta=os.path.join(base_st, "faxina", "logs")), "")
+            registro.desligar()
+
+        # Mata M3: `faulthandler.disable()` é chamado ANTES de `os.close(fd)`.
+        ordem = []
+        os.makedirs(self.logs, mode=0o700, exist_ok=True)
+        os.chmod(os.path.dirname(self.logs), 0o700)
+        os.chmod(self.logs, 0o700)
+        registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO, usar_faulthandler=True)
+        with mock.patch("faulthandler.disable", side_effect=lambda: ordem.append("disable")), \
+             mock.patch("os.close", side_effect=lambda _fd: ordem.append("close")):
+            registro.encerrar(0)
+        self.assertEqual(ordem[:2], ["disable", "close"])
+
+        # Mata M5: despeja `suprimidos=N` quando `CAP_DEDUP` sofre evicção.
+        c = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.AVISO)
+        for _ in range(3):
+            registro.aviso("evict", "e0", dedup="e0")
+        for i in range(1, registro.CAP_DEDUP + 2):
+            registro.aviso("evict", f"e{i}", dedup=f"e{i}")
+        with open(c, encoding="utf-8") as arq:
+            self.assertIn("e0_suprimidos suprimidos=2", arq.read())
+        registro.desligar()
+
+        # Mata M6: guarda de reentrância `_tls.em_log` bloqueia recursão.
+        c = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+        registro._tls.em_log = True
+        try:
+            registro.info("reent", "nao_deve_gravar")
+        finally:
+            registro._tls.em_log = False
+        registro.encerrar(0)
+        with open(c, encoding="utf-8") as arq:
+            self.assertNotIn("nao_deve_gravar", arq.read())
+
+        # `dedup=` distinto, `marcar` exato, `prefixo` traversal, dígitos Unicode e `resumo_arquivo` seguro.
+        c = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
+        registro.aviso("ui", "erro_exibido", dedup="ui:A", titulo="Falha A")
+        registro.aviso("ui", "erro_exibido", dedup="ui:B", titulo="Falha B")
+        registro.aviso("atualizacoes", "busca_erro", origem_pm="apt", rc=1)
+        registro.aviso("atualizacoes", "busca_erro", origem_pm="flatpak", rc=1)
+        registro.marcar("foo:bar")
+        registro.marcar("bar")
+        registro.marcar(123)
+        self.assertEqual(len(registro._passos), 3)
+        self.assertEqual(registro.iniciar_sessao(prefixo="../esc", pasta=self.logs), "")
+        self.assertFalse(registro.ativo())
+        self.assertEqual(registro.caminho_atual(), "")
+        registro.desligar()
+
+        with open(c, encoding="utf-8") as arq:
+            txt = arq.read()
+        self.assertIn("Falha A", txt)
+        self.assertIn("Falha B", txt)
+        self.assertIn("origem_pm=apt", txt)
+        self.assertIn("origem_pm=flatpak", txt)
+        self.assertIn("erro", registro.resumo_arquivo(None))
+        self.assertIn("erro", registro.resumo_arquivo("a\x00b"))
+
+        with open(os.path.join(self.logs, "sessao-20261228-225022-30-².log"), "w", encoding="utf-8"):
+            pass
+        self.assertTrue(registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO))
+        registro.desligar()
+
+    def test_rodada2_redos_meia_noite_autoabrir_e_redacao(self):
+        import threading
+        import time
+
+        # 1. ReDoS fix em `re_home` com 64 KiB de `/` puro (< 500 ms; antes ~1951 ms).
+        with mock.patch.dict(os.environ, {"HOME": "/home/vitima"}):
+            registro._mods = None
+            t0 = time.monotonic()
+            registro.sanitizar_texto("/" * 65536, limite=0)
+            self.assertLess(time.monotonic() - t0, 0.5)
+
+            # 2. `anonimizar_caminho` com 5+ espaços e aspas internas; JSON/YAML/Token/shell `-o`/`--long`/`env -S`.
+            self.assertNotIn("segredo.kdbx", registro.anonimizar_caminho("/home/vitima/a b c d e f/segredo.kdbx"))
+            self.assertNotIn("planilha.pdf", registro.anonimizar_caminho("/home/vitima/it's \"vip\"/planilha.pdf"))
+            for inp, seg in (
+                ('{"password": "abc\\"SUPERSECRET_TAIL"}', "SUPERSECRET_TAIL"),
+                ("{'password': 'SINGLE_SECRET'}", "SINGLE_SECRET"),
+                ("password: YAML_SECRET", "YAML_SECRET"),
+                ("Authorization: Token PAT_SECRET", "PAT_SECRET"),
+                ("https://example.com?email=alice@domain.com", ""),
+            ):
+                out = registro.sanitizar_texto(inp)
+                if seg:
+                    self.assertNotIn(seg, out, f"vazou {seg!r} em {out!r}")
+                else:
+                    self.assertIn("alice@domain.com", out)
+            # Não redige falso-positivo `monkey=` nem `hotkey=`.
+            self.assertEqual(registro.sanitizar_texto("monkey=123 hotkey=Ctrl+C"), "monkey=123 hotkey=Ctrl+C")
+
+            for cmd, seg in (
+                (["/bin/sh", "-o", "pipefail", "-c", "echo OPT_O_SEC"], "OPT_O_SEC"),
+                (["/bin/bash", "--noprofile", "--norc", "-c", "echo LONG_SEC"], "LONG_SEC"),
+                (["env", "-S", "sh -c 'echo ENV_S_SEC'"], "ENV_S_SEC"),
+                ("sh -c 'line1\nLINE2_SEC'", "LINE2_SEC"),
+                ("tool -pSTR_P_SEC --ok", "STR_P_SEC"),
+                (["pkexec", "/usr/bin/env", "-i", "MY_CRED=CRED_VAL", "/bin/sh", "-c", "echo X"], "CRED_VAL"),
+            ):
+                self.assertNotIn(seg, registro.sanitizar_cmd(cmd))
+
+            # `_pre_fatiar` com `$HOME` percent-encoded e segredo atravessando a fronteira.
+            for seg_in, seg_chk in (
+                ("X" * 4000 + "%2Fhome%2Fvitima%2Fdoc%2Fpct_seg.kdbx" + "Y" * 14300, "pct_seg.kdbx"),
+                ("X" * 4000 + "password=SPLIT_SECRET_123456" + "Y" * 14330, "SPLIT_SECRET_123456"),
+            ):
+                self.assertNotIn(seg_chk, registro.sanitizar_texto(seg_in, limite=0))
+        registro._mods = None
+
+        # 3. Virada da meia-noite UTC e nomes legados em `_chave_ordenacao`.
+        k_ontem = registro._chave_ordenacao("sessao-20261227-235959-10-0.log", 100)
+        k_hoje = registro._chave_ordenacao("sessao-20261228-000001-10-0.log", 200)
+        k_legado = registro._chave_ordenacao("sessao-legacy.log", 9999999999999)
+        self.assertLess(k_legado, k_ontem)
+        self.assertLess(k_ontem, k_hoje)
+
+        # 4. Discriminador não-hashable em `AVISO` não derruba o registro.
+        os.makedirs(self.logs, mode=0o700, exist_ok=True)
+        os.chmod(os.path.dirname(self.logs), 0o700)
+        os.chmod(self.logs, 0o700)
+        c = registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.AVISO)
+        registro.aviso("t", "unhash_dict", classe={"a": 1})
+        registro.aviso("t", "unhash_list", motivo=["a", "b"])
+        # 5. Falha em `iniciar_sessao()` despeja `suprimidos` e limpa `_passos` e `_dedup`.
+        registro.aviso("t", "rep", dedup="rep")
+        registro.aviso("t", "rep", dedup="rep")
+        registro.marcar("passo_velho")
+        self.assertEqual(registro.iniciar_sessao(prefixo="../esc", pasta=self.logs), "")
+        self.assertEqual(len(registro._passos), 0)
+        self.assertEqual(len(registro._dedup), 0)
+        with open(c, encoding="utf-8") as arq:
+            txt = arq.read()
+        self.assertIn("unhash_dict", txt)
+        self.assertIn("unhash_list", txt)
+        self.assertIn("rep_suprimidos suprimidos=1", txt)
+        registro.desligar()
+
+        # 6. `base_dir` (`$XDG_STATE_HOME`) gravável por todos (`0o777`) é rejeitado.
+        bad_base = os.path.join(self.t, "base777")
+        os.makedirs(bad_base, exist_ok=True)
+        os.chmod(bad_base, 0o777)
+        self.assertEqual(registro.iniciar_sessao(pasta=os.path.join(bad_base, "faxina", "logs")), "")
+        registro.desligar()
+
+        # 7. Mata M8: autoabertura concorrente com 8 threads cria exatamente 1 arquivo e grava 8/8 eventos.
+        auto_root = os.path.join(self.t, "auto8")
+        os.mkdir(auto_root, 0o700)
+        auto_logs = os.path.join(auto_root, "faxina", "logs")
+        registro.permitir_autoabertura(True)
+        bar = threading.Barrier(8)
+        with mock.patch.object(registro, "pasta_logs", return_value=auto_logs):
+            def disparar(i):
+                bar.wait()
+                registro.erro("race", "ev", idx=i)
+            threads = [threading.Thread(target=disparar, args=(i,)) for i in range(8)]
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join()
+        registro.encerrar(0)
+        arqs = os.listdir(auto_logs)
+        self.assertEqual(len(arqs), 1)
+        with open(os.path.join(auto_logs, arqs[0]), encoding="utf-8") as arq:
+            txt_auto = arq.read()
+        self.assertEqual(sum(1 for i in range(8) if f"idx={i}" in txt_auto), 8)
+        registro.desligar()
 
 
 if __name__ == "__main__":

@@ -18,6 +18,8 @@ Entregar a limpeza do computador para um programa pede confiança. Esta página 
 | Lixeira de pendrives e HDs | A sua lixeira em cada disco conectado | |
 | Miniaturas | Imagens pequenas das pastas. Voltam quando você abre a pasta | ✓ |
 | Cache de aplicativos | Arquivos temporários. Alguns programas abrem mais devagar na primeira vez | |
+| Cache e registros de jogos | Shaders, capas e registros recriáveis de Steam, Lutris, Heroic, Heronite, Bottles e Prism Launcher | |
+| Prefixos de jogos removidos | Pastas Wine/Proton da Steam sem jogo instalado (conferindo `libraryfolders.vdf` e ignorando atalhos não-Steam). Vão para a lixeira | |
 | Pacotes baixados | Instaladores que o apt ou o dnf5 já usou. No Arch, preserva as versões instaladas e, quando configurado, as dos repositórios. Se o pacman permitir apagar a versão instalada, o Faxina não oferece essa limpeza | ✓ |
 | Pacotes que sobraram (órfãos) | Vieram com programas que você não tem mais. No Arch, quem tem ícone no menu fica | |
 | Peças do Flatpak sem uso | As que o próprio Flatpak diz que nenhum programa usa. Se precisar, ele baixa de novo | |
@@ -39,7 +41,7 @@ Categorias que não se aplicam ao sistema ou às ferramentas instaladas ficam oc
 - Modelos de inteligência artificial: huggingface, torch, whisper, ollama, lm-studio, gpt4all e kagglehub. São grandes e demoram para baixar.
 - A pasta do rclone, que pode ter arquivos seus ainda a caminho da nuvem.
 - Os navegadores de teste do Playwright.
-- **Pastas com um programa dentro.** Alguns programas se instalam no cache. Se um atalho, um comando, algo que abre junto com o computador ou um programa aberto depende da pasta, ela fica, e a revisão mostra qual programa precisa dela.
+- **Pastas com um programa dentro.** Alguns programas se instalam no cache. Se um atalho, um comando, algo que abre junto com o computador ou um programa aberto depende da pasta, ela fica, e a revisão mostra qual programa precisa dela. No NixOS, valem também os atalhos, os serviços e os arquivos que vêm da configuração.
 - Qualquer pasta que você colocar em **Preferências > Pastas protegidas**.
 
 ### Sobras de programas removidos
@@ -59,9 +61,21 @@ Se o mesmo programa veio do Nix ou do Home Manager, em qualquer sistema, a pasta
 
 Se a pasta pode ter senhas, e-mails, conversas ou jogos salvos, o Faxina avisa e pede uma confirmação a mais. Se você usa a mesma pasta pessoal em dois sistemas instalados no computador, confira antes: o programa pode estar no outro.
 
+## Nix
+
+Só para quem tem o Nix. Sai de `/nix/store` o que nenhum programa, projeto ou versão guardada usa, depois de você ver a lista.
+
+- **Só o que estava na lista.** Se algo ficar sem uso depois da revisão, espera a próxima.
+- **Quem apaga é o próprio Nix**, que confere cada pacote de novo e se recusa a tirar o que tem uso.
+- **Nunca apaga** versões do sistema ou do Home Manager, nem os atalhos `result` dos seus projetos.
+
+Não tem lixeira nem desfazer, mas o Nix baixa ou monta de novo o que fizer falta. Os detalhes estão em [Faxina no NixOS](nixos.md).
+
 ## Espaço
 
-Em **Outros discos**, você escolhe qual disco analisar. Dá para ver as pastas e os arquivos grandes, inclusive em discos que só permitem leitura. Essa tela não apaga nada. A análise ignora itens ocultos na raiz, pastas sem acesso e outros discos montados dentro do escolhido.
+Em **Outros discos**, você escolhe qual disco analisar. Dá para ver as pastas e os arquivos grandes, inclusive em discos que só permitem leitura. O mapa inclui os arquivos soltos na raiz. Itens ocultos na raiz, pastas sem acesso e outras montagens ficam fora dessa análise. Se o disco tem mais de um ponto de montagem, escolha outro local no resumo do disco.
+
+Em um disco gravável, **Revisar lixeira deste disco** abre a mesma confirmação da tela Limpeza, só com os itens daquela lixeira. Use **Ver mais** para conferir os itens que ficaram fora da primeira lista. Na lixeira, eles começam desmarcados. Se o disco ou o conteúdo dos itens tiver mudado desde a revisão, o Faxina preserva o que mudou. O tamanho mostrado é uma estimativa. A conta da lixeira externa desconsidera arquivos com outros links físicos.
 
 Só sai arquivo da sua pasta pessoal, um por um, sempre com confirmação e sempre para a lixeira. Dá para desfazer na hora.
 
@@ -82,6 +96,12 @@ O backup já vem marcado:
 | AUR | O arquivo que o yay ou o paru montou, se ainda existir | Do jeito que estava |
 | Flatpak e Snap | De onde veio e os dados que seriam apagados | Baixa a versão atual e devolve os dados |
 | AppImage e locais | O arquivo e o atalho | Do jeito que estava |
+
+Ao abrir um AppImage em **Aplicativos**, use **Escolher pasta** na confirmação para guardá-lo em outro disco local. A tela mostra o espaço disponível e o caminho final. Depois de guardar em um destino personalizado, o arquivo de origem continua no lugar e o atalho aparece em Aplicativos. **Ver em Espaço** leva à análise do volume, quando ele aparece em Outros discos.
+
+Se faltar espaço para extrair um arquivo compactado, escolha outra pasta para a extração temporária. Pacotes do sistema são instalados nos caminhos do próprio gerenciador de pacotes.
+
+Os novos backups de AppImages registram o volume original. Conecte o mesmo disco para restaurar. Para cópias antigas, o Faxina só restaura automaticamente destinos na montagem atual da pasta pessoal.
 
 Se o backup falhar, a remoção para e você decide. Quando você restaura um aplicativo por completo, o backup dele é apagado.
 
