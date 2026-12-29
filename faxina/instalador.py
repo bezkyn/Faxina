@@ -6,6 +6,8 @@ Entre a conferência e a instalação o arquivo é comparado de novo, já em uma
 """
 
 import configparser
+import ctypes
+import errno
 import fnmatch
 import glob
 import hashlib
@@ -18,9 +20,10 @@ import subprocess
 import tarfile
 import tempfile
 import zipfile
+from contextlib import suppress
 from dataclasses import dataclass, field
 
-from . import appimage, arch, espaco, fontes, nix, orfas
+from . import appimage, arch, espaco, fontes, limpeza, nix, orfas
 from .fontes import APPIMAGE, DEB, FLATPAK, PACMAN, RPM, SNAP, Cancelado, Falha, resumo_erro, rodar
 
 COMPACTADO, WINDOWS, ROTEIRO, CODIGO, PRONTO, FECHADO, OUTRO = (
@@ -107,6 +110,10 @@ class Plano:
     saem: list = field(default_factory=list)
     atual: str = ""  # versão que a pessoa já tem
     bloqueio: str = ""
+    destino: str = ""
+    volume: dict = field(default_factory=dict)
+    livre: int = 0
+    anterior: str | None = None
 
 
 # ----- o que é este arquivo -----
@@ -389,14 +396,24 @@ def olhar_dentro(caminho):
     return [], OUTRO
 
 
-def tirar_de_dentro(caminho, item):
-    """Extrai só o escolhido, para uma pasta particular e com um nome nosso: o de dentro do .zip pode mentir o caminho."""
+class SemEspacoParaExtrair(Falha):
+    pass
+
+
+def tirar_de_dentro(caminho, item, *, pasta_temporaria=None):
+    """Extrai só o arquivo escolhido, em uma pasta particular."""
     if item.tamanho > LIMITE:
         raise Falha("Este arquivo é grande demais para o Faxina instalar.")
-    base = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "faxina")
-    os.makedirs(base, mode=0o700, exist_ok=True)
+    if pasta_temporaria:
+        base = os.path.realpath(pasta_temporaria)
+        if not os.path.isdir(base) or limpeza.e_remoto(base):
+            raise Falha("Escolha uma pasta disponível em um disco local.")
+    else:
+        base = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "faxina")
+        os.makedirs(base, mode=0o700, exist_ok=True)
+    volume = limpeza.referencia_volume(base)
     if shutil.disk_usage(base).free < item.tamanho * 1.2 + 200 * 10**6:
-        raise Falha("Falta espaço no disco para abrir este arquivo.")
+        raise SemEspacoParaExtrair("Falta espaço no disco para abrir este arquivo.")
     pasta = tempfile.TemporaryDirectory(prefix="instalar-", dir=base)
     nome = re.sub(r"[^\w.+@:-]", "_", os.path.basename(item.nome)).lstrip(".-") or "pacote"
     destino = os.path.join(pasta.name, nome)
@@ -422,9 +439,17 @@ def tirar_de_dentro(caminho, item):
         else:
             with tarfile.open(caminho) as tar:
                 copiar(tar.extractfile(tar.getmember(item.nome)))
+        if limpeza.referencia_volume(destino) != volume:
+            raise Falha("O disco mudou durante a extração. Escolha a pasta de novo.")
+        return olhar(destino, veio_de=caminho, pasta=pasta)
     except (OSError, KeyError, RuntimeError, AttributeError, tarfile.TarError, zipfile.BadZipFile, EOFError) as e:
-        raise Falha("Não deu para abrir. O arquivo tem senha ou está com defeito.") from e
-    return olhar(destino, veio_de=caminho, pasta=pasta)
+        pasta.cleanup()
+        if isinstance(e, OSError) and e.errno == errno.ENOSPC:
+            raise SemEspacoParaExtrair("Falta espaço no disco para abrir este arquivo.") from e
+        raise Falha("Não deu para abrir. O arquivo pode estar com defeito ou o disco pode estar indisponível.") from e
+    except Falha:
+        pasta.cleanup()
+        raise
 
 
 # ----- simular -----
@@ -481,17 +506,38 @@ def interpretar_dnf(saida):
     return entram, mudam, list(dict.fromkeys(saem))
 
 
-def simular(a):
+def simular(a, pasta=None):
     """Pergunta ao gerenciador do sistema o que aconteceria. Não altera nada nem pede senha."""
     if a.impede:
         return Plano(bloqueio=a.impede)
     if a.tipo == APPIMAGE:
-        destino = lugar_do_appimage(a)
-        if os.path.realpath(destino) == a.caminho:  # já está no lugar: só falta o menu
-            return Plano(entram=[a.nome])
-        if os.path.exists(destino) and somar(destino) == a.soma:
-            return Plano(atual=a.versao or "a mesma", bloqueio="Você já tem este AppImage guardado, igualzinho.")
-        return Plano(mudam=[a.nome] if os.path.exists(destino) else [], entram=[] if os.path.exists(destino) else [a.nome])
+        destino = lugar_do_appimage(a, pasta)
+        plano = Plano(destino=destino)
+        try:
+            plano.volume = limpeza.referencia_volume(destino)
+            pai = os.path.dirname(destino)
+            while not os.path.exists(pai):
+                pai = os.path.dirname(pai)
+            uso = os.statvfs(pai)
+            plano.livre = uso.f_bavail * uso.f_frsize
+            if uso.f_flag & (os.ST_RDONLY | os.ST_NOEXEC) or not os.access(pai, os.W_OK | os.X_OK):
+                plano.bloqueio = "Escolha um disco que permita gravar e abrir programas."
+            elif plano.livre < a.tamanho:
+                plano.bloqueio = "Falta espaço para guardar o aplicativo nesta pasta."
+            elif os.path.lexists(destino):
+                if os.path.islink(destino) or not os.path.isfile(destino):
+                    plano.bloqueio = "Já existe outro item com este nome. Escolha outra pasta."
+                elif os.path.realpath(destino) != a.caminho:
+                    plano.anterior = somar(destino)
+                    if plano.anterior == a.soma:
+                        plano.bloqueio = "Já existe um AppImage igualzinho nesta pasta."
+                    else:
+                        plano.mudam = [a.nome]
+            if not plano.mudam:
+                plano.entram = [a.nome]
+        except OSError:
+            plano.bloqueio = "Não deu para acessar essa pasta. Confira o disco ou escolha outra."
+        return plano
     if a.tipo == FLATPAK:
         if a.pacote and rodar(["flatpak", "info", "--", a.pacote]).returncode == 0:
             if not a.loja and _comeco(a.caminho, 7) == b"flatpak":
@@ -553,13 +599,13 @@ def instalar(a, plano):
         raise Falha(plano.bloqueio or a.impede or "Este arquivo não pode ser instalado.")
     if not os.path.isfile(a.caminho) or somar(a.caminho) != a.soma:
         raise Falha("O arquivo mudou depois que você conferiu, então não foi instalado. Escolha de novo.")
+    if a.tipo == APPIMAGE:
+        return guardar_appimage(a, plano if plano.destino else simular(a))
     agora = simular(a)
     if agora.bloqueio:
         raise Falha(agora.bloqueio)
     if set(agora.saem) - set(plano.saem) or set(agora.entram) - set(plano.entram) - set(plano.mudam):
         raise Falha("O que seria instalado mudou desde que você conferiu. Escolha o arquivo de novo para ver a lista certa.")
-    if a.tipo == APPIMAGE:
-        return guardar_appimage(a)
     if a.tipo == FLATPAK:
         return instalar_flatpak(a)
     roteiro = INSTALAR_SOLTO if a.tipo == SNAP and a.solto else INSTALAR_TIRANDO if a.tipo == DEB and agora.saem else INSTALAR[a.tipo]
@@ -670,10 +716,10 @@ def instalar_flatpak(a):
 
 # ----- AppImage: guardar no lugar certo e pôr no menu -----
 
-def lugar_do_appimage(a):
+def lugar_do_appimage(a, pasta=None):
     # Sinais como $ e % confundem o menu de vários sistemas.
     nome = re.sub(r"[^\w .+()-]", "_", os.path.basename(a.caminho)).lstrip(".- ") or "programa"
-    return os.path.join(os.path.expanduser("~/AppImages"), nome if nome.lower().endswith(".appimage") else nome + ".AppImage")
+    return os.path.join(os.path.realpath(pasta or os.path.expanduser("~/AppImages")), nome if nome.lower().endswith(".appimage") else nome + ".AppImage")
 
 
 def _de_dentro_do_appimage(programa, pasta):
@@ -700,26 +746,98 @@ def pasta_dos_icones():
     return appimage.da_conta("faxina", "icones")
 
 
-def guardar_appimage(a):
-    destino = lugar_do_appimage(a)
-    os.makedirs(os.path.dirname(destino), exist_ok=True)
-    if shutil.disk_usage(os.path.dirname(destino)).free < a.tamanho * 1.1 + 100 * 10**6:
-        raise Falha("Falta espaço no disco.")
-    novo, no_lugar = destino + ".novo", os.path.realpath(destino) == a.caminho
+_AT_FDCWD = -100
+_RENAME_NOREPLACE = 1
+_LIBC = None
+
+
+def _renameat2_sem_trocar(origem, destino):
+    """Move sem sobrescrever nem duplicar espaço em volumes sem link físico (ex.: exFAT/vfat)."""
+    global _LIBC
+    if _LIBC is None:
+        _LIBC = ctypes.CDLL("libc.so.6", use_errno=True)
+        _LIBC.renameat2.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+        _LIBC.renameat2.restype = ctypes.c_int
+    if _LIBC.renameat2(_AT_FDCWD, os.fsencode(origem), _AT_FDCWD, os.fsencode(destino), _RENAME_NOREPLACE) != 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err), origem, None, destino)
+
+
+def _garantir_executavel(caminho):
     try:
-        shutil.copyfile(a.caminho, novo)
-        if somar(novo) != a.soma:
-            raise Falha("O arquivo mudou no meio do caminho, então não foi guardado.")
-        os.chmod(novo, 0o755)
-        os.replace(novo, destino)
+        os.chmod(caminho, 0o755)
     except OSError as e:
-        raise Falha(f"Não deu para guardar em {os.path.dirname(destino)}.") from e
-    finally:
-        if os.path.exists(novo):
-            os.unlink(novo)
+        if e.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS) or not os.access(caminho, os.X_OK):
+            raise
+
+
+def _mesmo_volume(destino, volume):
+    try:
+        return limpeza.referencia_volume(destino) == volume and os.path.isfile(destino)
+    except OSError:
+        return False
+
+
+def guardar_appimage(a, plano=None):
+    plano = plano or simular(a)
+    if plano.bloqueio:
+        raise Falha(plano.bloqueio)
+    destino = plano.destino
+    nome = os.path.basename(destino)
+    no_lugar = os.path.realpath(destino) == a.caminho
+    try:
+        with limpeza.pasta_no_volume(os.path.dirname(destino), plano.volume) as pasta:
+            alvo = os.path.join(pasta, nome)
+            atual = somar(alvo) if os.path.isfile(alvo) and not os.path.islink(alvo) else None
+            esperado = a.soma if no_lugar else plano.anterior
+            if atual != esperado or (atual is None and os.path.lexists(alvo)):
+                raise Falha("Já existe outro arquivo no destino. Confira a pasta de novo.")
+            with tempfile.TemporaryDirectory(prefix=".faxina-", dir=pasta) as temporaria:
+                novo = os.path.join(temporaria, "appimage")
+                shutil.copyfile(a.caminho, novo)
+                if somar(novo) != a.soma:
+                    raise Falha("O arquivo mudou no meio do caminho, então não foi guardado.")
+                _garantir_executavel(novo)
+                if limpeza.referencia_volume(destino) != plano.volume:
+                    raise Falha("O disco mudou. Conecte o disco original e tente de novo.")
+                anterior = somar(alvo) if os.path.isfile(alvo) and not os.path.islink(alvo) else None
+                if anterior != esperado or (anterior is None and os.path.lexists(alvo)):
+                    raise Falha("O arquivo no destino mudou. Confira a pasta de novo.")
+                if anterior is not None:
+                    os.replace(novo, alvo)
+                else:
+                    try:
+                        os.link(novo, alvo)
+                    except OSError as e:
+                        if e.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS):
+                            raise
+                        # Alguns volumes removíveis (exFAT/vfat) não suportam links físicos.
+                        try:
+                            _renameat2_sem_trocar(novo, alvo)
+                        except FileExistsError as existe:
+                            raise Falha("Já existe outro arquivo no destino. Confira a pasta de novo.") from existe
+                        except OSError as e2:
+                            if e2.errno not in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
+                                raise
+                            with open(novo, "rb") as origem, open(alvo, "xb") as saida:
+                                try:
+                                    shutil.copyfileobj(origem, saida)
+                                    _garantir_executavel(alvo)
+                                except OSError:
+                                    with suppress(OSError):
+                                        os.unlink(alvo)
+                                    raise
+    except OSError as e:
+        raise Falha(f"Não deu para guardar em {os.path.dirname(destino)}. Confira o disco e o espaço livre.") from e
+    if not _mesmo_volume(destino, plano.volume):
+        raise Falha("O disco saiu antes de criar o atalho. Conecte o disco e tente de novo.")
     with tempfile.TemporaryDirectory(prefix="faxina-") as pasta:
         d, icone = _de_dentro_do_appimage(destino, pasta)
+        if not _mesmo_volume(destino, plano.volume):
+            raise Falha("O disco saiu antes de criar o atalho. Conecte o disco e tente de novo.")
         apelido = "faxina-" + re.sub(r"[^A-Za-z0-9]+", "-", os.path.basename(destino).removesuffix(".AppImage")).strip("-").lower()
+        if os.path.dirname(destino) != os.path.realpath(os.path.expanduser("~/AppImages")):
+            apelido += "-" + hashlib.sha256(os.fsencode(destino)).hexdigest()[:12]
         guardado = ""
         if icone:
             final = ".svg" if _comeco(icone, 1) == b"<" else ".png"
@@ -727,7 +845,7 @@ def guardar_appimage(a):
             os.makedirs(pasta_dos_icones(), exist_ok=True)
             shutil.copyfile(icone, guardado)
     limpo = {k: re.sub(r"[\r\n]", " ", v) for k, v in d.items()}
-    linhas = ["[Desktop Entry]", "Type=Application", f"Name={limpo.get('Name') or a.nome}", appimage.linha_exec(destino) + (" %U" if "%" in d.get("Exec", "") else ""),
+    linhas = ["[Desktop Entry]", "Type=Application", "X-Faxina-AppImage=true", f"Name={limpo.get('Name') or a.nome}", appimage.linha_exec(destino) + (" %U" if "%" in d.get("Exec", "") else ""),
               f"Icon={guardado or 'application-x-executable'}", *(f"{k}={limpo[k]}" for k in ("Comment", "Categories", "StartupWMClass", "MimeType", "Terminal") if limpo.get(k))]
     atalho = appimage.da_conta("applications", apelido + ".desktop")
     os.makedirs(os.path.dirname(atalho), exist_ok=True)
@@ -735,7 +853,8 @@ def guardar_appimage(a):
         arq.write("\n".join(linhas) + "\n")
     os.replace(atalho + ".novo", atalho)
     # Mudou de pasta: deixar dois iguais confundiria. O que veio de um .zip continua dentro dele.
-    if not no_lugar and not a.veio_de and somar(a.caminho) == somar(destino):
+    if (not no_lugar and not a.veio_de and os.path.dirname(destino) == os.path.realpath(os.path.expanduser("~/AppImages"))
+            and somar(a.caminho) == somar(destino)):
         try:
             os.unlink(a.caminho)
         except OSError:

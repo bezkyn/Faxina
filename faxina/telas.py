@@ -110,7 +110,7 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
             apagar.set_label("Nada selecionado")
             apagar.set_sensitive(False)
         else:
-            resumo_txt = (f"Libera {tamanho(total_bytes)}. Abra cada categoria para ajustar os itens."
+            resumo_txt = (f"Pode liberar até {tamanho(total_bytes)}. Abra cada categoria para ajustar os itens."
                           if total_bytes else "Abra cada categoria para ajustar os itens.")
             resumo_lbl.set_label(resumo_txt)
             apagar.set_label(f"Apagar {tamanho(total_bytes)}" if total_bytes else "Apagar selecionados")
@@ -124,7 +124,7 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
         etiqueta = texto(valor, "apoio", "numero")
         grupo.add_suffix(etiqueta)
         etiquetas_grupo.append(etiqueta)
-        estados.append([True] * len(itens))
+        estados.append([not selecionavel or e_atomico or i < MOSTRAR for i in range(len(itens))])
         grupo_caixas_itens = []
         if selecionavel:
             caixa_g = Gtk.CheckButton(active=True, valign=Gtk.Align.CENTER,
@@ -147,51 +147,70 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
             caixa_g.connect("toggled", ao_alternar_grupo)
             grupo.add_suffix(caixa_g)
             caixas_grupo.append(caixa_g)
-        for i_idx, (titulo, detalhe, quanto) in enumerate(itens[:MOSTRAR]):
-            linha = Adw.ActionRow(title=esc(titulo), subtitle=esc(detalhe), subtitle_selectable=True)
-            linha.add_suffix(texto(quanto, "apoio", "numero"))
-            if selecionavel and not e_atomico:
-                caixa_i = Gtk.CheckButton(active=True, valign=Gtk.Align.CENTER)
+        def mostrar_itens(inicio, fim, g_idx=n, itens=itens, grupo=grupo, e_atomico=e_atomico, checks=grupo_caixas_itens):
+            for i_idx in range(inicio, fim):
+                titulo, detalhe, quanto = itens[i_idx]
+                linha = Adw.ActionRow(title=esc(titulo), subtitle=esc(detalhe), subtitle_selectable=True)
+                linha.add_suffix(texto(quanto, "apoio", "numero"))
+                if selecionavel and not e_atomico:
+                    caixa_i = Gtk.CheckButton(active=estados[g_idx][i_idx], valign=Gtk.Align.CENTER)
 
-                def ao_alternar_item(botao, g_idx=n, idx=i_idx):
-                    if atualizando[0]:
-                        return
-                    estados[g_idx][idx] = botao.get_active()
-                    atualizar_totais()
-                caixa_i.connect("toggled", ao_alternar_item)
-                linha.add_suffix(caixa_i)
-                linha.set_activatable_widget(caixa_i)
-                grupo_caixas_itens.append(caixa_i)
-            grupo.add_row(linha)
+                    def ao_alternar_item(botao, g_idx=g_idx, idx=i_idx):
+                        if atualizando[0]:
+                            return
+                        estados[g_idx][idx] = botao.get_active()
+                        atualizar_totais()
+                    caixa_i.connect("toggled", ao_alternar_item)
+                    linha.add_suffix(caixa_i)
+                    linha.set_activatable_widget(caixa_i)
+                    checks.append(caixa_i)
+                grupo.add_row(linha)
+        mostrar_itens(0, min(MOSTRAR, len(itens)))
         caixas_itens.append(grupo_caixas_itens)
         if len(itens) > MOSTRAR:
             extra_qtd = len(itens) - MOSTRAR
             if selecionavel and not e_atomico:
                 linha_extra = Adw.ActionRow(
                     title=f"E mais {extra_qtd} menores",
-                    subtitle="Inclui ou retira estes itens juntos",
+                    subtitle="Ficam de fora até você marcar. Use Ver mais para conferir.",
                 )
                 caixa_extra = Gtk.CheckButton(
-                    active=True,
+                    active=False,
                     valign=Gtk.Align.CENTER,
                     tooltip_text="Incluir ou retirar os itens excedentes desta categoria",
                 )
 
-                def ao_alternar_extra(botao, g_idx=n):
+                def ao_alternar_extra(botao, g_idx=n, grupo_checks=grupo_caixas_itens):
                     if atualizando[0]:
                         return
                     ativo = botao.get_active()
-                    for idx in range(MOSTRAR, len(estados[g_idx])):
+                    for idx in range(len(grupo_checks), len(estados[g_idx])):
                         estados[g_idx][idx] = ativo
                     atualizar_totais()
                 caixa_extra.connect("toggled", ao_alternar_extra)
                 linha_extra.add_suffix(caixa_extra)
-                linha_extra.set_activatable_widget(caixa_extra)
                 grupo.add_row(linha_extra)
                 caixas_extra.append(caixa_extra)
             else:
-                grupo.add_row(Adw.ActionRow(title=f"E mais {extra_qtd} menores"))
+                linha_extra = Adw.ActionRow(title=f"E mais {extra_qtd} menores")
+                grupo.add_row(linha_extra)
                 caixas_extra.append(None)
+            ver = Gtk.Button(label="Ver mais", valign=Gtk.Align.CENTER, css_classes=["flat"])
+            linha_extra.add_suffix(ver)
+
+            def ver_mais(_, g_idx=n, grupo=grupo, linha=linha_extra, mostrar=mostrar_itens, cursor=[MOSTRAR], total=len(itens)):
+                grupo.remove(linha)
+                fim = min(cursor[0] + MOSTRAR, total)
+                mostrar(cursor[0], fim)
+                cursor[0] = fim
+                if fim < total:
+                    linha.set_title(f"E mais {total - fim} menores")
+                    grupo.add_row(linha)
+                else:
+                    caixas_extra[g_idx] = None
+                atualizar_totais()
+
+            ver.connect("clicked", ver_mais)
         else:
             caixas_extra.append(None)
         corpo.append(grupo)
@@ -231,6 +250,17 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
     botoes.append(apagar)
     pe.append(botoes)
     tela.add_bottom_bar(pe)
+    foco_anterior = janela.get_focus() if hasattr(janela, "get_focus") else None
+
+    def restaurar_foco(*_):
+        if foco_anterior is None or not hasattr(foco_anterior, "grab_focus"):
+            return
+        if (not hasattr(foco_anterior, "get_visible") or foco_anterior.get_visible()) and (
+                not hasattr(foco_anterior, "get_sensitive") or foco_anterior.get_sensitive()):
+            foco_anterior.grab_focus()
+
+    if hasattr(dialogo, "connect"):
+        dialogo.connect("closed", restaurar_foco)
     dialogo.set_child(tela)
     dialogo.set_focus(cancelar)
     if selecionavel:
@@ -260,8 +290,10 @@ class Limpeza(Adw.Bin):
         topo = coluna(6, margin_top=10)
         self.total = texto("…", "total", "numero")
         self.resumo = texto("Calculando", "apoio")
+        self.contribuicao = texto("", "apoio", "menor", wrap=True, justify=Gtk.Justification.CENTER, visible=False)
         topo.append(self.total)
         topo.append(self.resumo)
+        topo.append(self.contribuicao)
         atalhos_sel = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER, margin_top=4)
         btn_padrao = Gtk.Button(label="Padrão", css_classes=["filtro"], tooltip_text="Marcar apenas as categorias recomendadas")
         btn_padrao.connect("clicked", lambda *_: self.aplicar_selecao(padrao=True))
@@ -309,7 +341,7 @@ class Limpeza(Adw.Bin):
         tudo.append(secao)
 
         pe = coluna(12, halign=Gtk.Align.CENTER)
-        self.botao = Gtk.Button(label="Limpar selecionados", css_classes=["principal", "redondo"], halign=Gtk.Align.CENTER,
+        self.botao = Gtk.Button(label="Revisar limpeza", css_classes=["principal", "redondo"], halign=Gtk.Align.CENTER,
                                 sensitive=False)
         self.botao.connect("clicked", lambda *_: self.confirmar())
         pe.append(self.botao)
@@ -406,6 +438,19 @@ class Limpeza(Adw.Bin):
     def escolhidas(self):
         return [c for c in limpeza.categorias() if self.linhas[c.id].get_visible() and self.caixas[c.id].get_active()]
 
+    @staticmethod
+    def _resumo_contribuicao(escolhidas, tamanhos):
+        com_peso = sorted(((c, tamanhos[c.id]) for c in escolhidas if tamanhos.get(c.id, 0) > 0),
+                          key=lambda par: -par[1])
+        if not com_peso:
+            return ""
+        limite = 3 if len(com_peso) <= 3 else 2
+        partes = [f"{c.nome} ({tamanho(n)})" for c, n in com_peso[:limite]]
+        texto_base = " · ".join(partes)
+        if len(com_peso) > limite:
+            texto_base += f" e mais {len(com_peso) - limite}"
+        return f"Maior parte: {texto_base}" if len(com_peso) > 1 else texto_base
+
     def somar(self):
         if not self.tamanhos:
             return
@@ -416,6 +461,10 @@ class Limpeza(Adw.Bin):
         n = len(escolhidas)
         self.resumo.set_label("Nada selecionado" if not n else "1 categoria selecionada" if n == 1
                               else f"{n} categorias selecionadas")
+        if hasattr(self, "contribuicao"):
+            detalhe = self._resumo_contribuicao(escolhidas, self.tamanhos)
+            self.contribuicao.set_label(detalhe)
+            self.contribuicao.set_visible(bool(detalhe))
         self.botao.set_sensitive(tem_algo and not self.janela.ocupado)
 
     def confirmar(self):
@@ -432,7 +481,20 @@ class Limpeza(Adw.Bin):
             return [(c, limpeza.itens(c.id)) for c in escolhidas]
         em_segundo_plano(juntar, lambda grupos, erro: self.revisar(grupos, erro, ficam))
 
-    def revisar(self, grupos, erro, ficam=()):
+    def revisar_disco(self, disco, depois):
+        if self.janela.ocupado:
+            return
+        self.janela.esperar(True)
+        categoria = next(c for c in limpeza.CATEGORIAS if c.id == "externa")
+
+        def juntar():
+            if os.stat(disco.pasta).st_dev != disco.aparelho:
+                raise OSError("O disco mudou. Abra Outros discos e escolha de novo.")
+            return [(categoria, limpeza.itens_lixeira_externa(disco.pasta))]
+
+        em_segundo_plano(juntar, lambda grupos, erro: self.revisar(grupos, erro, disco=disco.pasta, depois=depois))
+
+    def revisar(self, grupos, erro, ficam=(), *, disco=None, depois=None):
         """Mostra item por item o que vai ser apagado, antes de apagar."""
         self.janela.esperar(False)
         if erro:
@@ -440,10 +502,12 @@ class Limpeza(Adw.Bin):
             return
         grupos = [(c, itens) for c, itens in grupos if itens]
         if not grupos:
-            self.janela.avisar("Nada para apagar.")
+            self.janela.avisar("A lixeira deste disco está vazia ou indisponível." if disco else "Nada para apagar.")
             return
         soma = sum(i.tamanho for _, itens in grupos for i in itens)
         aviso = "Não dá para desfazer."
+        if disco:
+            aviso = f"Lixeira em {disco}. " + aviso
         if any(c.id == "cache" for c, _ in grupos):
             aviso += " Feche os outros aplicativos antes de limpar o cache."
         partes = []
@@ -464,14 +528,22 @@ class Limpeza(Adw.Bin):
                 c.id: sel.get(idx, ()) if isinstance(sel, dict) else ()
                 for idx, (c, _) in enumerate(grupos)
             }) if isinstance(sel, dict) else []
-        resumo_inicial = (f"Libera {tamanho(soma)}. Abra cada categoria para ajustar os itens."
+        resumo_inicial = (f"Pode liberar até {tamanho(soma)}. Abra cada categoria para ajustar os itens."
                           if soma else "Abra cada categoria para ajustar os itens.")
         rotulo_inicial = f"Apagar {tamanho(soma)}" if soma else "Apagar selecionados"
+
+        def confirmar(sel):
+            if f := filtrar(sel):
+                if disco:
+                    self.janela.abrir("limpeza")
+                opcoes = {"depois": depois} if disco else {}
+                self.limpar(f, sum(i.tamanho for _, its in f for i in its), antes_por_cat, **opcoes)
+
         return janela_de_revisao(
             self.janela, resumo_inicial, partes, aviso,
             rotulo_inicial, lambda: None,
             selecionavel=True, tamanhos=tamanhos_grupos, atomicos=atomicos, rotulos_grupo=rotulos_grupo,
-            ao_confirmar=lambda sel: (f := filtrar(sel)) and self.limpar(f, sum(i.tamanho for _, its in f for i in its), antes_por_cat),
+            ao_confirmar=confirmar,
             ficam=[(i.nome, f"{i.detalhe}\n{i.local}", fontes.tamanho_legivel(i.tamanho)) for i in ficam])
 
     def varrer(self, grupos):
@@ -484,7 +556,8 @@ class Limpeza(Adw.Bin):
         self.pilha.set_visible_child_name("faxina")
         self.vassoura.ligar()
 
-    def limpar(self, grupos, antes, antes_por_cat=None):
+    def limpar(self, grupos, antes, antes_por_cat=None, *, depois=None):
+        apagados = []
         selecionado_por_cat = {c.id: sum(i.tamanho for i in itens) for c, itens in grupos}
         self.janela.trabalhar(True)
         self.varrer(grupos)
@@ -514,7 +587,9 @@ class Limpeza(Adw.Bin):
                     if livre and not isinstance(erro, (fontes.Cancelado, limpeza.NadaApagado)):
                         self.janela.registrar(historico.LIMPEZA, f"Liberou {tamanho(livre)}", ", ".join(saiu))
                     return
-                if antes_por_cat:
+                if depois:
+                    livre = sum(i.tamanho for i in apagados)
+                elif antes_por_cat:
                     if restaram:
                         livre = sum(
                             max(0, sum(i.tamanho for i in itens if not any(os.path.lexists(p) for p in i.caminhos)) if any(i.caminhos for i in itens) else 0)
@@ -527,19 +602,27 @@ class Limpeza(Adw.Bin):
                         )
                 else:
                     livre = max(0, antes - sum(tamanhos[c.id] for c, _ in grupos))
-                sobra = " Alguns itens em uso ficaram." if restaram else ""
-                resumo_fim = f"{tamanho(livre)} liberados"
+                sobra = " Alguns itens mudaram ou não puderam ser apagados." if restaram else ""
+                resumo_fim = f"{tamanho(livre)} liberados" if livre else "Limpeza concluída"
                 self.fazendo.set_label(resumo_fim)
-                self.oque.set_label("Tudo limpinho!" if not restaram else "Quase tudo limpo. Alguns itens em uso ficaram.")
+                self.oque.set_label("Tudo limpinho!" if not restaram else "Alguns itens ficaram.")
                 if livre:
                     self.janela.registrar(historico.LIMPEZA, f"Liberou {tamanho(livre)}", ", ".join(c.nome for c, _ in grupos))
 
-                def depois():
+                def avisar():
                     self.janela.avisar(f"{resumo_fim}.{sobra}")
-                    self.oferecer_lembrete()
-                voltar(depois)
-            self.carregar(contar, falhou=voltar)
-        em_segundo_plano(lambda: limpeza.limpar({c.id: itens for c, itens in grupos}), pronto)
+                    if depois:
+                        depois()
+                    else:
+                        self.oferecer_lembrete()
+                voltar(avisar)
+            if depois and not erro:
+                contar({})
+                self.carregar()
+            else:
+                self.carregar(contar, falhou=voltar)
+        escolhidos = {c.id: itens for c, itens in grupos}
+        em_segundo_plano(lambda: limpeza.limpar(escolhidos, apagados=apagados) if depois else limpeza.limpar(escolhidos), pronto)
 
     def oferecer_lembrete(self):
         """Pergunta uma vez só, depois da primeira limpeza."""

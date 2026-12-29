@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Testes da lógica. Nenhum deles remove nada do sistema."""
 
+import errno
 import hashlib
 import http.server
 import json
@@ -1299,6 +1300,22 @@ class Backups(unittest.TestCase):
         m.start()
         self.addCleanup(m.stop)
 
+    def test_copia_de_appimage_permanece_se_volume_muda(self):
+        app = f.App(f.APPIMAGE, self.t + "/ssd/Editor.AppImage", "Editor")
+        gravar(app.id, b"\x7fELF" + b"\0"*4 + b"AI\x02")
+        pasta = self.t + "/copias"
+        os.mkdir(pasta)
+        dados = backups.criar_appimage(app, pasta)
+        dados["somas"] = {n: backups.sha256(os.path.join(pasta, n)) for n in os.listdir(pasta)}
+        backup = backups.Backup(pasta, app, 0, "", 11, dados)
+        os.unlink(app.id)
+        original = next(iter(dados["volumes"].values()))
+        with mock.patch.object(limpeza, "referencia_volume", return_value={**original, "fs": original["fs"] + 1}):
+            with self.assertRaisesRegex(f.Falha, "backup continua guardado"):
+                backups.restaurar(backup)
+        self.assertFalse(os.path.exists(app.id))
+        self.assertTrue(os.path.isdir(pasta))
+
     def test_appimage_vai_e_volta(self):
         gravar(self.t + "/AppImages/a.AppImage", "programa")
         gravar(self.t + "/menu/a.desktop", "atalho")
@@ -1557,6 +1574,74 @@ class Instalador(unittest.TestCase):
         self.assertEqual(r.call_args[0][0][-2:], [a.caminho, a.soma])
         gravar(a.caminho, b"!<arch>\ndebian-binary   outro")
         self.assertRaisesRegex(f.Falha, "mudou depois que você conferiu", instalador.instalar, a, visto)
+
+    def test_appimage_escolhe_pasta_e_recusa_destino_que_mudou(self):
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_DATA_HOME=self.t + "/data"):
+            origem = self.t + "/Downloads/editor.AppImage"
+            dados = b"\x7fELF" + b"\0" * 4 + b"AI\x02"
+            gravar(origem, dados)
+            a = instalador.Arquivo(origem, tipo=f.APPIMAGE, nome="Editor", tamanho=len(dados), soma=instalador.somar(origem))
+            pasta = self.t + "/Outro disco/Programas"
+            plano = instalador.simular(a, pasta=pasta)
+            self.assertEqual(plano.destino, pasta + "/editor.AppImage")
+            self.assertFalse(plano.bloqueio)
+            with mock.patch.object(instalador, "_de_dentro_do_appimage", return_value=({}, "")):
+                app = instalador.instalar(a, plano)
+                self.assertEqual(app.id, plano.destino)
+                self.assertTrue(app.atalhos)
+                self.assertTrue(os.path.isfile(origem))
+                self.assertTrue(os.path.isfile(plano.destino))
+                self.assertRaises(f.Falha, instalador.instalar, a, plano)
+
+    def test_appimage_em_volume_sem_link_fisico_nao_duplica_copia_e_limpa_falhas(self):
+        with mock.patch.dict(os.environ, HOME=self.t, XDG_DATA_HOME=self.t + "/data"):
+            origem = self.t + "/Downloads/jogo.AppImage"
+            dados = b"\x7fELF" + b"\0" * 4 + b"AI\x02" + b"0" * 4096
+            gravar(origem, dados)
+            a = instalador.Arquivo(origem, tipo=f.APPIMAGE, nome="Jogo", tamanho=len(dados), soma=instalador.somar(origem))
+            pasta = self.t + "/Removivel/Apps"
+            plano = instalador.simular(a, pasta=pasta)
+            self.assertFalse(plano.bloqueio)
+
+            # Volume que recusa link físico (como exFAT/vfat) e chmod (EPERM com +x já ativo):
+            # usa renameat2(RENAME_NOREPLACE) sem copiar duas vezes.
+            with mock.patch.object(instalador.os, "link", side_effect=PermissionError(errno.EPERM, "sem link")), \
+                    mock.patch.object(instalador.os, "chmod", side_effect=PermissionError(errno.EPERM, "sem chmod")), \
+                    mock.patch.object(instalador.os, "access", return_value=True), \
+                    mock.patch.object(instalador.shutil, "copyfileobj", side_effect=AssertionError("não deve duplicar cópia")), \
+                    mock.patch.object(instalador, "_de_dentro_do_appimage", return_value=({}, "")):
+                app = instalador.instalar(a, plano)
+                self.assertEqual(app.id, plano.destino)
+                self.assertTrue(os.path.isfile(origem))
+                self.assertEqual(os.listdir(pasta), ["jogo.AppImage"])
+
+            # Se renameat2 também não existir e faltar espaço no fallback, não sobra parcial nem atalho.
+            pasta2 = self.t + "/Removivel2/Apps"
+            plano2 = instalador.simular(a, pasta=pasta2)
+            with mock.patch.object(instalador.os, "link", side_effect=OSError(errno.EOPNOTSUPP, "sem link")), \
+                    mock.patch.object(instalador, "_renameat2_sem_trocar", side_effect=OSError(errno.EINVAL, "sem noreplace")), \
+                    mock.patch.object(instalador.shutil, "copyfileobj", side_effect=OSError(errno.ENOSPC, "sem espaço")):
+                self.assertRaisesRegex(f.Falha, "Não deu para guardar", instalador.instalar, a, plano2)
+            self.assertTrue(os.path.isfile(origem))
+            self.assertEqual(os.listdir(pasta2), [])
+            atalhos_pasta2 = [c for c in os.listdir(self.t + "/data/applications") if "jogo" in c]
+            self.assertEqual(len(atalhos_pasta2), 1)  # só o da primeira instalação bem-sucedida
+
+            # Volume noexec ou somente leitura bloqueia já na simulação.
+            stat_real = os.statvfs(self.t)
+            for flag in (os.ST_NOEXEC, os.ST_RDONLY):
+                falso = mock.Mock(f_bavail=stat_real.f_bavail, f_frsize=stat_real.f_frsize, f_flag=stat_real.f_flag | flag)
+                with mock.patch.object(instalador.os, "statvfs", return_value=falso):
+                    self.assertIn("gravar e abrir programas", instalador.simular(a, pasta=pasta2).bloqueio)
+
+            # Desconexão durante a extração do ícone não deixa atalho órfão.
+            pasta3 = self.t + "/Removivel3/Apps"
+            plano3 = instalador.simular(a, pasta=pasta3)
+            with mock.patch.object(instalador, "_de_dentro_do_appimage", return_value=({"Name": "Jogo"}, "")), \
+                    mock.patch.object(instalador, "_mesmo_volume", side_effect=[True, False]):
+                self.assertRaisesRegex(f.Falha, "saiu antes de criar o atalho", instalador.instalar, a, plano3)
+            self.assertTrue(os.path.isfile(origem))
+            self.assertEqual(len([c for c in os.listdir(self.t + "/data/applications") if "jogo" in c]), 1)
 
     def test_appimage_vai_para_o_lugar_e_para_o_menu(self):
         """Um programa de mentira que sabe extrair, como os de verdade."""
@@ -2034,13 +2119,17 @@ class Confirmacao(unittest.TestCase):
             with open(os.path.join(raiz, nome), encoding="utf-8") as arq:
                 return arq.read()
         for nome, chamada, guarda in (("tela_espaco.py", "self.apagar(itens, depois)", "self.janela.perguntar("), ("tela_instalar.py", "self.instalar(a, plano)", "self.cabeca("), ("tela_repetidos.py", "self.mandar(escolhidas)", "self.janela.perguntar("),
-                                      ("tela_triturador.py", "self.triturar(plano, quantos_)", "janela_de_revisao("), ("telas.py", "self.limpar(f, sum(i.tamanho for _, its in f for i in its), antes_por_cat)", "janela_de_revisao("),
+                                      ("tela_triturador.py", "self.triturar(plano, quantos_)", "janela_de_revisao("),
                                       ("telas.py", "self.apagar_backup(b)", "self.janela.perguntar(")):
             s = ler(nome)
             self.assertEqual(s.count(chamada), 1, chamada)
             antes = s[:s.index(chamada)]
             self.assertIn(guarda, antes[antes.rindex("    def "):], chamada)
-        self.assertEqual(ler("telas.py").count("self.limpar("), 1)
+        telas_txt = ler("telas.py")
+        self.assertEqual(telas_txt.count("self.limpar("), 1)
+        revisao = telas_txt.split("    def revisar(self, grupos", 1)[1].split("    def varrer(", 1)[0]
+        self.assertLess(revisao.index("def confirmar(sel):"), revisao.index("self.limpar("))
+        self.assertIn("ao_confirmar=confirmar", revisao)
         for nome in os.listdir(raiz):
             if nome.startswith("tela") and nome.endswith(".py"):
                 self.assertNotIn("para_lixeira(", ler(nome), nome)
@@ -2054,8 +2143,18 @@ class Espaco(unittest.TestCase):
                 mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(total=100, used=40, free=60)), \
                 mock.patch.object(os, "scandir", side_effect=AssertionError):
             stat.return_value.st_dev = 5
-            self.assertCountEqual(espaco.discos(), [espaco.Disco("/mnt/dados", 5, False, 100, 40, 60),
+            self.assertCountEqual(espaco.discos(), [espaco.Disco("/mnt/dados", 5, False, 100, 40, 60,
+                                                                 (espaco.Disco("/mnt/dados/fotos", 5, False, 100, 40, 60),)),
                                                      espaco.Disco("/media/dvd", 5, True, 100, 40, 60)])
+
+    def test_mostra_raiz_customizada_e_prefere_montagem_gravavel(self):
+        montados = [("/dev/sda", "/jogos", False), ("/dev/sdb", "/mnt/a", True), ("/dev/sdb", "/mnt/b", False)]
+        with mock.patch.object(limpeza, "montagens", return_value=montados), mock.patch.object(os, "stat") as stat, \
+                mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(total=100, used=40, free=60)):
+            stat.return_value.st_dev = 5
+            volumes = {d.pasta: d for d in espaco.discos()}
+            self.assertEqual(set(volumes), {"/jogos", "/mnt/b"})
+            self.assertEqual(volumes["/mnt/b"].outras_montagens[0].pasta, "/mnt/a")
 
     def test_analise_de_disco_isolada(self):
         with tempfile.TemporaryDirectory() as t:
@@ -2064,16 +2163,32 @@ class Espaco(unittest.TestCase):
             gravar(t + "/Jogos/rede/midia", os.urandom(4096))
             os.symlink(t, t + "/Jogos/link")
             os.link(t + "/Jogos/jogo", t + "/Jogos/hardlink")
+            gravar(t + "/raiz.bin", os.urandom(8192))
             disco = espaco.Disco(t, os.stat(t).st_dev, True, 100000, 40000, 60000)
             montadas = [("/dev/sda", t, True), ("servidor:/p", t + "/Jogos/rede", True)]
             with mock.patch.object(limpeza, "montagens", return_value=montadas), mock.patch.object(espaco, "GRANDE", 1):
                 r = espaco.analisar_disco(disco)
-                self.assertEqual(len(r.grandes), 1)
+                self.assertEqual(len(r.grandes), 2)
                 self.assertTrue(os.path.samefile(r.grandes[0].caminho, t + "/Jogos/jogo"))
+                self.assertEqual(r.arquivos_na_raiz, os.stat(t + "/raiz.bin").st_blocks * 512)
                 self.assertEqual([p[0] for p in r.pastas], ["Jogos"])
                 self.assertRaises(InterruptedError, espaco.analisar_disco, disco, lambda: True)
                 montadas.clear()
                 self.assertRaises(OSError, espaco.analisar_disco, disco)
+
+    def test_disco_limita_a_lista_aos_maiores_e_cancela_dentro_da_pasta(self):
+        with tempfile.TemporaryDirectory() as t:
+            for i in range(120):
+                gravar(f"{t}/Dados/{i:03}", b"x" * (4096 * (1 + i)))
+            disco = espaco.Disco(t, os.stat(t).st_dev, False, 10**9, 10**8, 9 * 10**8)
+            chamadas = iter(range(200))
+            with mock.patch.object(limpeza, "montagens", return_value=[("/dev/sda", t, False)]), \
+                    mock.patch.object(espaco, "GRANDE", 1):
+                r = espaco.analisar_disco(disco)
+                self.assertEqual(len(r.grandes), 100)
+                self.assertEqual(os.path.basename(r.grandes[0].caminho), "119")
+                self.assertEqual(os.path.basename(r.grandes[-1].caminho), "020")
+                self.assertRaises(InterruptedError, espaco.analisar_disco, disco, lambda: next(chamadas) >= 12)
 
     def test_retrato_e_esquecidos(self):
         with tempfile.TemporaryDirectory() as t:
@@ -2581,6 +2696,113 @@ class Rastros(ComPastaPropria):
             self.assertEqual(limpeza.limpar({"externa": [i]}), 0)
             self.assertEqual(limpeza.itens("externa"), [])
         self.assertTrue(os.path.exists(topo + "/.Trash-99999/files/de-outra-pessoa"))
+
+    def test_revisar_e_limpar_so_o_disco_escolhido(self):
+        a, b = self.t + "/disco a", self.t + "/disco b"
+        arquivo_a, arquivo_b = (f"{d}/.Trash-{os.getuid()}/files/pasta/exemplo" for d in (a, b))
+        gravar(arquivo_a, "a")
+        gravar(arquivo_b, "b")
+        with mock.patch.object(limpeza, "discos_externos", return_value=[a, b]):
+            i, = limpeza.itens_lixeira_externa(a)
+            apagados = []
+            self.assertEqual(limpeza.limpar({"externa": [i]}, apagados=apagados), 0)
+            self.assertEqual(apagados, [i])
+        self.assertFalse(os.path.exists(arquivo_a))
+        self.assertTrue(os.path.exists(arquivo_b))
+
+    def test_lixeira_externa_recusa_montagem_ou_arquivo_trocado(self):
+        topo = self.t + "/usb"
+        base = f"{topo}/.Trash-{os.getuid()}"
+        c, info = base + "/files/arquivo", base + "/info/arquivo.trashinfo"
+        gravar(c, "original")
+        gravar(info, "[Trash Info]\nPath=arquivo\n")
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            i, = limpeza.itens_lixeira_externa(topo)
+            identificar = limpeza._identidade_disco
+            with mock.patch.object(limpeza, "_identidade_disco", side_effect=lambda fd: (0, *identificar(fd)[1:])):
+                self.assertEqual(limpeza.limpar({"externa": [i]}), 1)
+            self.assertTrue(os.path.exists(c))
+            os.rename(c, c + ".velho")
+            gravar(c, "outro")
+            self.assertEqual(limpeza.limpar({"externa": [i]}), 1)
+        with open(c, encoding="utf-8") as arq:
+            self.assertEqual(arq.read(), "outro")
+        self.assertTrue(os.path.exists(info))
+
+    def test_lixeira_externa_preserva_pasta_quando_chega_arquivo_num_nivel_interno(self):
+        topo = self.t + "/usb"
+        pasta = f"{topo}/.Trash-{os.getuid()}/files/projeto/subpasta"
+        gravar(pasta + "/antigo", "estava na revisão")
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            i, = limpeza.itens_lixeira_externa(topo)
+            gravar(pasta + "/novo", "chegou depois")
+            self.assertEqual(limpeza.limpar({"externa": [i]}), 1)
+            self.assertTrue(os.path.exists(pasta + "/antigo"))
+            self.assertTrue(os.path.exists(pasta + "/novo"))
+            i, = limpeza.itens_lixeira_externa(topo)
+            self.assertEqual(limpeza.limpar({"externa": [i]}), 0)
+        self.assertFalse(os.path.exists(pasta))
+
+    def test_lixeira_externa_nao_promete_liberar_link_fisico(self):
+        topo = self.t + "/usb"
+        c = f"{topo}/.Trash-{os.getuid()}/files/link"
+        gravar(c, b"x" * 8192)
+        fora = topo + "/fica"
+        os.link(c, fora)
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            i, = limpeza.itens_lixeira_externa(topo)
+            self.assertEqual(i.tamanho, 0)
+            self.assertEqual(limpeza.limpar({"externa": [i]}), 0)
+        self.assertTrue(os.path.exists(fora))
+
+    def test_lixeira_externa_apaga_dois_links_fisicos_e_preserva_terceiro_e_mudanca_externa(self):
+        topo = self.t + "/usb"
+        lixeira = f"{topo}/.Trash-{os.getuid()}/files"
+        a, b = lixeira + "/a", lixeira + "/b"
+        terceiro = topo + "/fica"
+        gravar(a, b"x" * 4096)
+        os.link(a, b)
+        os.link(a, terceiro)
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            itens = limpeza.itens_lixeira_externa(topo)
+            self.assertEqual(len(itens), 2)
+            self.assertEqual(limpeza.limpar({"externa": itens}), 0)
+        self.assertFalse(os.path.exists(a))
+        self.assertFalse(os.path.exists(b))
+        self.assertTrue(os.path.exists(terceiro))
+
+        # Sem terceiro link (st_nlink cai de 2 para 1) e dentro de pastas distintas.
+        p1, p2 = lixeira + "/p1/x", lixeira + "/p2/y"
+        gravar(p1, b"y" * 4096)
+        os.makedirs(os.path.dirname(p2), exist_ok=True)
+        os.link(p1, p2)
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            itens = limpeza.itens_lixeira_externa(topo)
+            self.assertEqual(len(itens), 2)
+            self.assertEqual(limpeza.limpar({"externa": itens}), 0)
+        self.assertEqual(os.listdir(lixeira), [])
+
+        # Alteração externa (novo link físico após a revisão) continua recusada.
+        unico = lixeira + "/unico"
+        gravar(unico, b"z" * 4096)
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            item, = limpeza.itens_lixeira_externa(topo)
+            os.link(unico, topo + "/externo")
+            self.assertEqual(limpeza.limpar({"externa": [item]}), 1)
+        self.assertTrue(os.path.exists(unico))
+
+    def test_lixeira_externa_recusa_subpasta_trocada_por_link(self):
+        topo = self.t + "/usb"
+        base = f"{topo}/.Trash-{os.getuid()}"
+        gravar(base + "/files/pasta/arquivo", "lixeira")
+        gravar(self.t + "/fora/pasta/arquivo", "fora")
+        with mock.patch.object(limpeza, "discos_externos", return_value=[topo]):
+            i, = limpeza.itens_lixeira_externa(topo)
+            os.rename(base + "/files", base + "/antes")
+            os.symlink(self.t + "/fora", base + "/files")
+            self.assertEqual(limpeza.limpar({"externa": [i]}), 1)
+            self.assertEqual(limpeza.itens_lixeira_externa(topo), [])
+        self.assertTrue(os.path.exists(self.t + "/fora/pasta/arquivo"))
 
     def test_discos_externos(self):
         gravar(self.t + "/mounts", "/dev/sdb1 /media/ana/MEU\\040PEN vfat rw,nosuid 0 0\n/dev/sdc1 /media/ana/dvd iso9660 ro 0 0\n"
@@ -4261,6 +4483,21 @@ class SelecaoRevisao(unittest.TestCase):
         self.assertEqual(limpeza.filtrar_escolhidos(grupos, {"sobras": [True, 1], "cache": [False, 1]}),
                          [(cat_sobras, [i1, i2]), (cat_cache, [i2])])
 
+    def test_revisao_abre_excedentes_e_permite_desmarcar_um(self):
+        telas = _carregar_telas_com_stubs()
+        itens = [(str(i), "", "1 KB") for i in range(telas.MOSTRAR + 2)]
+        sel = []
+        dialogo = telas.janela_de_revisao(object(), "", [("icone", "Lixeira", "", "", itens)],
+                                          "", "", lambda: None, selecionavel=True, ao_confirmar=sel.append)
+        grupo = dialogo.child.content.children[1].children[0]
+        grupo.remove = grupo.rows.remove
+        grupo.rows[-1].suffixes[-1].emit("clicked")
+        self.assertEqual(grupo.rows[-1].props["title"], str(telas.MOSTRAR + 1))
+        self.assertFalse(grupo.rows[-1].suffixes[-1].get_active())
+        grupo.rows[-2].suffixes[-1].set_active(True)
+        dialogo.child.bottom_bar.children[1].children[-1].emit("clicked")
+        self.assertEqual(sel, [{0: set(range(telas.MOSTRAR + 1))}])
+
     def test_janela_revisao_excedentes_inconsistent_e_totais(self):
         telas = _carregar_telas_com_stubs()
         itens = [(f"item {i}", "", "1 MB") for i in range(205)]
@@ -4279,6 +4516,9 @@ class SelecaoRevisao(unittest.TestCase):
         linha_extra = grupo_row.rows[-1]
         self.assertEqual(linha_extra.props["title"], "E mais 5 menores")
         caixa_extra = linha_extra.suffixes[0]
+        self.assertFalse(caixa_extra.get_active())
+        self.assertEqual(apagar_btn.get_label(), "Apagar 200 MB")
+        caixa_extra.set_active(True)
 
         for row in grupo_row.rows[:telas.MOSTRAR]:
             row.suffixes[1].set_active(False)
@@ -4446,6 +4686,40 @@ class SelecaoRevisao(unittest.TestCase):
         self.assertEqual(avisos, ["50 MB liberados."])
         tela.fazendo.set_label.assert_called_with("50 MB liberados")
         self.assertEqual(registros[0][1], "Liberou 50 MB")
+
+        # Itens sem espaço atribuível (ex.: links físicos) não dizem "0 B liberados".
+        avisos.clear()
+        registros.clear()
+        item_zero = limpeza.Item("link", "", 0)
+        tela.carregar = lambda depois=None, falhou=None: depois({"cache": 0}) if depois else None
+        with mock.patch.object(telas, "em_segundo_plano", side_effect=lambda fn, cb: cb(fn(), None)), \
+                mock.patch.object(telas.limpeza, "limpar", return_value=0):
+            tela.limpar([(cat_cache, [item_zero])], 0, {"cache": 0})
+        self.assertEqual(avisos, ["Limpeza concluída."])
+        tela.fazendo.set_label.assert_called_with("Limpeza concluída")
+        self.assertEqual(registros, [])
+
+    def test_limpeza_resumo_contribuicao(self):
+        telas = _carregar_telas_com_stubs()
+        cats = [
+            mock.Mock(id="pacotes", nome="Pacotes baixados"),
+            mock.Mock(id="lixeira", nome="Lixeira"),
+            mock.Mock(id="cache", nome="Cache"),
+            mock.Mock(id="logs", nome="Registros"),
+        ]
+        self.assertEqual(telas.Limpeza._resumo_contribuicao(cats, {"pacotes": 0, "lixeira": 0, "cache": 0, "logs": 0}), "")
+        self.assertEqual(
+            telas.Limpeza._resumo_contribuicao(cats[:1], {"pacotes": 13_000_000_000}),
+            "Pacotes baixados (13,0 GB)",
+        )
+        self.assertEqual(
+            telas.Limpeza._resumo_contribuicao(cats[:3], {"pacotes": 13_000_000_000, "lixeira": 100_000_000, "cache": 50_000_000}),
+            "Maior parte: Pacotes baixados (13,0 GB) · Lixeira (100 MB) · Cache (50 MB)",
+        )
+        self.assertEqual(
+            telas.Limpeza._resumo_contribuicao(cats, {"pacotes": 13_000_000_000, "lixeira": 100_000_000, "cache": 50_000_000, "logs": 10_000_000}),
+            "Maior parte: Pacotes baixados (13,0 GB) · Lixeira (100 MB) e mais 2",
+        )
 
     def test_css_checkbutton_indeterminate(self):
         from faxina import base

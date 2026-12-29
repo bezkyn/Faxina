@@ -303,6 +303,7 @@ class Espaco(Adw.Bin):
         self.pilha.add_named(self.montar_sair(), "sair")
         self.parar_disco = threading.Event()
         self.discos = coluna(16)
+        self.volumes = []
         self.pilha.add_named(pagina(self.discos, 850), "discos")
         self.set_child(self.pilha)
         self.connect("map", lambda *_: self.ao_abrir())
@@ -374,12 +375,21 @@ class Espaco(Adw.Bin):
             resumo = resumo_disco(disco)
             resumo.add_css_class("cartao")
             self.discos.append(resumo)
+            if not disco.leitura:
+                lixeira = Gtk.Button(label="Revisar lixeira deste disco", halign=Gtk.Align.START)
+                lixeira.connect("clicked", lambda *_, p=disco.pasta: self.janela.telas["limpeza"].revisar_disco(
+                    disco, lambda: self.voltar_ao_disco(p)))
+                self.discos.append(lixeira)
         aviso = Gtk.Box(spacing=10)
         giro = Gtk.Spinner(spinning=True)
         aviso.append(giro)
         estado = texto("Analisando pastas…" if disco else "Procurando discos…", "apoio", xalign=0, wrap=True)
         aviso.append(estado)
         self.discos.append(aviso)
+        if disco is None:
+            atualizar = Gtk.Button(label="Atualizar lista de discos", halign=Gtk.Align.START)
+            atualizar.connect("clicked", lambda *_: self.ver_discos())
+            self.discos.append(atualizar)
 
         def pronto(resultado, erro):
             if parar.is_set():
@@ -390,29 +400,84 @@ class Espaco(Adw.Bin):
                 estado.set_label("Não deu para ler o disco. Confira se ele ainda está conectado e se você tem acesso.")
             elif disco:
                 self.discos.remove(aviso)
-                self.mostrar_disco(resultado)
-                self.discos.append(texto("Só para consulta. A análise ignora pastas sem acesso, itens ocultos na raiz e outros discos.",
+                self.mostrar_disco(resultado, disco)
+                self.discos.append(texto("O mapa ignora pastas sem acesso, itens ocultos na raiz e outras montagens.",
                                          "apoio", "menor", xalign=0, wrap=True))
             elif resultado:
+                self.volumes = resultado
                 estado.set_label("Escolha um disco para ver quais pastas e arquivos ocupam mais espaço.")
                 discos = lista()
                 self.discos.append(discos)
                 for d in resultado:
                     conteudo = resumo_disco(d, margem=16)
+                    if d.outras_montagens:
+                        texto_montagens = texto(f"{len(d.outras_montagens) + 1} locais no mesmo disco", "apoio", "menor", wrap=True)
+                        conteudo.get_last_child().append(texto_montagens)
                     conteudo.append(Gtk.Image(icon_name="go-next-symbolic", css_classes=["apoio"]))
                     linha = Gtk.ListBoxRow(child=conteudo, selectable=False)
                     linha.update_property([Gtk.AccessibleProperty.LABEL], [f"Analisar {d.pasta}, {tamanho(d.livre)} livres"])
                     discos.append(linha)
                 discos.connect("row-activated", lambda _, linha: self.ver_discos(resultado[linha.get_index()]))
             else:
-                estado.set_label("Nenhum outro disco disponível. Depois de conectar um disco, abra esta tela de novo.")
+                estado.set_label("Nenhum outro disco disponível. Depois de conectar um disco, atualize a lista.")
 
         em_segundo_plano(lambda: espaco.analisar_disco(disco, parar.is_set) if disco else espaco.discos(), pronto)
 
-    def mostrar_disco(self, r):
+    def voltar_aos_discos(self):
+        self.janela.abrir("espaco")
+        self.ver_discos()
+
+    def voltar_ao_disco(self, pasta):
+        self.janela.abrir("espaco")
+        self.parar_disco.set()
+        self.parar_disco = parar = threading.Event()
+        self.pilha.set_visible_child_name("discos")
+        self.janela.subtela(pasta, "Outros discos", self.ver_discos)
+        while filho := self.discos.get_first_child():
+            self.discos.remove(filho)
+        aviso = Gtk.Box(spacing=10)
+        giro = Gtk.Spinner(spinning=True)
+        aviso.append(giro)
+        aviso.append(texto("Atualizando espaço do disco…", "apoio", xalign=0, wrap=True))
+        self.discos.append(aviso)
+
+        def pronto(volumes, erro):
+            if parar.is_set():
+                return
+            if erro or not volumes:
+                self.ver_discos()
+                return
+            self.volumes = volumes
+            locais = [d for v in volumes for d in (v, *v.outras_montagens)]
+            atualizado = next((d for d in locais if d.pasta == pasta), None)
+            self.ver_discos(atualizado)
+
+        em_segundo_plano(espaco.discos, pronto)
+
+    def mostrar_disco(self, r, disco):
+        grupo = next((d for d in self.volumes if d.pasta == disco.pasta or disco in d.outras_montagens), disco)
+        alternativas = [d for d in (grupo, *grupo.outras_montagens) if d.pasta != disco.pasta]
+        if alternativas:
+            opcoes = Gtk.MenuButton(label="Outros locais neste disco", halign=Gtk.Align.START)
+            popover = Gtk.Popover()
+            corpo = coluna(6)
+            for d in alternativas:
+                rotulo = d.pasta + (" · Somente leitura" if d.leitura else "")
+                botao = Gtk.Button(label=rotulo)
+                def abrir(_, d=d):
+                    popover.popdown()
+                    self.ver_discos(d)
+                botao.connect("clicked", abrir)
+                corpo.append(botao)
+            popover.set_child(corpo)
+            opcoes.set_popover(popover)
+            self.discos.append(opcoes)
         pastas = [(nome, c, n) for nome, c, n in r.pastas if n]
+        if r.arquivos_na_raiz:
+            pastas.insert(0, ("Arquivos na raiz", disco.pasta, r.arquivos_na_raiz))
+            pastas.sort(key=lambda p: -p[2])
         if pastas:
-            self.discos.append(texto("Maiores pastas", "chamada", xalign=0))
+            self.discos.append(texto("Ocupação por pasta", "chamada", xalign=0))
             categorias = list(CORES)
             blocos = []
             linhas = lista()

@@ -14,7 +14,7 @@ Mais abaixo fica **Descobrir por quê**, para quando o computador estiver lento.
 
 ![Limpeza](imagens/limpeza.png)
 
-Marque o que quer limpar e clique em **Limpar selecionados**. Antes de qualquer coisa sair, você vê a lista:
+Marque o que quer limpar e clique em **Revisar limpeza**. Antes de qualquer coisa sair, você vê a lista:
 
 ![Revisão antes de apagar](imagens/revisao.png)
 
