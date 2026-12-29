@@ -1,5 +1,5 @@
 # A cada merge na main: testa, cria a tag e publica o .deb, o .rpm, o pacote do Arch e o AppImage.
-# Mudou só documentação? Então não sai versão nova.
+# Mudou só documentação, teste ou arquivo do GitHub? Então não sai versão nova.
 name: Publicar
 
 on:
@@ -8,7 +8,8 @@ on:
     paths-ignore:
       - "**.md"
       - "docs/**"
-      - ".github/ISSUE_TEMPLATE/**"
+      - "testes/**"
+      - ".github/**"
 
 concurrency:
   group: publicar
