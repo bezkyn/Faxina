@@ -256,7 +256,7 @@ class Painel(Gtk.Box):
         if i.caminho:
             self.botao("Abrir a pasta", "ph-folder-open-symbolic", "adicionar", lambda: self.dono.abrir(i.caminho, not i.pasta))
         if i.destino:
-            self.botao({"apps": "Ir para Aplicativos", "limpeza": "Ir para a Limpeza"}[i.destino], "ph-caret-left-symbolic", "adicionar",
+            self.botao({"apps": "Ir para Aplicativos", "limpeza": "Ir para a Limpeza", "nix": "Ir para o Nix"}[i.destino], "ph-caret-left-symbolic", "adicionar",
                        lambda: self.dono.janela.abrir(i.destino), virar=True)
         if i.caminho and not i.pasta and i.aviso != mapa.NAO:
             self.botao("Mandar para a lixeira", "ph-trash-symbolic", "principal", lambda: self.dono.pedir([i]))

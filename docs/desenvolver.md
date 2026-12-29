@@ -30,7 +30,7 @@ A lógica não sabe que existe janela. Isso deixa os testes rápidos e permite r
 |---|---|
 | `fontes.py`, `sobras.py`, `backups.py` | Acham, removem, guardam e restauram aplicativos |
 | `arch.py` | O que é próprio do Arch: pacman, AUR e o jeito de atualizar |
-| `nix.py` | O que é próprio do NixOS |
+| `nix.py` | O que é próprio do NixOS, e o que o Nix guarda, em qualquer sistema |
 | `instalador.py` | Reconhece o arquivo baixado, simula e instala |
 | `limpeza.py`, `navegadores.py`, `triturador.py` | O que apaga |
 | `metadados.py` | Lê os dados escondidos e cria a cópia limpa |
@@ -59,7 +59,7 @@ bash ferramentas/montar-appimage.sh    # AppImage em dist/. Precisa de um Ubuntu
 
 Sem o `--so-montar`, o primeiro também instala.
 
-Para o Nix, o pacote está em `nix/pacote.nix`, e o `nix build` monta. Os testes estão em [Faxina no NixOS](nixos.md#mexer-no-código).
+Para o Nix, o pacote está em `nix/pacote.nix`, e o `nix build` monta. Os testes e os cuidados estão em [Faxina no NixOS](nixos.md#mexer-no-código).
 
 Trocou ou acrescentou um ícone em `dados/icons`? Rode `bash ferramentas/juntar-icones.sh`. O Faxina lê todos de um arquivo só.
 

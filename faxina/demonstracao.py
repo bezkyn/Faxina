@@ -213,11 +213,33 @@ def _orfas():
               ["Configurações", "Cache"])]
 
 
+def _nix():
+    r, c = nix.Raiz, "/nix/store/" + "a" * 32 + "-"
+    antigo = "nixos-system-casa-26.05.20261101"
+    saem = {"firefox-146.0": 268 * MB, "linux-6.12.58": 148 * MB, "libreoffice-25.8.3": 1400 * MB, "gimp-3.0.6": 412 * MB, "ffmpeg-8.0": 96 * MB, antigo: 12_000,
+            "firefox-146.0.drv": 9000, "gimp-3.0.6.drv": 7000}
+    pede = {"gimp-3.0.6": ["ffmpeg-8.0"], antigo: ["linux-6.12.58", "firefox-146.0"]}
+    return nix.Retrato(18_204, 41 * GB, {c + nome: n for nome, n in saem.items()},
+                       [r("/nix/var/nix/profiles/system-41-link", nix.SISTEMA, 1900 * MB), r(CASA + "/Projetos/site/result", nix.PROJETO, 1300 * MB),
+                        r("/nix/var/nix/profiles/system-40-link", nix.SISTEMA, 620 * MB), r(CASA + "/Projetos/robo/.direnv/flake-profile-1-link", nix.PROJETO, 480 * MB),
+                        r("", nix.ABERTO, 91 * MB)], pacotes={c + nome: nix.Pacote(n, "", [c + p for p in pede.get(nome, ())]) for nome, n in saem.items()})
+
+
+def _versoes():
+    def nova(perfil, base, n, dias, descricao="", situacao=()):
+        return nix.Versao(perfil, n, f"{base}-{n}-link", "", time.time() - dias * 86400, descricao, list(situacao))
+    sistema_ = "/nix/var/nix/profiles/system"
+    return [nova("Sistema", sistema_, 42, 1, "NixOS 26.05, kernel 6.12.61", ["Em uso agora"]), nova("Sistema", sistema_, 41, 9, "NixOS 26.05, kernel 6.12.60", ["O computador ligou com ela"]),
+            nova("Sistema", sistema_, 40, 23, "NixOS 26.05, kernel 6.12.58"), nova("Home Manager", CASA + "/.local/state/nix/profiles/home-manager", 7, 1, "", ["Em uso agora"]),
+            nova("Home Manager", CASA + "/.local/state/nix/profiles/home-manager", 6, 23)]
+
+
 def ativar(telas_sistema=None):
     """Troca as leituras do computador por exemplos, só neste processo."""
     v = verificacao
     # As fotos saem iguais em qualquer computador, até em um que o Faxina recusaria.
-    fontes.suportado, nix.base = lambda: True, lambda: False
+    fontes.suportado, nix.base, nix.disponivel = lambda: True, lambda: False, lambda: True
+    nix.retratar, nix.versoes = lambda *_: _nix(), _versoes
     for i, app in enumerate(APPS):
         app.instalado_em = time.time() - (i * 37 % 11 + 1) * 5 * 86400
         app.novo_desde = app.instalado_em = time.time() - 2 * 86400 if app.nome in ("Blender", "Krita") else app.instalado_em

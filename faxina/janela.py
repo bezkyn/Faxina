@@ -9,12 +9,13 @@ import traceback
 
 from gi.repository import Gio
 
-from . import CONTRIBUIDORES, IDEALIZADOR, VERSAO, config, demonstracao, fontes, historico, limpeza, novaversao, repetidos, verificacao
+from . import CONTRIBUIDORES, IDEALIZADOR, VERSAO, config, demonstracao, fontes, historico, limpeza, nix, novaversao, repetidos, verificacao
 from .base import Adw, Gdk, GLib, Graphene, Gtk, Pango, css, esc, linhas, texto
 from .telas import Aplicativos, Inicializacao, Limpeza, Preferencias, aplicar_tema
 from .tela_espaco import Espaco
 from .tela_historico import Historico
 from .tela_lentidao import Lentidao
+from .tela_nix import Nix
 from .telas_inicio import Atualizacoes, Computador, VisaoGeral
 from .tela_privacidade import Privacidade
 from .tela_triturador import Triturador
@@ -28,12 +29,15 @@ MENU = [("visao", "gauge", "Visão geral"), ("limpeza", "broom", "Limpeza"), ("e
         ("triturador", "scissors", "Triturador"), ("apps", "squares-four", "Aplicativos"), ("inicio", "rocket-launch", "Inicialização"),
         ("historico", "clock-counter-clockwise", "Histórico")]
 AVANCADO = [("processos", "pulse", "Processos"), ("servicos", "gear-six", "Serviços"), ("repositorios", "package", "Repositórios"),
-            ("computador", "desktop", "Este computador")]
+            ("computador", "desktop", "Este computador"), ("nix", "snowflake", "Nix")]
 
 
 def avancado():
     """As telas avançadas que servem neste sistema. No NixOS, a origem dos programas é a configuração."""
-    return [item for item in AVANCADO if item[0] != "repositorios" or not fontes.base_nixos()]
+    fora = {"repositorios"} if fontes.base_nixos() else set()
+    if not nix.disponivel():
+        fora.add("nix")
+    return [item for item in AVANCADO if item[0] not in fora]
 
 
 DISCORD = "https://discord.com/invite/9AKK9VEHWb"
@@ -106,7 +110,7 @@ class Janela(Adw.ApplicationWindow):
         self.telas = {}
         for chave, classe in (("visao", VisaoGeral), ("limpeza", Limpeza), ("espaco", Espaco), ("atualizacoes", Atualizacoes),
                               ("privacidade", Privacidade), ("apps", Aplicativos), ("inicio", Inicializacao), ("processos", Processos),
-                              ("servicos", Servicos), ("repositorios", Repositorios), ("computador", Computador), ("historico", Historico), ("triturador", Triturador)):
+                              ("servicos", Servicos), ("repositorios", Repositorios), ("computador", Computador), ("historico", Historico), ("triturador", Triturador), ("nix", Nix)):
             self.telas[chave] = classe(self)
         for chave, tela in self.telas.items():
             self.pilha.add_named(tela, chave)
@@ -203,7 +207,7 @@ class Janela(Adw.ApplicationWindow):
         if not self.ocupado:
             for chave, tela in self.telas.items():
                 # As outras carregam ao serem abertas.
-                if chave in ("limpeza", "apps", "inicio") or (chave in ("espaco", "privacidade", "processos", "servicos", "repositorios", "historico") and tela.get_mapped()):
+                if chave in ("limpeza", "apps", "inicio") or (chave in ("espaco", "privacidade", "processos", "servicos", "repositorios", "historico", "nix") and tela.get_mapped()):
                     tela.carregar()
 
     # ----- estado e mensagens -----
@@ -211,7 +215,7 @@ class Janela(Adw.ApplicationWindow):
     def esperar(self, sim):
         self.ocupado = sim
         self.girando.set_spinning(sim)
-        for chave in ("limpeza", "espaco", "atualizacoes", "privacidade", "apps", "processos", "servicos", "repositorios", "historico", "triturador"):
+        for chave in ("limpeza", "espaco", "atualizacoes", "privacidade", "apps", "processos", "servicos", "repositorios", "historico", "triturador", "nix"):
             self.telas[chave].set_sensitive(not sim)
 
     def trabalhar(self, sim):

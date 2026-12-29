@@ -52,6 +52,11 @@
         {
           # Monta e roda os testes da lógica.
           inherit faxina;
+          # Os mesmos testes com o Nix por perto: os da loja descartável só rodam assim.
+          loja = faxina.overrideAttrs (antes: {
+            pname = "faxina-loja";
+            nativeCheckInputs = antes.nativeCheckInputs ++ [ pkgs.nix ];
+          });
           # O atalho e a ficha do programa seguem as normas do menu e das lojas.
           fichas =
             pkgs.runCommand "faxina-fichas"
@@ -66,7 +71,7 @@
                 appstreamcli validate --no-net ${faxina}/share/metainfo/*.xml
                 touch $out
               '';
-          # Um NixOS inteiro, em uma máquina virtual: as telas, as sobras e os comandos com senha.
+          # Um NixOS inteiro, em uma máquina virtual: as telas, as sobras, os comandos com senha e a limpeza com o nix-daemon.
           nixos = pkgs.testers.runNixOSTest (import ./nix/teste-nixos.nix faxina);
         }
       );

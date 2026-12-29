@@ -10,6 +10,12 @@ Consertos para quem usa o NixOS.
 - **O atalho do Home Manager fica como está**, também quando ele leva a um arquivo da sua pasta pessoal. O Faxina trocava o atalho por um arquivo comum, e a próxima ativação do Home Manager falhava.
 - **Limpeza: o cache que a sua configuração usa não sai.** O Faxina agora também confere os atalhos e os serviços do sistema, e os arquivos que o Home Manager colocou no cache.
 
+Uma tela só para o **Nix**, em Avançado. Também aparece para quem usa o Nix em outra distribuição.
+
+- **Quanto dá para liberar.** Ela soma o que o Nix guarda sem ninguém usar, mostra o que segura o resto do espaço e lista as versões anteriores do sistema.
+- **Você sabe por quê.** Cada pacote da lista diz por que sobrou, e o botão **i** conta como o Faxina decide.
+- **Limpar com calma.** Você vê a lista antes, dá para cancelar no meio, e o próprio Nix confere cada pacote de novo. As versões anteriores ficam.
+
 ## 0.24.0
 
 Agora você escolhe item por item o que sai na Limpeza, e as pastas da nuvem ficam protegidas. As duas coisas são do [@jesga06](https://github.com/jesga06). 💙
