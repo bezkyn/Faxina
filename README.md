@@ -26,7 +26,7 @@
 
 Quem veio do Windows costuma sentir falta de um CCleaner ou de um PrivaZer. No Linux dá para fazer tudo aquilo, só que espalhado em vários comandos e programas.
 
-O Faxina junta essas tarefas em uma janela, em português, para quem nunca abriu um terminal. Ele limpa, mostra o que ocupa espaço, atualiza e remove aplicativos. E sempre conta o que vai fazer antes de fazer.
+O Faxina junta essas tarefas em uma janela, em português, para quem nunca abriu um terminal. Antes de apagar, ele mostra a lista do que vai sair, e você confirma.
 
 <p align="center">
   <img src="docs/imagens/limpeza.gif" alt="A limpeza: escolher, conferir a lista e ver a vassoura trabalhar" width="88%">
@@ -36,33 +36,24 @@ O Faxina junta essas tarefas em uma janela, em português, para quem nunca abriu
 
 ## O que ele faz
 
-**Diz se está tudo bem.** A primeira tela olha atualizações, disco, espaço e memória, e põe no alto o que pede atenção.
+<p align="center">
+  <img src="docs/imagens/funcionalidades.png" alt="O que o Faxina faz. Baixou um programa e não sabe instalar? Arraste para o Faxina: ele descobre o que é, diz se serve no seu computador e mostra tudo antes. Vale para .deb, .rpm, AppImage, Flatpak e Snap, soltos ou dentro de um .zip. Olhe o que vai sair antes de apagar: o Faxina mostra a lista, e nada é apagado sem você confirmar. Tem travas para você não errar: se algo mexe com o sistema, ele avisa, e o botão só libera depois que você marca que entendeu. O que encheu o disco? Quanto maior o bloco, mais espaço ele ocupa. Tem cadeado? Não mexa: o que o sistema precisa fica travado. Atualize tudo em um botão: sistema, Flatpak e Snap. Removeu e se arrependeu? O backup já vem marcado, e dá para restaurar. Vai postar uma foto? Ela pode contar onde você estava, e o Faxina cria uma cópia sem isso. O computador está lento? O Faxina mostra quem está pesando." width="100%">
+</p>
 
-**Limpa sem susto.** Lixeira, miniaturas, pacotes baixados, sobras e cache. Cada item aparece com nome, lugar e tamanho antes de sair. Também acha as pastas que os programas removidos deixaram para trás.
+**E ainda:**
 
-**Mostra para onde foi o espaço.** Um mapa em blocos, com cores que dizem o que pode apagar, o que conferir antes e no que não mexer. Também acha arquivos grandes, esquecidos em Downloads e fotos repetidas, mesmo com nomes diferentes.
-
-**Remove aplicativos com volta.** Vale para `.deb`, `.rpm`, pacotes do Arch e da AUR, Flatpak, Snap e AppImage. O backup já vem marcado, e se bater o arrependimento é só restaurar.
-
-**Instala o que você baixou.** Arraste o arquivo, mesmo dentro de um `.zip`. O Faxina descobre o que é, diz se serve no seu computador e mostra o que entra e o que sai antes de instalar.
-
-**Atualiza tudo em um botão.** Sistema, Flatpak e Snap, com as correções de segurança primeiro.
-
-**Apaga os rastros do navegador.** São dez navegadores, e você escolhe os sites em que quer continuar conectado. Senhas e favoritos nunca são tocados.
-
-**Protege o que você posta.** A foto do sofá que você vai vender pode levar junto o endereço da sua casa. Ele mostra os dados escondidos em fotos e documentos e cria uma cópia sem eles, para você compartilhar.
-
-**Avisa se tem alguém vendo ou ouvindo você.** Mostra na hora qual programa está com a câmera ou o microfone, e quais estão usando a internet.
-
-**Conta o que tem dentro do computador.** As peças, a temperatura e o que está ligado nele, em português claro. Um botão copia tudo para você pedir ajuda, sem dados pessoais.
-
-**Explica por que está lento.** Ele observa o computador por alguns segundos e aponta quem está pesando.
-
-**Tritura o que ninguém pode recuperar.** Com direito a maquininha:
+- acha fotos e arquivos repetidos, mesmo com nomes diferentes
+- apaga os rastros dos navegadores, sem tocar nas senhas nem nos favoritos
+- avisa qual programa está com a câmera ou o microfone
+- mostra as peças e a temperatura do computador
+- encontra o que os programas removidos deixaram para trás
+- tritura arquivos que ninguém deve recuperar, com direito a maquininha:
 
 <p align="center">
   <img src="docs/imagens/triturador.gif" alt="O Triturador em ação" width="88%">
 </p>
+
+O [guia de uso](docs/guia.md) mostra cada tela com calma.
 
 ## Por dentro
 
