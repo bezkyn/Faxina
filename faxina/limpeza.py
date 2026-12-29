@@ -991,12 +991,22 @@ def montagens(montados="/proc/self/mounts"):
     return achados
 
 
-def disco_local(origem, ponto):
+def origens_do_sistema(lista):
+    """De onde vêm o sistema e a pasta pessoal. No Btrfs, o mesmo disco aparece montado em vários lugares."""
+    return {origem for origem, ponto, _ in lista if ponto in ("/", "/home", os.path.expanduser("~"))}
+
+
+def disco_local(origem, ponto, do_sistema=()):
+    """É um disco que a pessoa ligou ou montou? `do_sistema` são as origens que já fazem parte do sistema."""
     if not origem.startswith("/dev/") or origem == "/dev/fuse" or ponto in ("/", "/home", os.path.expanduser("~")):
         return False
-    # Pontos internos não são discos para explorar. /run/media é gerenciado pelo desktop.
-    internos = ("/boot", "/dev", "/etc", "/proc", "/sys", "/usr", "/var", "/run")
-    return ponto.startswith("/run/media/") or not any(ponto == p or ponto.startswith(p + "/") for p in internos)
+    if ponto.startswith(("/media/", "/run/media/", "/mnt/")):
+        return True
+    # Fora das pastas de costume, só um disco de verdade: cada Snap é um /dev/loop, e as cópias do Btrfs são o próprio sistema.
+    if origem.startswith("/dev/loop") or origem in do_sistema or "/." in ponto:
+        return False
+    internos = ("/boot", "/dev", "/efi", "/etc", "/nix", "/proc", "/root", "/run", "/snap", "/sys", "/tmp", "/usr", "/var")
+    return not any(ponto == p or ponto.startswith(p + "/") for p in internos)
 
 
 def discos_externos(montados="/proc/self/mounts"):
@@ -1004,9 +1014,11 @@ def discos_externos(montados="/proc/self/mounts"):
     m_remotos = _ler_montagens_ou_none(montados)
     if m_remotos is None:
         return []
+    lista = montagens(montados)
+    do_sistema = origens_do_sistema(lista)
     return sorted({
-        p for origem, p, leitura in montagens(montados)
-        if disco_local(origem, p) and not leitura and not _e_remoto_em(p, m_remotos)
+        p for origem, p, leitura in lista
+        if disco_local(origem, p, do_sistema) and not leitura and not _e_remoto_em(p, m_remotos)
     })
 
 

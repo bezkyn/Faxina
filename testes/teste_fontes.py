@@ -2804,6 +2804,18 @@ class Rastros(ComPastaPropria):
             self.assertEqual(limpeza.itens_lixeira_externa(topo), [])
         self.assertTrue(os.path.exists(self.t + "/fora/pasta/arquivo"))
 
+    def test_snaps_e_partes_do_sistema_nao_sao_outros_discos(self):
+        with open(self.t + "/mounts", "w", encoding="utf-8") as arq:
+            arq.write("/dev/sda2 / btrfs rw 0 0\n/dev/sda2 /home btrfs rw 0 0\n/dev/sda2 /.snapshots btrfs rw 0 0\n/dev/sda2 /srv btrfs rw 0 0\n"
+                      "/dev/loop3 /snap/core22/1122 squashfs ro 0 0\n/dev/loop4 /tmp/.mount_x squashfs rw 0 0\n/dev/sda1 /boot/efi vfat rw 0 0\n"
+                      "/dev/sda3 /nix ext4 rw 0 0\n/dev/sdb1 /jogos ext4 rw 0 0\n/dev/sda2 /mnt/tudo btrfs rw 0 0\n/dev/sdc1 /media/ana/PEN vfat rw 0 0\n")
+        self.assertEqual(limpeza.discos_externos(self.t + "/mounts"), ["/jogos", "/media/ana/PEN", "/mnt/tudo"])
+        lista = limpeza.montagens(self.t + "/mounts")
+        with mock.patch.object(limpeza, "montagens", return_value=lista), mock.patch.object(espaco.os, "stat", return_value=mock.Mock(st_dev=1)), \
+                mock.patch.object(espaco.shutil, "disk_usage", return_value=mock.Mock(total=3, used=2, free=1)), \
+                mock.patch.object(limpeza, "_ler_montagens_ou_none", return_value={}), mock.patch.object(limpeza, "_e_remoto_em", return_value=False):
+            self.assertEqual({d.pasta for d in espaco.discos()}, {"/jogos", "/media/ana/PEN", "/mnt/tudo"})
+
     def test_discos_externos(self):
         gravar(self.t + "/mounts", "/dev/sdb1 /media/ana/MEU\\040PEN vfat rw,nosuid 0 0\n/dev/sdc1 /media/ana/dvd iso9660 ro 0 0\n"
                                    "/dev/sda2 / ext4 rw 0 0\nservidor:/x /mnt/rede nfs rw 0 0\n/dev/sdd1 /mnt/disco ext4 rw 0 0\n")

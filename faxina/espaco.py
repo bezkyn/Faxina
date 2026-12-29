@@ -120,9 +120,11 @@ def discos():
     m_remotos = limpeza._ler_montagens_ou_none()
     if m_remotos is None:
         return []
-    montagens = {pasta: (origem, leitura) for origem, pasta, leitura in limpeza.montagens()}
+    lista = limpeza.montagens()
+    do_sistema = limpeza.origens_do_sistema(lista)
+    montagens = {pasta: (origem, leitura) for origem, pasta, leitura in lista}
     for pasta, (origem, leitura) in sorted(montagens.items(), key=lambda m: (m[1][1], len(m[0]), m[0])):
-        if not limpeza.disco_local(origem, pasta) or limpeza._e_remoto_em(pasta, m_remotos):
+        if not limpeza.disco_local(origem, pasta, do_sistema) or limpeza._e_remoto_em(pasta, m_remotos):
             continue
         try:
             aparelho = os.stat(pasta).st_dev
