@@ -28,10 +28,6 @@ Quem veio do Windows costuma sentir falta de um CCleaner ou de um PrivaZer. No L
 
 O Faxina junta essas tarefas em uma janela, em português, para quem nunca abriu um terminal. Antes de apagar, ele mostra a lista do que vai sair, e você confirma.
 
-<p align="center">
-  <img src="docs/imagens/limpeza.gif" alt="A limpeza: escolher, conferir a lista e ver a vassoura trabalhar" width="88%">
-</p>
-
 <p align="center"><a href="docs/imagens/passeio.mp4"><b>▶ Ver o passeio completo</b></a> (36 segundos, sem som)</p>
 
 ## O que ele faz
@@ -47,32 +43,9 @@ O Faxina junta essas tarefas em uma janela, em português, para quem nunca abriu
 - avisa qual programa está com a câmera ou o microfone
 - mostra as peças e a temperatura do computador
 - encontra o que os programas removidos deixaram para trás
-- tritura arquivos que ninguém deve recuperar, com direito a maquininha:
+- tritura arquivos que ninguém deve recuperar, com direito a maquininha
 
-<p align="center">
-  <img src="docs/imagens/triturador.gif" alt="O Triturador em ação" width="88%">
-</p>
-
-O [guia de uso](docs/guia.md) mostra cada tela com calma.
-
-## Por dentro
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/imagens/visao-geral.png" alt="Visão geral"><p align="center">Visão geral</p></td>
-    <td width="50%"><img src="docs/imagens/espaco.png" alt="Espaço"><p align="center">Espaço</p></td>
-  </tr>
-  <tr>
-    <td><img src="docs/imagens/revisao.png" alt="Lista do que vai ser apagado"><p align="center">Você confere antes de apagar</p></td>
-    <td><img src="docs/imagens/remover.png" alt="Remover com backup"><p align="center">Remover com backup</p></td>
-  </tr>
-  <tr>
-    <td><img src="docs/imagens/privacidade.png" alt="Privacidade"><p align="center">Privacidade</p></td>
-    <td><img src="docs/imagens/visao-geral-claro.png" alt="Tema claro"><p align="center">Também tem tema claro</p></td>
-  </tr>
-</table>
-
-As imagens usam dados de exemplo.
+O [guia de uso](docs/guia.md) mostra cada tela com calma. As imagens usam dados de exemplo.
 
 ## Instalar
 
@@ -128,6 +101,6 @@ Ajudou com alguma coisa? O seu @ entra aqui e nos créditos do aplicativo.
 
 ## Agradecimentos
 
-O Faxina foi feito com IA, do zero, em Python com GTK 4 e libadwaita, com inspiração no [Stacer](https://github.com/oguzhaninan/Stacer), no [BleachBit](https://www.bleachbit.org), no CCleaner e no PrivaZer. Os ícones são do [Phosphor](https://phosphoricons.com) (MIT).
+O Faxina foi feito do zero, em Python com GTK 4 e libadwaita, com inspiração no [Stacer](https://github.com/oguzhaninan/Stacer), no [BleachBit](https://www.bleachbit.org), no CCleaner e no PrivaZer. Os ícones são do [Phosphor](https://phosphoricons.com) (MIT).
 
 A licença é a [MIT](LICENSE): use, estude, mude e passe adiante. O AppImage leva junto bibliotecas de outros projetos, cada uma com a sua licença, em `usr/share/licencas`.
