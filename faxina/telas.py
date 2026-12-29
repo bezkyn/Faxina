@@ -50,15 +50,26 @@ def icone_app(widget, icone, lado):
 MOSTRAR = 200  # itens por grupo na revisão
 
 
-def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, selecionavel=False, ao_confirmar=None, tamanhos=None, atomicos=(), rotulos_grupo=None, ficam=(), info=None):
+def frases_da_revisao(apagar, mover=0, so_move=False):
+    """(resumo, rótulo do botão) para o que está marcado: quanto sai de vez e quanto vai para a lixeira."""
+    como = "Abra cada categoria para ajustar os itens."
+    if so_move:
+        return f"Leva {tamanho(mover)} para a lixeira. {como}", f"Mover {tamanho(mover)} para a lixeira"
+    resumo = f"Pode liberar até {tamanho(apagar)}. {como}" if apagar else como
+    if mover:
+        return f"Pode liberar até {tamanho(apagar)} e leva {tamanho(mover)} para a lixeira. {como}", "Apagar e mover"
+    return resumo, f"Apagar {tamanho(apagar)}" if apagar else "Apagar selecionados"
+
+
+def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, selecionavel=False, ao_confirmar=None, tamanhos=None, atomicos=(), rotulos_grupo=None, ficam=(), info=None, vao=()):
     """Mostra o que vai ser apagado antes de apagar.
 
     Cada grupo é (ícone, nome, descrição, valor, [(título, detalhe, valor)]). `ficam` é o que não vai ser apagado, no mesmo formato dos itens.
-    `info` é um botão que explica o resumo.
+    `info` é um botão que explica o resumo. `vao` são os grupos que vão para a lixeira em vez de serem apagados.
     Com `selecionavel=True`, permite marcar/desmarcar itens (exceto índices em `atomicos`)
     e chama `ao_confirmar({indice_grupo: set_de_indices_marcados})`.
     """
-    dialogo = Adw.Dialog(title="O que vai ser apagado", content_width=560, content_height=620)
+    dialogo = Adw.Dialog(title="O que vai para a lixeira" if vao and len(vao) == len(grupos) else "O que vai ser apagado", content_width=560, content_height=620)
     tela = Adw.ToolbarView()
     tela.add_top_bar(Adw.HeaderBar())
     tudo = coluna(16)
@@ -86,12 +97,15 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
             return
         total_bytes = 0
         total_itens = 0
+        movidos, bytes_movidos = 0, 0
         for g_idx, marcados in enumerate(estados):
             pesos = tamanhos[g_idx] if tamanhos and g_idx < len(tamanhos) else [0] * len(marcados)
             g_bytes = sum(pesos[i] if i < len(pesos) else 0 for i, ativo in enumerate(marcados) if ativo)
             g_itens = sum(1 for ativo in marcados if ativo)
             total_bytes += g_bytes
             total_itens += g_itens
+            if g_idx in vao:
+                movidos, bytes_movidos = movidos + g_itens, bytes_movidos + g_bytes
             if rotulos_grupo and g_idx in rotulos_grupo:
                 etiquetas_grupo[g_idx].set_label(rotulos_grupo[g_idx](g_itens))
             else:
@@ -110,10 +124,9 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
             apagar.set_label("Nada selecionado")
             apagar.set_sensitive(False)
         else:
-            resumo_txt = (f"Pode liberar até {tamanho(total_bytes)}. Abra cada categoria para ajustar os itens."
-                          if total_bytes else "Abra cada categoria para ajustar os itens.")
+            resumo_txt, rotulo_txt = frases_da_revisao(total_bytes - bytes_movidos, bytes_movidos, movidos == total_itens)
             resumo_lbl.set_label(resumo_txt)
-            apagar.set_label(f"Apagar {tamanho(total_bytes)}" if total_bytes else "Apagar selecionados")
+            apagar.set_label(rotulo_txt)
             apagar.set_sensitive(True)
 
     for n, (icone, nome, descricao, valor, itens) in enumerate(grupos):
@@ -505,10 +518,15 @@ class Limpeza(Adw.Bin):
             self.janela.avisar("A lixeira deste disco está vazia ou indisponível." if disco else "Nada para apagar.")
             return
         soma = sum(i.tamanho for _, itens in grupos for i in itens)
+        vao = {n for n, (c, _) in enumerate(grupos) if c.id in limpeza.VAO_PARA_LIXEIRA}
         aviso = "Não dá para desfazer."
+        if len(vao) == len(grupos):
+            aviso = "Vai para a lixeira, e dá para restaurar de lá. O espaço só volta quando você esvaziar a lixeira."
+        elif vao:
+            aviso += " Só os prefixos de jogos vão para a lixeira."
         if disco:
             aviso = f"Lixeira em {disco}. " + aviso
-        if any(c.id == "cache" for c, _ in grupos):
+        if any(c.id in ("cache", "jogos_cache") for c, _ in grupos):
             aviso += " Feche os outros aplicativos antes de limpar o cache."
         partes = []
         tamanhos_grupos = []
@@ -528,9 +546,8 @@ class Limpeza(Adw.Bin):
                 c.id: sel.get(idx, ()) if isinstance(sel, dict) else ()
                 for idx, (c, _) in enumerate(grupos)
             }) if isinstance(sel, dict) else []
-        resumo_inicial = (f"Pode liberar até {tamanho(soma)}. Abra cada categoria para ajustar os itens."
-                          if soma else "Abra cada categoria para ajustar os itens.")
-        rotulo_inicial = f"Apagar {tamanho(soma)}" if soma else "Apagar selecionados"
+        para_lixeira = sum(i.tamanho for n in vao for i in grupos[n][1])
+        resumo_inicial, rotulo_inicial = frases_da_revisao(soma - para_lixeira, para_lixeira, len(vao) == len(grupos))
 
         def confirmar(sel):
             if f := filtrar(sel):
@@ -542,7 +559,7 @@ class Limpeza(Adw.Bin):
         return janela_de_revisao(
             self.janela, resumo_inicial, partes, aviso,
             rotulo_inicial, lambda: None,
-            selecionavel=True, tamanhos=tamanhos_grupos, atomicos=atomicos, rotulos_grupo=rotulos_grupo,
+            selecionavel=True, tamanhos=tamanhos_grupos, atomicos=atomicos, rotulos_grupo=rotulos_grupo, vao=vao,
             ao_confirmar=confirmar,
             ficam=[(i.nome, f"{i.detalhe}\n{i.local}", fontes.tamanho_legivel(i.tamanho)) for i in ficam])
 
@@ -558,6 +575,8 @@ class Limpeza(Adw.Bin):
 
     def limpar(self, grupos, antes, antes_por_cat=None, *, depois=None):
         apagados = []
+        apagam = [(c, itens) for c, itens in grupos if c.id not in limpeza.VAO_PARA_LIXEIRA]
+        antes -= sum(i.tamanho for c, itens in grupos if c.id in limpeza.VAO_PARA_LIXEIRA for i in itens)
         selecionado_por_cat = {c.id: sum(i.tamanho for i in itens) for c, itens in grupos}
         self.janela.trabalhar(True)
         self.varrer(grupos)
@@ -583,7 +602,7 @@ class Limpeza(Adw.Bin):
 
             def contar(tamanhos):
                 if erro:
-                    livre, saiu = limpeza.o_que_saiu(grupos, tamanhos)
+                    livre, saiu = limpeza.o_que_saiu(apagam, tamanhos)
                     if livre and not isinstance(erro, (fontes.Cancelado, limpeza.NadaApagado)):
                         self.janela.registrar(historico.LIMPEZA, f"Liberou {tamanho(livre)}", ", ".join(saiu))
                     return
@@ -593,21 +612,27 @@ class Limpeza(Adw.Bin):
                     if restaram:
                         livre = sum(
                             max(0, sum(i.tamanho for i in itens if not any(os.path.lexists(p) for p in i.caminhos)) if any(i.caminhos for i in itens) else 0)
-                            for _, itens in grupos
+                            for _, itens in apagam
                         )
                     else:
                         livre = sum(
                             min(selecionado_por_cat[c.id], max(0, antes_por_cat[c.id] - tamanhos[c.id]))
-                            for c, _ in grupos
+                            for c, _ in apagam
                         )
                 else:
-                    livre = max(0, antes - sum(tamanhos[c.id] for c, _ in grupos))
+                    livre = max(0, antes - sum(tamanhos[c.id] for c, _ in apagam))
+                # O que foi para a lixeira ainda ocupa espaço.
+                movido = sum(i.tamanho for c, its in grupos if c.id in limpeza.VAO_PARA_LIXEIRA for i in its if not any(map(os.path.lexists, i.caminhos)))
                 sobra = " Alguns itens mudaram ou não puderam ser apagados." if restaram else ""
-                resumo_fim = f"{tamanho(livre)} liberados" if livre else "Limpeza concluída"
+                foram = f"{tamanho(movido)} na lixeira" if movido else ""
+                resumo_fim = " e ".join(x for x in (f"{tamanho(livre)} liberados" if livre else "", foram) if x) or "Limpeza concluída"
                 self.fazendo.set_label(resumo_fim)
                 self.oque.set_label("Tudo limpinho!" if not restaram else "Alguns itens ficaram.")
                 if livre:
-                    self.janela.registrar(historico.LIMPEZA, f"Liberou {tamanho(livre)}", ", ".join(c.nome for c, _ in grupos))
+                    self.janela.registrar(historico.LIMPEZA, f"Liberou {tamanho(livre)}", ", ".join(c.nome for c, _ in apagam))
+                if movido:
+                    self.janela.registrar(historico.LIXEIRA, f"Moveu {tamanho(movido)} para a lixeira",
+                                          ", ".join(c.nome for c, _ in grupos if c.id in limpeza.VAO_PARA_LIXEIRA))
 
                 def avisar():
                     self.janela.avisar(f"{resumo_fim}.{sobra}")

@@ -29,7 +29,7 @@ class Categoria:
     grupo: str
 
 
-GRUPOS = ("Arquivos", "Sistema", "Rastros", "Desenvolvimento")
+GRUPOS = ("Arquivos", "Jogos", "Sistema", "Rastros", "Desenvolvimento")
 CATEGORIAS = [
     Categoria("lixeira", "ph-trash-symbolic", "Lixeira", "Arquivos que você já apagou", True, False, "Arquivos"),
     Categoria("externa", "ph-usb-symbolic", "Lixeira de pendrives e HDs externos",
@@ -37,6 +37,10 @@ CATEGORIAS = [
     Categoria("miniaturas", "ph-image-symbolic", "Miniaturas", "Recriadas ao abrir as pastas de novo", True, False, "Arquivos"),
     Categoria("cache", "ph-stack-symbolic", "Cache de aplicativos",
               "Inclui os Flatpaks. Alguns apps podem abrir mais devagar na primeira vez", False, False, "Arquivos"),
+    Categoria("jogos_cache", "ph-game-controller-symbolic", "Cache e registros de jogos",
+              "Shaders, capas e cache de Steam, Lutris, Heroic e Heronite", False, False, "Jogos"),
+    Categoria("jogos_dados", "ph-trash-symbolic", "Prefixos de jogos removidos",
+              "Pastas Wine/Proton da Steam sem jogo instalado. Vão para a lixeira", False, False, "Jogos"),
     Categoria("pacotes", "ph-package-symbolic", "Pacotes baixados", "Instaladores que o sistema já usou", True, True, "Sistema"),
     Categoria("sobras", "ph-puzzle-piece-symbolic", "Pacotes que sobraram (órfãos)",
               "Vieram junto com programas que não usam mais eles", False, True, "Sistema"),
@@ -129,7 +133,9 @@ RAIZ = {c.id for c in CATEGORIAS if c.raiz}
 # Categorias limpas em bloco único (sem desmarcar itens individuais).
 ATOMICAS = {"falhas", "pacotes", "recentes", "registros", "sobras"}
 # Categorias que só aparecem quando há algo aplicável no computador.
-DINAMICAS = {"dev_cache", "snaps", "flatpaks"}
+JOGOS = ("jogos_cache", "jogos_dados")
+VAO_PARA_LIXEIRA = {"jogos_dados"}  # podem ter progresso salvo, por isso não são apagados de vez
+DINAMICAS = {"dev_cache", "snaps", "flatpaks", *JOGOS}
 
 
 def filtrar_escolhidos(grupos, selecao):
@@ -261,6 +267,30 @@ def tem_conteudo(caminho):
         if any(os.path.islink(os.path.join(pasta, d)) for d in subpastas):
             return True
     return False
+
+
+def tamanho_se_conteudo(caminho):
+    """Soma blocos em uma única passada; devolve 0 se for pasta vazia (mesmo em ext4/overlayfs)."""
+    try:
+        st = os.lstat(caminho)
+    except OSError:
+        return 0
+    if not stat.S_ISDIR(st.st_mode):
+        return st.st_blocks * 512
+    total = st.st_blocks * 512
+    achou = False
+    for pasta, subpastas, arquivos in os.walk(caminho):
+        if arquivos:
+            achou = True
+        for nome in subpastas + arquivos:
+            p = os.path.join(pasta, nome)
+            if not achou and os.path.islink(p):
+                achou = True
+            try:
+                total += os.lstat(p).st_blocks * 512
+            except OSError:
+                pass
+    return total if achou else 0
 
 
 def dentro(pasta):
@@ -569,7 +599,8 @@ def _expandir_cache(caminho, dev_caminhos, montagens=None):
             return []
         return [caminho]
     if os.path.isdir(caminho) and not os.path.islink(caminho):
-        if any((d.startswith(c_abs + os.sep) or d.startswith(c_real + os.sep))
+        from . import jogos
+        if os.path.basename(caminho) in jogos.SHADERS_ANINHADOS or any((d.startswith(c_abs + os.sep) or d.startswith(c_real + os.sep))
                and os.path.isdir(d) and not os.path.islink(d)
                for d in dev_caminhos):
             achados = []
@@ -595,6 +626,8 @@ def disponivel(cat_id):
         return _disponivel_estatico(cat_id) and bool(snaps_antigos())
     if cat_id == "flatpaks":
         return _disponivel_estatico(cat_id) and bool(flatpaks_sem_uso())
+    if cat_id in JOGOS:
+        return bool(itens(cat_id))
     return True
 
 
@@ -602,7 +635,8 @@ _disponivel_padrao = disponivel
 
 
 def mantivel(caminho, montagens=None):
-    if os.path.basename(caminho).startswith(CACHE_MANTIDO):
+    from . import jogos
+    if os.path.basename(caminho).startswith(CACHE_MANTIDO) or jogos.e_cache_jogo(caminho):
         return False
     if montagens is None:
         return not e_remoto(caminho) and not os.path.ismount(caminho) and not tem_montagem(caminho)
@@ -1393,11 +1427,49 @@ def itens_dos_programas():
 
 
 def rodando(nomes, raiz="/proc"):
+    alvos_cf = {n.casefold() for n in nomes}
+    alvos_comm = alvos_cf | {n[:15] for n in alvos_cf if len(n) > 15}
+    alvos_comm_14 = {n[:14] for n in alvos_cf if len(n) >= 14}
+    checar_py = alvos_cf & {"lutris", "bottles"}
     for pid in filter(str.isdigit, os.listdir(raiz)):
         try:
             with open(f"{raiz}/{pid}/comm", encoding="utf-8", errors="replace") as arq:
-                if processos.nome_do_processo(arq.read().strip()) in nomes:
-                    return True
+                comm_bruto = arq.read().strip()
+            comm = processos.nome_do_processo(comm_bruto).casefold()
+            if comm in alvos_comm or (comm_bruto.startswith(".") and len(comm_bruto) == 15 and comm in alvos_comm_14):
+                return True
+            if checar_py and comm.startswith("python"):
+                with open(f"{raiz}/{pid}/cmdline", "rb") as arq:
+                    args = [a.decode("utf-8", errors="ignore") for a in arq.read(4096).split(b"\x00") if a]
+                idx = 1
+                while idx < len(args):
+                    arg = args[idx]
+                    if arg in ("-c", "-") or arg.startswith("-c"):
+                        break
+                    if arg == "-m":
+                        if idx + 1 < len(args):
+                            mod = args[idx + 1].split(".", 1)[0].casefold()
+                            if mod in checar_py:
+                                return True
+                        break
+                    if arg.startswith("-m"):
+                        mod = arg[2:].split(".", 1)[0].casefold()
+                        if mod in checar_py:
+                            return True
+                        break
+                    if arg in ("-W", "-X", "--check-hash-based-pycs"):
+                        idx += 2
+                        continue
+                    if arg.startswith("--check-hash-based-pycs="):
+                        idx += 1
+                        continue
+                    if arg.startswith("-"):
+                        idx += 1
+                        continue
+                    base = processos.sem_embrulho(os.path.basename(arg)).removesuffix(".py").casefold()
+                    if base in checar_py:
+                        return True
+                    break
         except OSError:
             continue
     return False
@@ -1435,6 +1507,12 @@ def itens(cat):
         achados = [Item(n, f"Versão {v}", t) for n, (v, t) in sobras().items()]
     elif cat == "dev_cache":
         achados = list(_dev_cache_itens())
+    elif cat == "jogos_cache":
+        from . import jogos
+        achados = jogos.itens_cache()
+    elif cat == "jogos_dados":
+        from . import jogos
+        achados = jogos.itens_prefixos_orfaos()
     elif cat == "snaps":
         for nome, versao, rev in snaps_antigos():
             c = f"/var/lib/snapd/snaps/{nome}_{rev}.snap"
@@ -1472,7 +1550,7 @@ def itens(cat):
                        if not _e_remoto_em(casa(c), montagens) and os.path.isfile(casa(c)) and os.path.getsize(casa(c))]
     else:
         for c in alvos(cat):
-            nome, detalhe = os.path.basename(c), ""
+            nome, detalhe = os.path.relpath(c, pasta_cache()) if cat == "cache" else os.path.basename(c), ""
             if cat == "pacotes":
                 if partes := arch.partes_do_arquivo(c):
                     nome, detalhe = partes[0], f"Versão {partes[1]}"
@@ -1487,6 +1565,7 @@ def itens(cat):
                 detalhe = f"De {dia(c)}"
             achados.append(Item(nome, detalhe, ocupado(c), [c]))
         if cat == "cache":
+            from . import jogos  # os caches dos programas de jogos têm a sua categoria
             montagens = _ler_montagens_ou_none()
             var_app = casa(".var/app")
             if montagens is not None and not _e_remoto_em(var_app, montagens):
@@ -1494,7 +1573,8 @@ def itens(cat):
                     if _e_remoto_em(pasta, montagens):
                         continue
                     # tmp está em uso enquanto o aplicativo está aberto.
-                    partes = [c for c in dentro(pasta) if mantivel(c, montagens) and os.path.basename(c) not in ("tmp", *MODELOS)]
+                    partes = [c for c in dentro(pasta) if mantivel(c, montagens) and os.path.basename(c) not in ("tmp", *MODELOS)
+                              and not jogos.e_cache_jogo_flatpak(c)]
                     if partes:
                         achados.append(Item(pasta.split(os.sep)[-2], "Cache do Flatpak", sum(map(ocupado, partes)), partes, curto(pasta)))
     pastas = [*sempre_protegidas(), *config.protegidas(), *(cache_em_uso() if cat in ("cache", "dev_cache") else ())]
@@ -1916,6 +1996,64 @@ def _apagar_dev_cache(caminho, base):
                 pass
 
 
+def _apagar_jogo_cache(caminho, raiz):
+    """Apaga item de jogos_cache ancorado por `dir_fd` a partir de `raiz`, sem seguir symlinks (anti-TOCTOU)."""
+    if tem_montagem(caminho):
+        return False
+    raiz_abs = os.path.abspath(raiz)
+    alvo_abs = os.path.abspath(caminho)
+    try:
+        rel = os.path.relpath(alvo_abs, raiz_abs)
+    except ValueError:
+        return False
+    if rel in (".", "..") or rel.startswith(".." + os.sep):
+        return False
+    partes = [p for p in rel.split(os.sep) if p and p != "."]
+    if not partes or ".." in partes:
+        return False
+    flags_dir = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fds = []
+    try:
+        home_abs = os.path.abspath(casa())
+        if raiz_abs != home_abs and os.path.realpath(raiz_abs) != os.path.realpath(home_abs):
+            if os.path.realpath(raiz_abs) != os.path.normpath(raiz_abs):
+                return False
+        cur_fd = os.open(raiz_abs, os.O_RDONLY | os.O_DIRECTORY)
+        fds.append(cur_fd)
+        for parte in partes[:-1]:
+            cur_fd = os.open(parte, flags_dir, dir_fd=cur_fd)
+            fds.append(cur_fd)
+        pai_fd = cur_fd
+        alvo_nome = partes[-1]
+        st = os.lstat(alvo_nome, dir_fd=pai_fd)
+        if stat.S_ISLNK(st.st_mode):
+            return False
+        if stat.S_ISDIR(st.st_mode):
+            pai_dev = os.fstat(pai_fd).st_dev
+            alvo_fd = os.open(alvo_nome, flags_dir, dir_fd=pai_fd)
+            fds.append(alvo_fd)
+            alvo_dev = os.fstat(alvo_fd).st_dev
+            if alvo_dev != pai_dev:
+                return False
+            _apagar_arvore_fd(alvo_fd, alvo_dev)
+            os.close(alvo_fd)
+            fds.pop()
+            os.rmdir(alvo_nome, dir_fd=pai_fd)
+        else:
+            os.unlink(alvo_nome, dir_fd=pai_fd)
+        return True
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    finally:
+        for fd in reversed(fds):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
 def apagar(caminho):
     """Apaga um item sem seguir links nem mexer em montagens. Devolve False se sobrou algo."""
     caminho = caminho.rstrip("/") or "/"
@@ -1971,6 +2109,8 @@ def _medir_com_disponibilidade():
             achados = itens(c.id)
             tamanhos[c.id] = sum(i.tamanho for i in achados)
             contagens[c.id] = len(achados)
+            if c.id in JOGOS:
+                disponiveis[c.id] = bool(achados)
     return tamanhos, contagens, disponiveis
 
 
@@ -2053,6 +2193,10 @@ def limpar(escolhidos, *, apagados=None):
     for cat in CATEGORIAS:
         if not cat.raiz and cat.id != "flatpaks":
             # Só o que a pessoa viu: o que chegou depois à lixeira fica.
+            orfaos_atuais = None
+            if cat.id == "jogos_dados" and escolhidos.get("jogos_dados"):
+                from . import jogos
+                orfaos_atuais = {p for it in jogos.itens_prefixos_orfaos() for p in it.caminhos}
             for item in escolhidos.get(cat.id, []):
                 if cat.id == "externa":
                     if _apagar_item_externo(item, pastas, removidos_externa):
@@ -2065,6 +2209,37 @@ def limpar(escolhidos, *, apagados=None):
                     restaram += (e_remoto(item.caminhos[0])
                                  or e_protegido(item.caminhos[0], pastas)
                                  or not editar(item.dados[1], item.caminhos[0]))
+                    continue
+                if item.dados[:1] == ("processos",) and rodando(item.dados[1]):
+                    restaram += 1
+                    continue
+                if cat.id == "jogos_dados":
+                    from . import jogos
+                    if rodando(("steam", "steamwebhelper", "wineserver", "gamescope", "reaper")):
+                        restaram += 1
+                        continue
+                    falhou_item = False
+                    for c in item.caminhos:
+                        if c not in (orfaos_atuais or set()) or not jogos.prefixo_orfao_seguro(c, pastas):
+                            falhou_item = True
+                            continue
+                        r = rodar(["gio", "trash", "--", c], tempo=600)
+                        if r.returncode != 0 or os.path.lexists(c):
+                            falhou_item = True
+                    restaram += int(falhou_item)
+                    continue
+                if cat.id == "jogos_cache":
+                    from . import jogos
+
+                    def _apagar_um_jogo_cache(c):
+                        if e_protegido(c, pastas):
+                            return False
+                        raiz_c = jogos._raiz_cache_permitida(c)
+                        if raiz_c is None or not jogos.cache_seguro_para_apagar(c):
+                            return False
+                        return _apagar_jogo_cache(c, raiz_c)
+                    saiu = [_apagar_um_jogo_cache(c) for c in item.caminhos]
+                    restaram += not all(saiu)
                     continue
                 if cat.id == "dev_cache":
                     def _apagar_um_dev(c):
