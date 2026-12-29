@@ -123,9 +123,10 @@ def _carregar_regex():
     else:
         re_home_q = None
         re_home = None
-    re_run_media_q = re.compile(r"(['\"])((?:file://(?:localhost)?)?/run/media/[^/\r\n]+(?:/(?:\\.|(?!\1)[^\r\n])*)?)\1")
+    # O Ubuntu e o Debian montam pendrives em /media/<usuário>, e os outros em /run/media/<usuário>.
+    re_run_media_q = re.compile(r"(['\"])((?:file://(?:localhost)?)?(?:/run)?/media/[^/\r\n]+(?:/(?:\\.|(?!\1)[^\r\n])*)?)\1")
     re_run_media = re.compile(
-        rf"(?:file://(?:localhost)?)?/run/media/[^/\s'\"<>)\],;|]+(?:/+[^\s'\"<>)\],;|]*)?(?:{seg_espaco}|{ext_espaco})?"
+        rf"(?<![\w.~/-])(?:file://(?:localhost)?)?(?:/run)?/media/[^/\s'\"<>)\],;|]+(?:/+[^\s'\"<>)\],;|]*)?(?:{seg_espaco}|{ext_espaco})?"
     )
     re_run_user_q = re.compile(r"(['\"])((?:file://(?:localhost)?)?/run/user/\d+(?:/(?:\\.|(?!\1)[^\r\n])*)?)\1")
     re_run_user = re.compile(
@@ -202,7 +203,7 @@ def anonimizar_caminho(caminho):
     for base in (home, real_home):
         if base and base != "/" and (s == base or s.startswith(base + "/")):
             return _redigir_bruto(s, "~")
-    if s.startswith("/run/media/"):
+    if s.startswith(("/run/media/", "/media/")):
         return _redigir_bruto(s, "/run/media")
     if s.startswith("/run/user/"):
         return _redigir_bruto(s, "/run/user")
@@ -235,7 +236,7 @@ def _pre_fatiar(texto):
     # Se ainda assim um caminho/segredo sensível atravessar a fronteira, recua para incluí-lo inteiro.
     home = (os.environ.get("HOME") or "").rstrip("/")
     real_home = os.path.realpath(home).rstrip("/") if home else ""
-    marcadores = ["/run/media/", "/run/user/", "password=", "passwd=", "token=", "secret=", "api_key=", "api-key="]
+    marcadores = ["/run/media/", "/media/", "/run/user/", "password=", "passwd=", "token=", "secret=", "api_key=", "api-key="]
     for base in (home, real_home):
         if base and base != "/":
             marcadores.append(base)

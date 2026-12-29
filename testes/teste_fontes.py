@@ -7122,6 +7122,16 @@ class TestesRegistro(unittest.TestCase):
             finally:
                 registro._mods = None
 
+    def test_pendrive_do_ubuntu_nao_mostra_o_nome_da_pessoa(self):
+        for texto in ("falhou /media/ana/PENDRIVE/exame.pdf aqui", "falhou '/media/ana/MEU PENDRIVE/exame.pdf'", "file:///media/ana/PENDRIVE/x", "alvo=/media/ana/PENDRIVE",
+                      "cp: /run/media/ana/PENDRIVE/x: erro"):
+            limpo = registro.sanitizar_texto(texto)
+            self.assertIn("/run/media/h:", limpo)
+            for vazou in ("ana", "PENDRIVE", "exame"):
+                self.assertNotIn(vazou, limpo)
+        self.assertNotIn("ana", registro.anonimizar_caminho("/media/ana/PENDRIVE/x"))
+        self.assertEqual(registro.sanitizar_texto("/usr/share/media/tema/x"), "/usr/share/media/tema/x")
+
     def test_logfmt_escapa_controle_ansi_bidi_e_surrogates(self):
         registro.iniciar_sessao(prefixo="sessao", pasta=self.logs, nivel=registro.INFO)
         registro.info("teste", "escape", msg="a b=c \"d\" \\e\r\n\t\x1b[31m\u202efake\udc80\u2028z")
