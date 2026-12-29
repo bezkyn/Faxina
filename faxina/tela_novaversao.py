@@ -29,7 +29,7 @@ class NovaVersao(Gtk.Box):
         self.botao.connect("clicked", lambda *_: self.agir())
         self.linha.add_suffix(self.botao)
         corpo.append(self.linha)
-        self.chave = Adw.SwitchRow(title="Procurar sozinho", subtitle="Quando você abre o Faxina, no máximo uma vez por hora. Ele só avisa, e quem decide instalar é você.",
+        self.chave = Adw.SwitchRow(title="Procurar sozinho", subtitle="Quando você abre o Faxina. Ele só avisa, e quem decide instalar é você.",
                                    active=novaversao.sozinho())
         self.chave.connect("notify::active", self.guardar)
         corpo.append(self.chave)
@@ -78,7 +78,7 @@ class NovaVersao(Gtk.Box):
         elif novaversao.forma() in (novaversao.PASTA, novaversao.NIX):
             self.abrir_pagina()
         else:
-            self.confirmar()
+            self.procurar(depois=self.confirmar)  # a pergunta mostra a versão que vai mesmo ser instalada
 
     # ----- procurar -----
 
@@ -93,7 +93,7 @@ class NovaVersao(Gtk.Box):
         if not self.trocada:
             self.procurar()
 
-    def procurar(self, calado=False):
+    def procurar(self, calado=False, depois=None):
         if self.lendo or self.baixando:
             return
         self.lendo = True
@@ -111,6 +111,8 @@ class NovaVersao(Gtk.Box):
             else:
                 self.versao, self.quando = achado.versao, time.time()
             self.mostrar("" if calado or not erro else str(erro))
+            if depois and not erro and self.ha_nova():
+                depois()
         em_segundo_plano(buscar, pronto)
 
     def guardar(self, *_):

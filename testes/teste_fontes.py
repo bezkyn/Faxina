@@ -3277,8 +3277,8 @@ class NovaVersao(ComPastaPropria):
 
     def test_uma_vez_por_hora_e_so_se_a_pessoa_quiser(self):
         self.assertTrue(novaversao.esta_na_hora())
-        novaversao.lembrar(novaversao.Lancamento("99.0.0", {}))
-        self.assertEqual((novaversao.lembrada()[0], novaversao.esta_na_hora()), ("99.0.0", False))
+        novaversao.lembrar(novaversao.Lancamento(novaversao.VERSAO, {}))
+        self.assertEqual((novaversao.lembrada()[0], novaversao.esta_na_hora()), (novaversao.VERSAO, False))
         config.mudar(versao_quando=time.time() - 3500)
         self.assertFalse(novaversao.esta_na_hora())
         config.mudar(versao_quando=time.time() - 3700)
@@ -3288,6 +3288,12 @@ class NovaVersao(ComPastaPropria):
         config.mudar(procurar_versao=False)
         self.assertFalse(novaversao.esta_na_hora())
         gravar(config.arquivo(), "{")
+        self.assertFalse(novaversao.esta_na_hora())
+
+    def test_com_uma_versao_esperando_procura_sempre(self):
+        novaversao.lembrar(novaversao.Lancamento("99.0.0", {}))  # a 99.1.0 pode ter saído um minuto depois
+        self.assertTrue(novaversao.esta_na_hora())
+        config.mudar(procurar_versao=False)
         self.assertFalse(novaversao.esta_na_hora())
 
     def test_troca_o_appimage_no_mesmo_lugar(self):
