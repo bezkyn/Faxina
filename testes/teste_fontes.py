@@ -23,7 +23,9 @@ from unittest import mock
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+os.environ["FAXINA_IDIOMA"] = "pt_BR"  # os testes conferem as frases em português, em qualquer computador
 from faxina import appimage, arch, atualizacoes, backups, config, emuso, espaco, fontes as f, historico, inicio, instalador, lembrete, lentidao, limpeza, mapa, maquina, metadados, navegadores, nix, novaversao, orfas, pecas, processos, registro, repetidos, repositorios, servicos, sistema, sobras, triturador, vassoura, verificacao, vistos  # noqa: E402
+from teste_idiomas import Idiomas  # noqa: E402, F401 (roda junto com os outros)
 
 
 def resposta(codigo=0, saida="", erro=""):
@@ -3313,6 +3315,13 @@ class NovaVersao(ComPastaPropria):
             self.assertEqual(arq.read(), self.PACOTE)
         self.assertTrue(os.access(caminho, os.X_OK))
         self.assertEqual((andou[-2:], os.listdir(os.path.dirname(caminho))), ([1.0, None], ["Faxina.AppImage"]))
+
+    def test_reabre_o_mesmo_que_estava_aberto(self):
+        with mock.patch.object(novaversao.appimage, "caminho", return_value=""), tempfile.TemporaryDirectory() as raiz, mock.patch.object(novaversao, "RAIZ", raiz):
+            with mock.patch.object(novaversao.shutil, "which", return_value="/usr/bin/faxina"):
+                self.assertEqual(novaversao.reabertura()[0], ["/usr/bin/faxina"])
+                gravar(os.path.join(raiz, "instalar.sh"), "")  # só existe na pasta do código
+                self.assertEqual(novaversao.reabertura()[0], [sys.executable, os.path.join(raiz, "faxina.py")])
 
     def test_o_antigo_fica_se_algo_der_errado(self):
         for conteudo in (self.PACOTE[:-5], self.PACOTE + b"x", b"y" * len(self.PACOTE)):

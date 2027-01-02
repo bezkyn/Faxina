@@ -88,7 +88,7 @@ class Travas(unittest.TestCase):
         self.assertEqual(self.regras(), set())
 
     def test_categoria_marcada_sozinha(self):
-        self.trocar("faxina/limpeza.py", '"Comandos que você já digitou", False,', '"Comandos que você já digitou", True,')
+        self.trocar("faxina/limpeza.py", 'tr("Comandos que você já digitou"), False,', 'tr("Comandos que você já digitou"), True,')
         self.assertIn("limpeza", self.regras())
 
     def test_categoria_nova_em_bloco(self):

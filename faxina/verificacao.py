@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from . import arch, fontes, nix, registro, sistema
 from .fontes import rodar, tamanho_legivel
+from .idiomas import tr, trn
 
 BOM, ATENCAO, INFO, ESPERA = "bom", "atencao", "info", "espera"
 
@@ -33,30 +34,30 @@ def reinicio(marca="/var/run/reboot-required"):
         precisa = nix.falta_reiniciar()
     if not precisa:
         return None
-    return Resultado("reinicio", ATENCAO, "Reinicie quando puder", "Uma atualização só termina depois de reiniciar",
-                     "Reiniciar", "reiniciar")
+    return Resultado("reinicio", ATENCAO, tr("Reinicie quando puder"), tr("Uma atualização só termina depois de reiniciar"),
+                     tr("Reiniciar"), "reiniciar")
 
 
 def espaco(livre, total):
-    detalhe = f"{tamanho_legivel(livre)} livres de {tamanho_legivel(total)}"
+    detalhe = tr("{livre} livres de {total}", livre=tamanho_legivel(livre), total=tamanho_legivel(total))
     if livre < 5 * 10**9 or livre < total * 0.05:
-        return Resultado("espaco", ATENCAO, "O disco está quase cheio", detalhe, "Ver o que ocupa", "espaco")
+        return Resultado("espaco", ATENCAO, tr("O disco está quase cheio"), detalhe, tr("Ver o que ocupa"), "espaco")
     if livre < total * 0.12:
-        return Resultado("espaco", ATENCAO, "O espaço está acabando", detalhe, "Ver o que ocupa", "espaco")
-    return Resultado("espaco", BOM, "Espaço de sobra", detalhe, "Ver o que ocupa", "espaco")
+        return Resultado("espaco", ATENCAO, tr("O espaço está acabando"), detalhe, tr("Ver o que ocupa"), "espaco")
+    return Resultado("espaco", BOM, tr("Espaço de sobra"), detalhe, tr("Ver o que ocupa"), "espaco")
 
 
 def memoria(usada, total):
     livre = 1 - sistema.porcento(usada, total)
     if livre < 0.1:
-        return Resultado("memoria", ATENCAO, "Memória quase cheia", "Feche programas que não está usando para ganhar velocidade",
-                         "Ver programas", "processos")
-    return Resultado("memoria", BOM, "Memória tranquila", f"{livre * 100:.0f}% livre para abrir mais programas")
+        return Resultado("memoria", ATENCAO, tr("Memória quase cheia"), tr("Feche programas que não está usando para ganhar velocidade"),
+                         tr("Ver programas"), "processos")
+    return Resultado("memoria", BOM, tr("Memória tranquila"), tr("{parte:.0f}% livre para abrir mais programas", parte=livre * 100))
 
 
 def calor(medida):
-    return Resultado("calor", ATENCAO, "O processador está quente demais", f"{medida.graus:.0f} °C há mais de meio minuto. Para se proteger, ele pode ficar mais lento",
-                     "Ver o que fazer", "calor")
+    return Resultado("calor", ATENCAO, tr("O processador está quente demais"), tr("{graus:.0f} °C há mais de meio minuto. Para se proteger, ele pode ficar mais lento", graus=medida.graus),
+                     tr("Ver o que fazer"), "calor")
 
 
 def interpretar_discos(texto):
@@ -92,10 +93,10 @@ def saude_do_disco():
                "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"], tempo=15)
     estado = interpretar_discos(r.stdout)
     if estado == "ruim":
-        return Resultado("disco", ATENCAO, "O disco dá sinais de defeito", "Copie seus arquivos importantes para outro lugar o quanto antes")
+        return Resultado("disco", ATENCAO, tr("O disco dá sinais de defeito"), tr("Copie seus arquivos importantes para outro lugar o quanto antes"))
     if estado == "bom":
-        return Resultado("disco", BOM, "Disco saudável", "Nenhum sinal de defeito")
-    return Resultado("disco", INFO, "Saúde do disco desconhecida", "Este disco não informou o estado dele")
+        return Resultado("disco", BOM, tr("Disco saudável"), tr("Nenhum sinal de defeito"))
+    return Resultado("disco", INFO, tr("Saúde do disco desconhecida"), tr("Este disco não informou o estado dele"))
 
 
 def rapidas():
@@ -114,34 +115,34 @@ def de_atualizacoes(busca):
     n = len(busca.itens)
     if not n:
         if busca.erros:
-            return Resultado("atualizacoes", INFO, "Não deu para ver todas as atualizações", "Confira a internet e verifique de novo",
-                             "Abrir", "atualizacoes")
+            return Resultado("atualizacoes", INFO, tr("Não deu para ver todas as atualizações"), tr("Confira a internet e verifique de novo"),
+                             tr("Abrir"), "atualizacoes")
         if fontes.base_nixos():
-            return Resultado("atualizacoes", INFO, "O NixOS se atualiza pela configuração", "O Faxina só acompanha o que não vem dela, como os Flatpaks")
-        return Resultado("atualizacoes", BOM, "Tudo atualizado", "Nenhuma atualização esperando")
+            return Resultado("atualizacoes", INFO, tr("O NixOS se atualiza pela configuração"), tr("O Faxina só acompanha o que não vem dela, como os Flatpaks"))
+        return Resultado("atualizacoes", BOM, tr("Tudo atualizado"), tr("Nenhuma atualização esperando"))
     seguras = sum(i.seguranca for i in busca.itens)
-    titulo = "Há 1 atualização esperando" if n == 1 else f"Há {n} atualizações esperando"
-    detalhe = ("1 delas corrige uma falha de segurança" if seguras == 1 else f"{seguras} delas corrigem falhas de segurança") \
-        if seguras else "Trazem melhorias e correções"
-    return Resultado("atualizacoes", ATENCAO, titulo, detalhe, "Ver atualizações", "atualizacoes")
+    titulo = trn("Há 1 atualização esperando", "Há {n} atualizações esperando", n)
+    detalhe = (trn("1 delas corrige uma falha de segurança", "{n} delas corrigem falhas de segurança", seguras)) \
+        if seguras else tr("Trazem melhorias e correções")
+    return Resultado("atualizacoes", ATENCAO, titulo, detalhe, tr("Ver atualizações"), "atualizacoes")
 
 
 def de_versao(versao):
-    return Resultado("versao", INFO, f"Saiu o Faxina {versao}", "Uma versão nova deste programa", "Ver", "atualizacoes")
+    return Resultado("versao", INFO, tr("Saiu o Faxina {versao}", versao=versao), tr("Uma versão nova deste programa"), tr("Ver"), "atualizacoes")
 
 
 def de_limpeza(soma):
     if soma < 200 * 10**6:
         return None
-    return Resultado("limpeza", INFO, f"Dá para liberar {tamanho_legivel(soma)}", "Miniaturas e lixeira" if fontes.base_nixos() else "Pacotes baixados, miniaturas e lixeira",
-                     "Revisar limpeza", "limpeza")
+    return Resultado("limpeza", INFO, tr("Dá para liberar {tamanho}", tamanho=tamanho_legivel(soma)), tr("Miniaturas e lixeira") if fontes.base_nixos() else tr("Pacotes baixados, miniaturas e lixeira"),
+                     tr("Revisar limpeza"), "limpeza")
 
 
 def resumir(resultados):
     """(título, frase) do topo da tela."""
     n = sum(r.estado == ATENCAO for r in resultados)
     if any(r.id == "disco" and r.estado == ATENCAO for r in resultados):
-        return "Seu computador precisa de cuidado", "O disco dá sinais de defeito"
+        return tr("Seu computador precisa de cuidado"), tr("O disco dá sinais de defeito")
     if n:
-        return "Está quase tudo certo", "1 ponto pede a sua atenção" if n == 1 else f"{n} pontos pedem a sua atenção"
-    return "Está tudo certo", "Nenhum problema encontrado"
+        return tr("Está quase tudo certo"), trn("1 ponto pede a sua atenção", "{n} pontos pedem a sua atenção", n)
+    return tr("Está tudo certo"), tr("Nenhum problema encontrado")

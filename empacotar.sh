@@ -30,7 +30,7 @@ install -d -m 755 "$R" "$R/DEBIAN" "$R/usr/bin" "$D/faxina" "$R/usr/share/applic
   "$R/usr/share/icons/hicolor/scalable/apps"
 install -m 644 faxina.py "$D/"
 install -m 644 faxina/*.py "$D/faxina/"
-cp -r dados "$D/"
+cp -r dados idiomas "$D/"
 install -m 644 dados/local.faxina.Faxina.svg "$R/usr/share/icons/hicolor/scalable/apps/"
 for t in dados/icone/*; do
   install -Dm 644 "$t/local.faxina.Faxina.png" "$R/usr/share/icons/hicolor/$(basename "$t")/apps/local.faxina.Faxina.png"

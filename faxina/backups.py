@@ -15,6 +15,7 @@ from urllib.parse import quote
 
 from . import arch, fontes, nix, registro
 from .fontes import APPIMAGE, DEB, FLATPAK, LOCAL, PACMAN, RPM, SNAP, App, Cancelado, Falha, resumo_erro, rodar
+from .idiomas import tr
 from .sobras import CACHE, SERVICO
 
 MANIFESTO = "manifesto.json"
@@ -82,7 +83,7 @@ def peso(caminho):
 
 def conferir_espaco(pasta, preciso):
     if shutil.disk_usage(pasta).free < preciso * 1.1 + 200 * 10**6:
-        raise Falha("Não há espaço livre suficiente para o backup.")
+        raise Falha(tr("Não há espaço livre suficiente para o backup."))
 
 
 # ---------- criar ----------
@@ -133,7 +134,7 @@ def guardar_pasta(pasta, destino, ignorar=()):
     pasta = os.path.normpath(os.path.abspath(pasta))
     if montagens is None or limpeza._e_remoto_em(pasta, montagens) or limpeza._e_remoto_em(destino, montagens):
         registro.aviso("backups", "pasta_remota_recusada", sem_montagens=montagens is None)
-        raise Falha("Esta pasta está em uma montagem remota ou não foi possível verificar as montagens.")
+        raise Falha(tr("Esta pasta está em uma montagem remota ou não foi possível verificar as montagens."))
     base = os.path.basename(pasta)
     pai = os.path.dirname(pasta)
     with tarfile.open(destino, "w:gz", compresslevel=3) as tar:
@@ -200,8 +201,7 @@ def criar_deb(app, outros, pasta, cache="/var/cache/apt/archives"):
             faltam.append(nome.split(":")[0])
     if faltam:
         registro.aviso("backups", "deb_faltantes", qtd=len(faltam), pacotes=",".join(faltam[:5]))
-        raise Falha("Não consegui baixar uma cópia de: " + ", ".join(faltam[:5])
-                    + ". Confira a internet. Programas instalados por um .deb avulso podem não estar em nenhum repositório.")
+        raise Falha(tr("Não consegui baixar uma cópia de: {nomes}. Confira a internet. Programas instalados por um .deb avulso podem não estar em nenhum repositório.", nomes=', '.join(faltam[:5])))
     r = rodar(["apt-mark", "showauto", *(p[0] for p in pacotes)])
     principal = next((v for n, v, _ in pacotes if n.split(":")[0] == app.id.split(":")[0]), "")
     return {"versao": principal, "automaticos": [x for x in r.stdout.split() if PACOTE.fullmatch(x)]}
@@ -210,7 +210,7 @@ def criar_deb(app, outros, pasta, cache="/var/cache/apt/archives"):
 def criar_rpm(app, outros, pasta, cache="/var/cache/libdnf5"):
     alvos = [app.id, *outros]
     if any(not PACOTE_RPM.fullmatch(x) for x in alvos):
-        raise Falha("Nome de pacote RPM inválido para backup.")
+        raise Falha(tr("Nome de pacote RPM inválido para backup."))
     r = rodar(["rpm", "-q", "--qf", "%{NAME}\t%{EPOCHNUM}\t%{VERSION}\t%{RELEASE}\t%{ARCH}\n", "--", *alvos])
     if r.returncode != 0:
         raise Falha(resumo_erro(r))
@@ -248,8 +248,7 @@ def criar_rpm(app, outros, pasta, cache="/var/cache/libdnf5"):
             faltam.append(nome)
     if faltam:
         registro.aviso("backups", "rpm_faltantes", qtd=len(faltam), pacotes=",".join(faltam[:5]))
-        raise Falha("Não consegui baixar uma cópia de: " + ", ".join(faltam[:5])
-                    + ". No Fedora, versões antigas costumam sair dos repositórios após atualizações.")
+        raise Falha(tr("Não consegui baixar uma cópia de: {nomes}. No Fedora, versões antigas costumam sair dos repositórios após atualizações.", nomes=', '.join(faltam[:5])))
     return {"versao": principal}
 
 
@@ -264,7 +263,7 @@ def sem_loja(e, origem):
     """O programa veio de um arquivo .flatpak? Aí a origem existe só no nome, sem endereço para baixar de novo."""
     r = rodar(["flatpak", "remotes", e, "--show-disabled", "--columns=name,url"])
     if r.returncode != 0:
-        raise Falha("Não consegui descobrir de onde este Flatpak veio.")
+        raise Falha(tr("Não consegui descobrir de onde este Flatpak veio."))
     enderecos = {c[0].strip(): "".join(c[1:]).strip() for c in (linha.split("\t") for linha in r.stdout.splitlines()) if c[0].strip()}
     return enderecos.get(origem, "") in ("", "-")
 
@@ -274,7 +273,7 @@ def criar_flatpak(app, pasta, apagar_dados):
     ref = rodar(["flatpak", "info", e, "--show-ref", app.id])
     origem = rodar(["flatpak", "info", e, "--show-origin", app.id])
     if ref.returncode or origem.returncode or not origem.stdout.strip():
-        raise Falha("Não consegui descobrir de onde este Flatpak veio.")
+        raise Falha(tr("Não consegui descobrir de onde este Flatpak veio."))
     # Sem apagar os dados, a pasta fica no lugar e não precisa de cópia.
     dados = os.path.expanduser(f"~/.var/app/{app.id}")
     if apagar_dados and os.path.isdir(dados):
@@ -283,13 +282,13 @@ def criar_flatpak(app, pasta, apagar_dados):
     guardado = {"ref": ref.stdout.strip(), "origem": origem.stdout.strip()}
     if sem_loja(e, guardado["origem"]):
         if app.escopo not in ("user", "system"):
-            raise Falha("Este Flatpak veio de um arquivo, e está em um lugar que o Faxina não sabe copiar.")
+            raise Falha(tr("Este Flatpak veio de um arquivo, e está em um lugar que o Faxina não sabe copiar."))
         conferir_espaco(pasta, app.tamanho)
         repositorio = "/var/lib/flatpak/repo" if app.escopo == "system" else os.path.expanduser("~/.local/share/flatpak/repo")
         r = rodar(["flatpak", "build-bundle", "--runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo", repositorio, os.path.join(pasta, SOLTO),
                    app.id, guardado["ref"].rsplit("/", 1)[-1]], tempo=None)
         if r.returncode != 0:
-            raise Falha("Este Flatpak veio de um arquivo, e não consegui guardar uma cópia dele. " + resumo_erro(r))
+            raise Falha(tr("Este Flatpak veio de um arquivo, e não consegui guardar uma cópia dele. ") + resumo_erro(r))
         guardado["arquivo"] = SOLTO
     return guardado
 
@@ -298,9 +297,9 @@ def criar_snap(app, pasta):
     r = rodar(["snap", "list", app.id])
     campos = r.stdout.splitlines()[1].split() if r.returncode == 0 and len(r.stdout.splitlines()) > 1 else []
     if len(campos) < 6:
-        raise Falha("Não consegui ler as informações deste Snap.")
+        raise Falha(tr("Não consegui ler as informações deste Snap."))
     if campos[2].startswith("x"):
-        raise Falha("Este Snap veio de um arquivo, então a loja não teria como trazer ele de volta. Guarde o arquivo .snap se quiser instalar de novo.")
+        raise Falha(tr("Este Snap veio de um arquivo, então a loja não teria como trazer ele de volta. Guarde o arquivo .snap se quiser instalar de novo."))
     dados = os.path.expanduser(f"~/snap/{app.id}")
     if os.path.isdir(dados):
         conferir_espaco(pasta, peso(dados))
@@ -322,7 +321,7 @@ def criar_appimage(app, pasta):
         if n == 0:
             est_bin = registro.resumo_arquivo(destino)
         if limpeza.referencia_volume(origem) != volume:
-            raise Falha("O volume do aplicativo mudou durante o backup.")
+            raise Falha(tr("O volume do aplicativo mudou durante o backup."))
         arquivos.append([nome, origem])
         volumes[nome] = volume
     registro.info(
@@ -349,9 +348,9 @@ def guardar_sobras(sobras, pasta):
     casa = os.path.abspath(os.path.expanduser("~"))
     montagens = limpeza._ler_montagens_ou_none()
     if montagens is None:
-        raise Falha("Não foi possível verificar as montagens do sistema.")
+        raise Falha(tr("Não foi possível verificar as montagens do sistema."))
     if limpeza._e_remoto_em(pasta, montagens):
-        raise Falha("A pasta dos backups está em uma pasta de rede ou na nuvem.")
+        raise Falha(tr("A pasta dos backups está em uma pasta de rede ou na nuvem."))
     entram = []
     vistas = []
     for s in sorted(sobras, key=lambda x: (len(os.path.abspath(x.caminho)), os.path.abspath(x.caminho))):
@@ -449,7 +448,7 @@ def criar(app, outros=(), apagar_dados=False, sobras=()):
     except (OSError, tarfile.TarError) as e:
         registro.erro("backups", "criar_falha", tipo=app.tipo, app_id=app_id,
                       erro=type(e).__name__, errno=getattr(e, "errno", None))
-        raise Falha(f"O backup não foi concluído: {e}") from e
+        raise Falha(tr("O backup não foi concluído: {erro}", erro=e)) from e
     finally:
         shutil.rmtree(parcial, ignore_errors=True)
     backup = ler(final)
@@ -499,7 +498,7 @@ def conferir(backup):
             motivo = "nome_invalido" if "/" in nome else "ausente" if not os.path.isfile(caminho) else "hash_divergente"
             registro.erro("backups", "integridade_falha", tipo=backup.app.tipo,
                           app_id=_id_seguro(backup.app), motivo=motivo)
-            raise Falha("O backup está incompleto ou foi alterado.")
+            raise Falha(tr("O backup está incompleto ou foi alterado."))
 
 
 def devolver_dados(backup, destino):
@@ -560,12 +559,12 @@ def _volumes_da_copia(backup):
         try:
             volume = limpeza.referencia_volume(destino)
         except OSError as e:
-            raise Falha(f"Não deu para acessar {destino}. O backup continua guardado.") from e
+            raise Falha(tr("Não deu para acessar {destino}. O backup continua guardado.", destino=destino)) from e
         if nome in gravados:
             if gravados[nome] != volume:
-                raise Falha(f"Conecte o volume de {destino} e tente de novo. O backup continua guardado.")
+                raise Falha(tr("Conecte o volume de {destino} e tente de novo. O backup continua guardado.", destino=destino))
         elif not limpeza._esta_dentro(destino, casa) or volume != limpeza.referencia_volume(casa):
-            raise Falha(f"Não deu para confirmar o disco original de {destino}. O backup continua guardado.")
+            raise Falha(tr("Não deu para confirmar o disco original de {destino}. O backup continua guardado.", destino=destino))
         volumes[nome] = volume
     return volumes
 
@@ -579,12 +578,12 @@ def reinstalar(backup, elevar):
     elif app.tipo == RPM:
         rpms = [os.path.join(backup.pasta, n) for n in dados["somas"] if n.endswith(".rpm")]
         if not rpms:
-            raise Falha("O backup não tem nenhum pacote .rpm para reinstalar.")
+            raise Falha(tr("O backup não tem nenhum pacote .rpm para reinstalar."))
         executar([*elevar, "/bin/sh", "-c", INSTALAR_RPM, "faxina", *rpms], True)
     elif app.tipo == PACMAN:
         pacotes = [os.path.join(backup.pasta, n) for n in dados["somas"] if arch.FIM_DE_PACOTE.search(n) and not n.endswith(".sig")]
         if not pacotes:
-            raise Falha("O backup não tem nenhum pacote para reinstalar.")
+            raise Falha(tr("O backup não tem nenhum pacote para reinstalar."))
         autos = " ".join(x for x in dados["automaticos"] if arch.NOME.fullmatch(x))
         executar([*elevar, "/bin/sh", "-c", arch.INSTALAR, "faxina", autos, *pacotes], True)
     elif app.tipo == FLATPAK and dados.get("arquivo"):
@@ -619,7 +618,7 @@ def reinstalar(backup, elevar):
                                 os.unlink(alvo)
                                 raise
                     except FileExistsError as e:
-                        raise Falha("O destino mudou durante a restauração. O backup continua guardado.") from e
+                        raise Falha(tr("O destino mudou durante a restauração. O backup continua guardado.")) from e
                 restaurados += 1
                 if destino == app.id:
                     est_dest = registro.resumo_arquivo(destino)
@@ -642,13 +641,13 @@ def reinstalar(backup, elevar):
                             executavel=False,
                         )
             elif os.path.islink(destino) or not os.path.isfile(destino) or sha256(destino) != dados["somas"][nome]:
-                raise Falha(f"Já existe um arquivo diferente em {destino}. O backup continua guardado.")
+                raise Falha(tr("Já existe um arquivo diferente em {destino}. O backup continua guardado.", destino=destino))
             else:
                 pulados += 1
         registro.info("backups", "reinstalar_arquivos", tipo=app.tipo, app_id=_id_seguro(app),
                       restaurados=restaurados, pulados=pulados)
     if not fontes.ainda_instalado(app):
-        raise Falha("O comando terminou, mas o aplicativo não apareceu instalado.")
+        raise Falha(tr("O comando terminou, mas o aplicativo não apareceu instalado."))
 
 
 def restaurar(backup, elevar=("pkexec",)):
@@ -667,7 +666,7 @@ def restaurar(backup, elevar=("pkexec",)):
             pass
     elif not retomada:
         registro.aviso("backups", "restaurar_ja_instalado", tipo=app.tipo, app_id=app_id)
-        raise Falha("Este aplicativo já está instalado.")
+        raise Falha(tr("Este aplicativo já está instalado."))
     try:
         if app.tipo in (APPIMAGE, LOCAL):
             _volumes_da_copia(backup)
@@ -677,7 +676,6 @@ def restaurar(backup, elevar=("pkexec",)):
     except (OSError, tarfile.TarError) as e:
         registro.erro("backups", "restaurar_parcial", tipo=app.tipo, app_id=app_id,
                       erro=type(e).__name__, errno=getattr(e, "errno", None))
-        raise Falha(f"O aplicativo voltou, mas as configurações dele não: {getattr(e, 'strerror', None) or e}. "
-                    "Restaure de novo para trazer o que faltou.") from e
+        raise Falha(tr("O aplicativo voltou, mas as configurações dele não: {erro}. Restaure de novo para trazer o que faltou.", erro=getattr(e, 'strerror', None) or e)) from e
     descartar(backup)
     registro.info("backups", "restaurar_fim", tipo=app.tipo, app_id=app_id, retomada=retomada)

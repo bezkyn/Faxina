@@ -16,6 +16,7 @@ from urllib.parse import unquote
 
 from . import arch, config, fontes, nix, processos, registro
 from .fontes import Cancelado, Falha, ler_desktop, resumo_erro, rodar
+from .idiomas import tr
 
 
 @dataclass(frozen=True)
@@ -29,36 +30,36 @@ class Categoria:
     grupo: str
 
 
-GRUPOS = ("Arquivos", "Jogos", "Sistema", "Rastros", "Desenvolvimento")
+GRUPOS = (tr("Arquivos"), tr("Jogos"), tr("Sistema"), tr("Rastros"), tr("Desenvolvimento"))
 CATEGORIAS = [
-    Categoria("lixeira", "ph-trash-symbolic", "Lixeira", "Arquivos que você já apagou", True, False, "Arquivos"),
-    Categoria("externa", "ph-usb-symbolic", "Lixeira de pendrives e HDs externos",
-              "O que você apagou neles e continua ocupando espaço", False, False, "Arquivos"),
-    Categoria("miniaturas", "ph-image-symbolic", "Miniaturas", "Recriadas ao abrir as pastas de novo", True, False, "Arquivos"),
-    Categoria("cache", "ph-stack-symbolic", "Cache de aplicativos",
-              "Inclui os Flatpaks. Alguns apps podem abrir mais devagar na primeira vez", False, False, "Arquivos"),
-    Categoria("jogos_cache", "ph-game-controller-symbolic", "Cache e registros de jogos",
-              "Da Steam, Heroic, Lutris e outros. São criados de novo quando você joga", False, False, "Jogos"),
-    Categoria("jogos_dados", "ph-trash-symbolic", "Prefixos de jogos removidos",
-              "O que a Steam guardou de jogos que você já desinstalou. Vai para a lixeira", False, False, "Jogos"),
-    Categoria("pacotes", "ph-package-symbolic", "Pacotes baixados", "Instaladores que o sistema já usou", True, True, "Sistema"),
-    Categoria("sobras", "ph-puzzle-piece-symbolic", "Pacotes que sobraram (órfãos)",
-              "Vieram junto com programas que não usam mais eles", False, True, "Sistema"),
-    Categoria("flatpaks", "ph-stack-symbolic", "Peças do Flatpak sem uso",
-              "Vieram com Flatpaks que você já removeu. Se precisar, o Flatpak baixa de novo", False, False, "Sistema"),
-    Categoria("snaps", "ph-clock-counter-clockwise-symbolic", "Versões antigas de Snap",
-              "Guardadas para voltar atrás depois de uma atualização", False, True, "Sistema"),
-    Categoria("falhas", "ph-bug-symbolic", "Relatórios de falha", "Só servem para enviar aos desenvolvedores", False, True, "Sistema"),
-    Categoria("registros", "ph-file-text-symbolic", "Registros antigos",
-              "Com mais de 7 dias, úteis para investigar erros", False, True, "Sistema"),
-    Categoria("recentes", "ph-clock-symbolic", "Documentos recentes", "Limpa só a lista. Os documentos ficam onde estão", False, False, "Rastros"),
-    Categoria("programas", "ph-play-circle-symbolic", "Recentes dos programas",
-              "VLC, LibreOffice, mpv e Editor de Texto. Feche os programas antes", False, False, "Rastros"),
-    Categoria("terminal", "ph-terminal-window-symbolic", "Histórico do terminal", "Comandos que você já digitou", False, False, "Rastros"),
-    Categoria("atalhos", "ph-link-break-symbolic", "Atalhos quebrados",
-              "Itens do menu que abrem programas que não existem mais", False, False, "Rastros"),
-    Categoria("dev_cache", "ph-code-symbolic", "Caches de desenvolvimento",
-              "Downloads recriáveis de pip, uv, poetry, npm, yarn, pnpm, cargo, go e gradle", False, False, "Desenvolvimento"),
+    Categoria("lixeira", "ph-trash-symbolic", tr("Lixeira"), tr("Arquivos que você já apagou"), True, False, tr("Arquivos")),
+    Categoria("externa", "ph-usb-symbolic", tr("Lixeira de pendrives e HDs externos"),
+              tr("O que você apagou neles e continua ocupando espaço"), False, False, tr("Arquivos")),
+    Categoria("miniaturas", "ph-image-symbolic", tr("Miniaturas"), tr("Recriadas ao abrir as pastas de novo"), True, False, tr("Arquivos")),
+    Categoria("cache", "ph-stack-symbolic", tr("Cache de aplicativos"),
+              tr("Inclui os Flatpaks. Alguns apps podem abrir mais devagar na primeira vez"), False, False, tr("Arquivos")),
+    Categoria("jogos_cache", "ph-game-controller-symbolic", tr("Cache e registros de jogos"),
+              tr("Da Steam, Heroic, Lutris e outros. São criados de novo quando você joga"), False, False, tr("Jogos")),
+    Categoria("jogos_dados", "ph-trash-symbolic", tr("Prefixos de jogos removidos"),
+              tr("O que a Steam guardou de jogos que você já desinstalou. Vai para a lixeira"), False, False, tr("Jogos")),
+    Categoria("pacotes", "ph-package-symbolic", tr("Pacotes baixados"), tr("Instaladores que o sistema já usou"), True, True, tr("Sistema")),
+    Categoria("sobras", "ph-puzzle-piece-symbolic", tr("Pacotes que sobraram (órfãos)"),
+              tr("Vieram junto com programas que não usam mais eles"), False, True, tr("Sistema")),
+    Categoria("flatpaks", "ph-stack-symbolic", tr("Peças do Flatpak sem uso"),
+              tr("Vieram com Flatpaks que você já removeu. Se precisar, o Flatpak baixa de novo"), False, False, tr("Sistema")),
+    Categoria("snaps", "ph-clock-counter-clockwise-symbolic", tr("Versões antigas de Snap"),
+              tr("Guardadas para voltar atrás depois de uma atualização"), False, True, tr("Sistema")),
+    Categoria("falhas", "ph-bug-symbolic", tr("Relatórios de falha"), tr("Só servem para enviar aos desenvolvedores"), False, True, tr("Sistema")),
+    Categoria("registros", "ph-file-text-symbolic", tr("Registros antigos"),
+              tr("Com mais de 7 dias, úteis para investigar erros"), False, True, tr("Sistema")),
+    Categoria("recentes", "ph-clock-symbolic", tr("Documentos recentes"), tr("Limpa só a lista. Os documentos ficam onde estão"), False, False, tr("Rastros")),
+    Categoria("programas", "ph-play-circle-symbolic", tr("Recentes dos programas"),
+              tr("VLC, LibreOffice, mpv e Editor de Texto. Feche os programas antes"), False, False, tr("Rastros")),
+    Categoria("terminal", "ph-terminal-window-symbolic", tr("Histórico do terminal"), tr("Comandos que você já digitou"), False, False, tr("Rastros")),
+    Categoria("atalhos", "ph-link-break-symbolic", tr("Atalhos quebrados"),
+              tr("Itens do menu que abrem programas que não existem mais"), False, False, tr("Rastros")),
+    Categoria("dev_cache", "ph-code-symbolic", tr("Caches de desenvolvimento"),
+              tr("Downloads recriáveis de pip, uv, poetry, npm, yarn, pnpm, cargo, go e gradle"), False, False, tr("Desenvolvimento")),
 ]
 
 # Downloads grandes que ficam em ~/.cache, mas não são recriados sozinhos.
@@ -586,7 +587,7 @@ def _dev_cache_itens(pastas=None):
         if _dev_cache_seguro(caminho_dev, base_dev) and not e_protegido(caminho_dev, pastas) and tem_conteudo(caminho_dev):
             tam = ocupado(caminho_dev)
             if tam > 0:
-                yield Item(nome_dev, "Cache de desenvolvimento (recriável)", tam, [caminho_dev], curto(caminho_dev))
+                yield Item(nome_dev, tr("Cache de desenvolvimento (recriável)"), tam, [caminho_dev], curto(caminho_dev))
 
 
 def _expandir_cache(caminho, dev_caminhos, montagens=None):
@@ -728,7 +729,7 @@ def cache_em_uso(raiz="/proc"):
 def cache_que_fica():
     """O que a revisão mostra que não vai sair."""
     def motivo(quem):
-        return "Tem arquivos que vieram da sua configuração do Home Manager" if quem == HOME_MANAGER else f"O programa “{quem}” precisa desta pasta para abrir"
+        return tr("Tem arquivos que vieram da sua configuração do Home Manager") if quem == HOME_MANAGER else tr("O programa “{nome}” precisa desta pasta para abrir", nome=quem)
     return sorted((Item(os.path.basename(c), motivo(quem), ocupado(c), [c]) for c, quem in cache_em_uso().items() if mantivel(c)), key=lambda i: -i.tamanho)
 
 
@@ -773,7 +774,7 @@ def sobras_dnf(levantar=False):
     abortado = r.returncode == 1 and "Operation aborted by the user" in texto
     if r.returncode != 0 and not abortado:
         if levantar:
-            raise Falha("Não deu para conferir os pacotes órfãos. " + resumo_erro(r))
+            raise Falha(tr("Não deu para conferir os pacotes órfãos. ") + resumo_erro(r))
         return {}
     nomes = fontes.interpretar_simulacao_dnf(texto)
     if not nomes:
@@ -781,7 +782,7 @@ def sobras_dnf(levantar=False):
     r = rodar(["rpm", "-q", "--qf", "%{NAME}\t%{VERSION}-%{RELEASE}\t%{SIZE}\n", "--", *nomes])
     if r.returncode != 0:
         if levantar:
-            raise Falha("Não deu para conferir os pacotes órfãos. " + resumo_erro(r))
+            raise Falha(tr("Não deu para conferir os pacotes órfãos. ") + resumo_erro(r))
         return {}
     nucleo = platform.release()
     achados = {}
@@ -880,7 +881,7 @@ def flatpaks_sem_uso(levantar=False):
     r = rodar(["flatpak", "list", "--all", "--columns=ref,size,installation,name"])
     if r.returncode != 0:
         if levantar:
-            raise Falha("Não deu para conferir as peças do Flatpak. " + resumo_erro(r))
+            raise Falha(tr("Não deu para conferir as peças do Flatpak. ") + resumo_erro(r))
         return []
     tem = {}
     for linha in r.stdout.splitlines():
@@ -915,15 +916,15 @@ def tirar_flatpaks(itens_, escopos=("system", "user"), conferido=False):
         ainda = {(onde, ref) for onde, ref, *_ in flatpaks_sem_uso(levantar=True)}
         if faltam := set(querem) - ainda:
             registro.aviso("limpeza", "flatpak_drift", faltando=len(faltam))
-            raise Falha("Algumas peças do Flatpak voltaram a ser usadas desde a revisão. Tente de novo.")
+            raise Falha(tr("Algumas peças do Flatpak voltaram a ser usadas desde a revisão. Tente de novo."))
     for onde in escopos:
         if refs := [ref for o, ref in querem if o == onde]:
             r = rodar(["flatpak", "uninstall", "-y", "--noninteractive", f"--{onde}", *(f"runtime/{ref}" for ref in refs)], tempo=None, ok=(0, 126))
             if onde == "system" and _flatpak_cancelado(r):
                 registro.info("limpeza", "flatpak_cancelado", onde=onde, rc=r.returncode)
-                raise NadaApagado("O sistema não autorizou tirar as Peças do Flatpak sem uso. Para limpar o resto, desmarque essa opção.")
+                raise NadaApagado(tr("O sistema não autorizou tirar as Peças do Flatpak sem uso. Para limpar o resto, desmarque essa opção."))
             if r.returncode != 0:
-                raise Falha("O Flatpak não conseguiu tirar as peças sem uso. " + resumo_erro(r))
+                raise Falha(tr("O Flatpak não conseguiu tirar as peças sem uso. ") + resumo_erro(r))
 
 
 def quebrado(d):
@@ -990,7 +991,7 @@ def curto(caminho):
 
 def dia(caminho):
     try:
-        return time.strftime("%d/%m/%Y", time.localtime(os.lstat(caminho).st_mtime))
+        return time.strftime(tr("%d/%m/%Y"), time.localtime(os.lstat(caminho).st_mtime))
     except OSError:
         return ""
 
@@ -1088,7 +1089,7 @@ def _id_montagem(fd):
         for linha in arq:
             if linha.startswith("mnt_id:"):
                 return int(linha.split()[1])
-    raise OSError("Não deu para identificar a montagem")
+    raise OSError(tr("Não deu para identificar a montagem"))
 
 
 def _identidade_disco(fd):
@@ -1135,22 +1136,22 @@ def _ler_entrada(fd, nome, montagem, dev):
     except FileNotFoundError:
         return None
     if st.st_dev != dev:
-        raise OSError("Outra montagem na lixeira")
+        raise OSError(tr("Outra montagem na lixeira"))
     tamanho = st.st_blocks * 512
     filhos = None
     if stat.S_ISDIR(st.st_mode):
         sub = os.open(nome, _DIR_SEM_LINK, dir_fd=fd)
         try:
             if _id_montagem(sub) != montagem or _assinatura(os.fstat(sub)) != _assinatura(st):
-                raise OSError("A pasta mudou")
+                raise OSError(tr("A pasta mudou"))
             filhos = {}
             for filho in os.listdir(sub):
                 entrada = _ler_entrada(sub, filho, montagem, dev)
                 if entrada is None:
-                    raise OSError("A pasta mudou")
+                    raise OSError(tr("A pasta mudou"))
                 filhos[filho] = entrada
             if _assinatura(os.fstat(sub)) != _assinatura(st):
-                raise OSError("A pasta mudou")
+                raise OSError(tr("A pasta mudou"))
             tamanho += sum(e.bytes for e in filhos.values())
         finally:
             os.close(sub)
@@ -1162,7 +1163,7 @@ def _ler_entrada(fd, nome, montagem, dev):
 def _tirar_entrada(fd, nome, entrada, montagem, removidos_lote=None):
     atual = _assinatura(os.stat(nome, dir_fd=fd, follow_symlinks=False))
     if not _identidade_confere(atual, entrada.identidade, removidos_lote or {}):
-        raise OSError("O item mudou")
+        raise OSError(tr("O item mudou"))
     if entrada.filhos is None:
         os.unlink(nome, dir_fd=fd)
         if removidos_lote is not None:
@@ -1172,12 +1173,12 @@ def _tirar_entrada(fd, nome, entrada, montagem, removidos_lote=None):
     sub = os.open(nome, _DIR_SEM_LINK, dir_fd=fd)
     try:
         if _id_montagem(sub) != montagem or _assinatura(os.fstat(sub)) != atual:
-            raise OSError("A pasta mudou")
+            raise OSError(tr("A pasta mudou"))
         # Só percorre os nomes que constavam na revisão.
         for filho, revisado in entrada.filhos.items():
             _tirar_entrada(sub, filho, revisado, montagem, removidos_lote)
         if _assinatura(os.stat(nome, dir_fd=fd, follow_symlinks=False))[:3] != atual[:3]:
-            raise OSError("A pasta mudou")
+            raise OSError(tr("A pasta mudou"))
         os.rmdir(nome, dir_fd=fd)
     finally:
         os.close(sub)
@@ -1232,7 +1233,7 @@ def _raiz_da_montagem(fd):
             campos = linha.split()
             if len(campos) > 4 and campos[0] == alvo:
                 return _desescapar_octal(campos[3])
-    raise OSError("A montagem mudou.")
+    raise OSError(tr("A montagem mudou."))
 
 
 def _ref_do_fd(fd, ponto):
@@ -1244,11 +1245,11 @@ def referencia_volume(caminho):
     """Identifica o volume e a raiz montada para voltar a ele em outra sessão."""
     montagens = _ler_montagens_ou_none()
     if montagens is None or _e_remoto_em(caminho, montagens):
-        raise OSError("Volume local indisponível")
+        raise OSError(tr("Volume local indisponível"))
     real = os.path.realpath(caminho)
     ponto, _ = _montagem_mais_proxima_em(real, montagens)
     if not ponto:
-        raise OSError("Não deu para identificar o volume")
+        raise OSError(tr("Não deu para identificar o volume"))
     with ExitStack() as abertos:
         fd = os.open(ponto, _DIR_SEM_LINK)
         abertos.callback(os.close, fd)
@@ -1260,16 +1261,16 @@ def pasta_no_volume(caminho, volume):
     """Abre ou cria a pasta no volume conferido, mantendo os descritores abertos."""
     caminho = os.path.realpath(caminho)
     if referencia_volume(caminho) != volume:
-        raise OSError("Monte o volume original e tente de novo.")
+        raise OSError(tr("Monte o volume original e tente de novo."))
     ponto = volume["ponto"]
     partes = os.path.relpath(caminho, ponto).split(os.sep)
     if ".." in partes:
-        raise OSError("A pasta está fora do volume.")
+        raise OSError(tr("A pasta está fora do volume."))
     with ExitStack() as abertos:
         fd = os.open(ponto, _DIR_SEM_LINK)
         abertos.callback(os.close, fd)
         if _ref_do_fd(fd, ponto) != volume:
-            raise OSError("O volume mudou.")
+            raise OSError(tr("O volume mudou."))
         montagem = _id_montagem(fd)
         for parte in partes:
             if parte == ".":
@@ -1281,7 +1282,7 @@ def pasta_no_volume(caminho, volume):
                 sub = os.open(parte, _DIR_SEM_LINK, dir_fd=fd)
             abertos.callback(os.close, sub)
             if _id_montagem(sub) != montagem:
-                raise OSError("O volume mudou.")
+                raise OSError(tr("O volume mudou."))
             fd = sub
         yield f"/proc/self/fd/{fd}"
 
@@ -1291,15 +1292,15 @@ def _pai_revisado(abertos, raiz_fd, disco, caminho, montagem):
     bases = [(f".Trash-{os.getuid()}",), (".Trash", str(os.getuid()))]
     sobra = partes[-2:]
     if tuple(partes[:-2]) not in bases or sobra[0] not in ("files", "info", "expunged"):
-        raise OSError("Caminho fora da lixeira do disco")
+        raise OSError(tr("Caminho fora da lixeira do disco"))
     fd = raiz_fd
     for parte in partes[:-1]:
         fd = os.open(parte, _DIR_SEM_LINK, dir_fd=fd)
         abertos.callback(os.close, fd)
         if _id_montagem(fd) != montagem:
-            raise OSError("A lixeira atravessa outra montagem")
+            raise OSError(tr("A lixeira atravessa outra montagem"))
     if os.fstat(fd).st_uid != os.getuid():
-        raise OSError("A pasta da lixeira pertence a outra pessoa")
+        raise OSError(tr("A pasta da lixeira pertence a outra pessoa"))
     return fd, partes[-1]
 
 
@@ -1358,7 +1359,7 @@ def itens_da_lixeira(base, topo="", *, montagens=None):
         if origem and not origem.startswith("/"):
             origem = os.path.join(topo, origem)  # em outro disco, o caminho é relativo a ele
         achados.append(Item(os.path.basename(origem) or os.path.basename(c),
-                            f"Estava em {curto(os.path.dirname(origem))}" if origem else "Origem desconhecida",
+                            tr("Estava em {pasta}", pasta=curto(os.path.dirname(origem))) if origem else tr("Origem desconhecida"),
                             0 if topo else ocupado(c), [c, info]))
     soltos = []
     for sub in ("info", "expunged"):
@@ -1367,9 +1368,9 @@ def itens_da_lixeira(base, topo="", *, montagens=None):
             continue
         soltos += [c for c in dentro(sub_dir) if c not in usados and not _e_remoto_em(c, montagens)]
     if topo:
-        achados.extend(Item(os.path.basename(c), "Restos da lixeira", 0, [c]) for c in soltos)
+        achados.extend(Item(os.path.basename(c), tr("Restos da lixeira"), 0, [c]) for c in soltos)
     elif soltos:
-        achados.append(Item("Restos da lixeira", "Anotações de arquivos que já não existem", sum(map(ocupado, soltos)), soltos,
+        achados.append(Item(tr("Restos da lixeira"), tr("Anotações de arquivos que já não existem"), sum(map(ocupado, soltos)), soltos,
                             curto(base)))
     return achados
 
@@ -1394,9 +1395,9 @@ EDITAVEIS = [
                                                            "snap/libreoffice/current/.config/libreoffice/*/user/registrymodifications.xcu")),
 ]
 APAGAVEIS = [
-    ("mpv", "Onde parou cada vídeo", (".local/state/mpv/watch_later/*", ".config/mpv/watch_later/*", ".var/app/io.mpv.Mpv/config/mpv/watch_later/*",
+    ("mpv", tr("Onde parou cada vídeo"), (".local/state/mpv/watch_later/*", ".config/mpv/watch_later/*", ".var/app/io.mpv.Mpv/config/mpv/watch_later/*",
                                       ".var/app/io.github.celluloid_player.Celluloid/config/celluloid/watch_later/*")),
-    ("Editor de Texto", "Só a lista. Os textos ficam", (".local/share/gnome-text-editor/recently-used.xbel",
+    (tr("Editor de Texto"), tr("Só a lista. Os textos ficam"), (".local/share/gnome-text-editor/recently-used.xbel",
                                                         ".var/app/org.gnome.TextEditor/data/gnome-text-editor/recently-used.xbel")),
 ]
 
@@ -1424,7 +1425,7 @@ def itens_dos_programas():
                 except (OSError, UnicodeError):
                     continue
                 if sobra := len(texto.encode()) - len(tirar(texto).encode()):
-                    achados.append(Item(nome, "Só a lista de recentes. O resto das preferências fica", sobra, [c], dados=("editar", nome)))
+                    achados.append(Item(nome, tr("Só a lista de recentes. O resto das preferências fica"), sobra, [c], dados=("editar", nome)))
     for nome, detalhe, padroes in APAGAVEIS:
         cs = []
         for p in padroes:
@@ -1516,14 +1517,16 @@ def editar(nome, caminho):
 
 
 HISTORICOS = [(".bash_history", "Terminal (bash)"), (".zsh_history", "Terminal (zsh)"), (".local/share/fish/fish_history", "Terminal (fish)"),
-              (".python_history", "Python"), (".node_repl_history", "Node"), (".sqlite_history", "SQLite"), (".lesshst", "Buscas no less")]
+              (".python_history", "Python"), (".node_repl_history", "Node"), (".sqlite_history", "SQLite"), (".lesshst", tr("Buscas no less"))]
+
+DE_TERMINAL = {".bash_history", ".zsh_history", ".local/share/fish/fish_history"}  # os que o próprio terminal grava ao fechar
 
 
 def itens(cat):
     """O que será apagado, item por item, do maior para o menor."""
     achados = []
     if cat == "sobras":
-        achados = [Item(n, f"Versão {v}", t) for n, (v, t) in sobras().items()]
+        achados = [Item(n, tr("Versão {versao}", versao=v), t) for n, (v, t) in sobras().items()]
     elif cat == "dev_cache":
         achados = list(_dev_cache_itens())
     elif cat == "jogos_cache":
@@ -1535,16 +1538,16 @@ def itens(cat):
     elif cat == "snaps":
         for nome, versao, rev in snaps_antigos():
             c = f"/var/lib/snapd/snaps/{nome}_{rev}.snap"
-            achados.append(Item(nome, f"Versão {versao}, revisão {rev}", ocupado(c), onde=c, dados=(nome, rev)))
+            achados.append(Item(nome, tr("Versão {versao}, revisão {rev}", versao=versao, rev=rev), ocupado(c), onde=c, dados=(nome, rev)))
     elif cat == "flatpaks":
-        achados = [Item(nome, f"Versão {ramo}", bytes_, onde=ref.split("/")[0], dados=(onde, ref)) for onde, ref, nome, ramo, bytes_ in flatpaks_sem_uso()]
+        achados = [Item(nome, tr("Versão {versao}", versao=ramo), bytes_, onde=ref.split("/")[0], dados=(onde, ref)) for onde, ref, nome, ramo, bytes_ in flatpaks_sem_uso()]
     elif cat == "recentes":
         lista = os.path.join(pasta_dados(), "recently-used.xbel")
         if not e_remoto(lista):
             docs = documentos_recentes(lista)
             if docs:
-                achados = [Item("Lista de documentos recentes", "Só a lista é apagada", ocupado(lista), [lista])]
-                achados += [Item(n, "Sai da lista, o arquivo continua", 0, onde=p) for n, p in docs]
+                achados = [Item(tr("Lista de documentos recentes"), tr("Só a lista é apagada"), ocupado(lista), [lista])]
+                achados += [Item(n, tr("Sai da lista, o arquivo continua"), 0, onde=p) for n, p in docs]
     elif cat == "atalhos":
         montagens = _ler_montagens_ou_none()
         apps_dir = os.path.join(pasta_dados(), "applications")
@@ -1554,7 +1557,7 @@ def itens(cat):
                     continue
                 d = ler_desktop(c)
                 if quebrado(d) and not nix.da_loja(c):
-                    achados.append(Item(d.get("Name") or os.path.basename(c), "Abria: " + d["Exec"], ocupado(c), [c]))
+                    achados.append(Item(d.get("Name") or os.path.basename(c), tr("Abria: {comando}", comando=d["Exec"]), ocupado(c), [c]))
     elif cat == "lixeira":
         achados = itens_da_lixeira(pasta_lixeira())
     elif cat == "externa":
@@ -1564,7 +1567,7 @@ def itens(cat):
     elif cat == "terminal":
         montagens = _ler_montagens_ou_none()
         if montagens is not None:
-            achados = [Item(nome, "Terminais abertos podem gravar de novo ao fechar" if "Terminal" in nome else "", ocupado(casa(c)), [casa(c)])
+            achados = [Item(nome, tr("Terminais abertos podem gravar de novo ao fechar") if c in DE_TERMINAL else "", ocupado(casa(c)), [casa(c)])
                        for c, nome in HISTORICOS
                        if not _e_remoto_em(casa(c), montagens) and os.path.isfile(casa(c)) and os.path.getsize(casa(c))]
     else:
@@ -1572,16 +1575,16 @@ def itens(cat):
             nome, detalhe = os.path.relpath(c, pasta_cache()) if cat == "cache" else os.path.basename(c), ""
             if cat == "pacotes":
                 if partes := arch.partes_do_arquivo(c):
-                    nome, detalhe = partes[0], f"Versão {partes[1]}"
+                    nome, detalhe = partes[0], tr("Versão {versao}", versao=partes[1])
                 elif nome.endswith(".rpm"):
                     base = re.sub(r"\.(?:x86_64|i686|i386|noarch|aarch64|armv7hl|ppc64le|s390x|riscv64|src)$", "", nome.removesuffix(".rpm"))
                     partes = base.rsplit("-", 2)
-                    nome, detalhe = partes[0], f"Versão {'-'.join(partes[1:])}" if len(partes) == 3 else detalhe
+                    nome, detalhe = partes[0], tr("Versão {versao}", versao='-'.join(partes[1:])) if len(partes) == 3 else detalhe
                 else:
                     partes = unquote(nome).removesuffix(".deb").split("_")
-                    nome, detalhe = partes[0], f"Versão {partes[1]}" if len(partes) > 1 else detalhe
+                    nome, detalhe = partes[0], tr("Versão {versao}", versao=partes[1]) if len(partes) > 1 else detalhe
             elif cat in ("falhas", "registros"):
-                detalhe = f"De {dia(c)}"
+                detalhe = tr("De {data}", data=dia(c))
             achados.append(Item(nome, detalhe, ocupado(c), [c]))
         if cat == "cache":
             from . import jogos  # os caches dos programas de jogos têm a sua categoria
@@ -1595,7 +1598,7 @@ def itens(cat):
                     partes = [c for c in dentro(pasta) if mantivel(c, montagens) and os.path.basename(c) not in ("tmp", *MODELOS)
                               and not jogos.e_cache_jogo_flatpak(c)]
                     if partes:
-                        achados.append(Item(pasta.split(os.sep)[-2], "Cache do Flatpak", sum(map(ocupado, partes)), partes, curto(pasta)))
+                        achados.append(Item(pasta.split(os.sep)[-2], tr("Cache do Flatpak"), sum(map(ocupado, partes)), partes, curto(pasta)))
     pastas = [*sempre_protegidas(), *config.protegidas(), *(cache_em_uso() if cat in ("cache", "dev_cache") else ())]
     if cat not in RAIZ:
         achados = [i for i in achados if not any(e_protegido(c, pastas) for c in i.caminhos)]
@@ -1945,7 +1948,7 @@ def _apagar_arvore_fd(dir_fd, dev_raiz):
                 if stat.S_ISDIR(st.st_mode):
                     if st.st_dev != dev_raiz:
                         registro.aviso("limpeza", "apagar_recusado", motivo="dev_diferente", origem_fn="arvore_fd")
-                        raise OSError("ponto de montagem interno")
+                        raise OSError(tr("ponto de montagem interno"))
                     sub_fd = os.open(nome, _DIR_SEM_LINK, dir_fd=fd)
                     pilha.append((sub_fd, True, fd, nome, None))
                 else:
@@ -2204,13 +2207,13 @@ def limpar(escolhidos, *, apagados=None):
     pastas = [*sempre_protegidas(), *config.protegidas()]
     if escolhidos.get("sobras") and set(sobras(levantar=True)) - {i.nome for i in escolhidos["sobras"]}:
         registro.aviso("limpeza", "limpeza_drift", cat="sobras")
-        raise NadaApagado("A lista de pacotes mudou desde a revisão. Tente de novo.")
+        raise NadaApagado(tr("A lista de pacotes mudou desde a revisão. Tente de novo."))
     flatpaks_escolhidos = escolhidos.get("flatpaks") or []
     if escolhidos.get("pacotes") and fontes.base_arch():
         vistos = {c for item in escolhidos["pacotes"] for c in item.caminhos}
         if not vistos or vistos != set(arch.baixados_velhos()):
             registro.aviso("limpeza", "limpeza_drift", cat="pacotes")
-            raise NadaApagado("A lista de pacotes baixados mudou ou não pôde ser conferida. Tente de novo.")
+            raise NadaApagado(tr("A lista de pacotes baixados mudou ou não pôde ser conferida. Tente de novo."))
     # A senha vem primeiro: se ela não vier, nada é apagado.
     falha = ""
     restaram = 0
@@ -2224,7 +2227,7 @@ def limpar(escolhidos, *, apagados=None):
             registro.info("limpeza", "limpeza_cancelada")
             raise Cancelado()
         if r.returncode == 127:  # é sempre do pkexec, antes de rodar: o roteiro só sai com 0 ou 1
-            raise NadaApagado(resumo_erro(r) + " Nada foi apagado.")
+            raise NadaApagado(tr("{erro} Nada foi apagado.", erro=resumo_erro(r)))
         if r.returncode != 0:
             falha = resumo_erro(r)  # o resto da limpeza não depende disto
     if escolhidos.get("cache") or escolhidos.get("dev_cache"):
@@ -2236,8 +2239,8 @@ def limpar(escolhidos, *, apagados=None):
             except NadaApagado as e:
                 registro.aviso("limpeza", "limpeza_flatpak_falha", onde="system", motivo="cancelado")
                 if not comando:
-                    raise NadaApagado(f"{e} Nada foi apagado.") from e
-                raise Falha(f"{falha} {e} O resto ficou como estava.".strip()) from e
+                    raise NadaApagado(tr("{erro} Nada foi apagado.", erro=e)) from e
+                raise Falha(tr("{falha} {erro} O resto ficou como estava.", falha=falha, erro=e).strip()) from e
             except Falha as e:
                 registro.aviso("limpeza", "limpeza_flatpak_falha", onde="system", motivo="falha")
                 falha = f"{falha} {e}".strip()
@@ -2322,9 +2325,9 @@ def limpar(escolhidos, *, apagados=None):
                         return apagar(c)
                     saiu = (_apagar_um(c) for c in item.caminhos)
                 # Na lixeira, a anotação de onde o arquivo estava só sai se ele saiu.
-                restaram += not all(saiu if cat.id == "lixeira" and item.nome != "Restos da lixeira" else list(saiu))
+                restaram += not all(saiu if cat.id == "lixeira" and item.nome != tr("Restos da lixeira") else list(saiu))
     registro.info("limpeza", "limpeza_fim", itens_qtd=itens_qtd, removidos_qtd=max(0, itens_qtd - restaram),
                   restaram=restaram, pulados_protegidos=pulados_protegidos, falha_raiz=bool(falha))
     if falha:
-        raise Falha("Os itens do sistema não foram todos limpos. " + falha)
+        raise Falha(tr("Os itens do sistema não foram todos limpos. ") + falha)
     return restaram

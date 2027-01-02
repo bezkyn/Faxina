@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: MIT
-"""Preferências em ~/.config/faxina/config.json: pastas protegidas, tema e sites que continuam conectados."""
+"""Preferências em ~/.config/faxina/config.json: pastas protegidas, tema, idioma e sites que continuam conectados."""
 
 import json
 import os
 
-from . import registro
+from . import idiomas, registro
+from .idiomas import tr
 
 TEMAS = ("sistema", "claro", "escuro")
 
@@ -24,7 +25,7 @@ def ler():
         return {}
     except ValueError as e:
         registro.aviso("config", "config_ilegivel", exc_tipo=type(e).__name__)
-        raise ValueError(f"As preferências em {arquivo()} estão ilegíveis.") from e
+        raise ValueError(tr("As preferências em {arquivo} estão ilegíveis.", arquivo=arquivo())) from e
     return dados
 
 
@@ -47,6 +48,11 @@ def tema():
     return valor if valor in TEMAS else "sistema"
 
 
+def idioma():
+    """O idioma escolhido, ou "" para seguir o computador."""
+    return idiomas.guardado()
+
+
 def protegidas():
     return [p for p in ler().get("protegidas", []) if isinstance(p, str) and p.startswith("/")]
 
@@ -56,7 +62,7 @@ def cookies_mantidos():
     sites = ler().get("cookies_mantidos", [])
     if not isinstance(sites, list):
         registro.aviso("config", "config_ilegivel", campo="cookies_mantidos")
-        raise ValueError(f"As preferências em {arquivo()} estão ilegíveis.")
+        raise ValueError(tr("As preferências em {arquivo} estão ilegíveis.", arquivo=arquivo()))
     return [s for s in sites if isinstance(s, str) and s]
 
 
@@ -72,7 +78,7 @@ def gravar(lista):
 def proteger(pasta):
     pasta = os.path.abspath(pasta)
     if pasta in ("/", os.path.expanduser("~")):
-        raise ValueError("Escolha uma pasta mais específica. Assim a limpeza não teria nada para apagar.")
+        raise ValueError(tr("Escolha uma pasta mais específica. Assim a limpeza não teria nada para apagar."))
     gravar([*protegidas(), pasta])
 
 

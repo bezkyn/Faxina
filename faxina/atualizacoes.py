@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 from . import arch, fontes, registro
 from .fontes import DEB, FLATPAK, PACMAN, RPM, SNAP, Cancelado, Falha, resumo_erro, rodar, rodar_vivo, tamanho_em_bytes
+from .idiomas import tr
 
 # `upgrade` nunca remove pacotes; o que exigiria remoção fica de fora.
 APT = ["apt-get", "-o", "Debug::NoLocking=1", "upgrade", "--with-new-pkgs"]
@@ -198,7 +199,7 @@ def buscar_de_novo():
     if fontes.base_arch():
         if not shutil.which("checkupdates"):
             registro.aviso("atualizacoes", "busca_lista_sem_checkupdates")
-            raise Falha("Para procurar novidades sem mexer no sistema, falta o pacman-contrib. Abra o Terminal e rode: sudo pacman -S pacman-contrib")
+            raise Falha(tr("Para procurar novidades sem mexer no sistema, falta o pacman-contrib. Abra o Terminal e rode: sudo pacman -S pacman-contrib"))
         return  # a própria busca já baixa a lista, sem senha
     if fontes.base_nixos():
         return  # só o Flatpak se atualiza por aqui, e a busca dele também não pede senha
@@ -224,7 +225,7 @@ def buscar_de_novo():
         raise Cancelado()
     if r.returncode != 0:
         registro.erro("atualizacoes", "busca_lista_falha", rc=r.returncode, sistemas=",".join(sistemas))
-        raise Falha("Não deu para buscar as novidades. " + resumo_erro(r))
+        raise Falha(tr("Não deu para buscar as novidades. ") + resumo_erro(r))
     registro.info("atualizacoes", "busca_lista_fim", sistemas=",".join(sistemas))
 
 
@@ -247,7 +248,7 @@ class Andamento:
         self.fases = [f for f in self.PESOS if (sistema if f in ("baixar", "instalar") else f in tipos)]
         self.nomes = {i.id.split(":")[0]: i.nome for i in itens}
         self.flatpaks = max(1, sum(i.tipo == FLATPAK for i in itens))
-        self.fracao, self.frase, self.vistos, self.atual = 0.0, "Preparando", 0, ""
+        self.fracao, self.frase, self.vistos, self.atual = 0.0, tr("Preparando"), 0, ""
 
     def ir(self, fase, parte, frase):
         self.frase, self.atual = frase, fase
@@ -263,39 +264,39 @@ class Andamento:
             parte = float(m[3].replace(",", ".")) / 100
             if m[1] == "dl":
                 n = re.search(r"file (\d+) of (\d+)", m[4])
-                self.ir("baixar", parte, f"Baixando {n[1]} de {n[2]}" if n else "Baixando")
+                self.ir("baixar", parte, tr("Baixando {feitos} de {total}", feitos=n[1], total=n[2]) if n else tr("Baixando"))
             else:
                 pacote = m[2].split(":")[0]
                 nome = self.nomes.get(pacote)
-                self.ir("instalar", parte, f"Instalando {nome}" if nome else "Instalando")
+                self.ir("instalar", parte, tr("Instalando {nome}", nome=nome) if nome else tr("Instalando"))
             return True
         if m := re.match(r"faxina:(\w+)", linha):
-            self.ir(m[1], 0, "Atualizando os Snaps. Esta parte pode ficar parada por alguns minutos" if m[1] == "snap" else "Preparando")
+            self.ir(m[1], 0, tr("Atualizando os Snaps. Esta parte pode ficar parada por alguns minutos") if m[1] == "snap" else tr("Preparando"))
             return True
         if m := re.match(r"\[\s*(\d{1,9})/(\d{1,9})\]\s+(Downloading|Upgrading|Installing|Replacing|Removing)\s+(\S+)", linha):
             parte = int(m[1]) / max(1, int(m[2]))
             pacote = m[4].rsplit("-", 2)[0]
             nome = self.nomes.get(pacote, pacote)
             if m[3] == "Downloading":
-                self.ir("baixar", parte, f"Baixando {m[1]} de {m[2]}")
+                self.ir("baixar", parte, tr("Baixando {feitos} de {total}", feitos=m[1], total=m[2]))
             else:
-                self.ir("instalar", parte, f"Instalando {nome}")
+                self.ir("instalar", parte, tr("Instalando {nome}", nome=nome))
             return True
         if m := re.match(r"\[\s*(\d{1,9})/(\d{1,9})\]\s+\S+.*\s(\d{1,3})%\s*\|", linha):
             parte = (max(0, int(m[1]) - 1) + min(100, int(m[3])) / 100) / max(1, int(m[2]))
-            self.ir("baixar", parte, f"Baixando {m[1]} de {m[2]}")
+            self.ir("baixar", parte, tr("Baixando {feitos} de {total}", feitos=m[1], total=m[2]))
             return True
         if self.atual in ("baixar", "instalar") and (m := re.match(r"\s*(\S+)-[^-\s]+-[^-\s]+-[^-\s]+ downloading\.\.\.", linha)):
             self.baixados += 1
-            self.ir("baixar", self.baixados / self.pacotes, f"Baixando {min(self.baixados, self.pacotes)} de {self.pacotes}")
+            self.ir("baixar", self.baixados / self.pacotes, tr("Baixando {feitos} de {total}", feitos=min(self.baixados, self.pacotes), total=self.pacotes))
             return True
         if m := re.match(r"(?:\(\s*(\d{1,9})/(\d{1,9})\)\s*)?(upgrading|installing|reinstalling|downgrading|removing) (\S+?)\.\.\.", linha):
             self.vistos += 1
             parte = int(m[1]) / max(1, int(m[2])) if m[1] else self.vistos / self.pacotes
-            self.ir("instalar", min(parte, 0.95), f"Instalando {self.nomes.get(m[4], m[4])}")
+            self.ir("instalar", min(parte, 0.95), tr("Instalando {nome}", nome=self.nomes.get(m[4], m[4])))
             return True
         if self.atual == "flatpak" and (m := re.match(r"(?:Installing|Updating) (?:(?:app|runtime)/)?([\w.-]+)", linha)):
-            self.ir("flatpak", self.partes / self.flatpaks, f"Atualizando {self.nomes.get(m[1], 'partes comuns dos Flatpaks')}")
+            self.ir("flatpak", self.partes / self.flatpaks, tr("Atualizando {nome}", nome=self.nomes[m[1]]) if m[1] in self.nomes else tr("Atualizando partes comuns dos Flatpaks"))
             self.partes += 1
         return False
 
@@ -319,16 +320,16 @@ def instalar(itens, ao_andar=lambda fracao, frase: None):
             raise Cancelado()
         if r.returncode == 127:  # é sempre do pkexec, antes de rodar: o roteiro só sai com 0 ou 1
             registro.erro("atualizacoes", "atualizacao_falha", tipos=tipos_txt, rc=127, falhas=1)
-            raise Falha(resumo_erro(r) + " Nada foi atualizado.")
+            raise Falha(tr("{erro} Nada foi atualizado.", erro=resumo_erro(r)))
         if r.returncode != 0:
             falhas.append(resumo_erro(r))
     if FLATPAK in tipos:
-        a.ir("flatpak", 0, "Atualizando os Flatpaks")
+        a.ir("flatpak", 0, tr("Atualizando os Flatpaks"))
         ao_andar(a.fracao, a.frase)
         r = rodar_vivo(["flatpak", "update", "-y", "--noninteractive"], ler)
         if r.returncode != 0:
             falhas.append(resumo_erro(r))
     if falhas:
         registro.erro("atualizacoes", "atualizacao_falha", tipos=tipos_txt, falhas=len(falhas))
-        raise Falha("Nem tudo foi atualizado. " + " ".join(falhas))
+        raise Falha(tr("Nem tudo foi atualizado. ") + " ".join(falhas))
     registro.info("atualizacoes", "atualizacao_fim", tipos=tipos_txt, qtd=len(itens))

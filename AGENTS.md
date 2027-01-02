@@ -19,6 +19,7 @@ O Faxina apaga arquivos e roda comandos como administrador no computador dos out
 | Algo que apaga | [docs/o-que-e-apagado.md](docs/o-que-e-apagado.md): o que o Faxina promete a quem usa |
 | Logs, ou chamadas a `rodar()` | [docs/logs.md](docs/logs.md): níveis, privacidade e códigos de saída esperados |
 | NixOS | [docs/nixos.md](docs/nixos.md) |
+| Textos da tela | [docs/desenvolver.md](docs/desenvolver.md#idiomas): como marcar uma frase para tradução |
 | Algo que já mudou antes | [NOVIDADES.md](NOVIDADES.md): o changelog, versão por versão |
 
 Leia também a função inteira que você vai mudar e quem a chama. Não suponha que uma função existe: procure com `grep`.
@@ -94,6 +95,7 @@ Não invente opções de comando. Se não tiver certeza de como o `pacman` ou o 
 
 - Em português do Brasil, frases curtas, falando com "você".
 - Diga o que acontece na prática. "Alguns programas abrem mais devagar na primeira vez" ajuda mais do que "limpa o cache".
+- Frase que aparece na tela vai dentro de `tr()` ou `trn()`, inteira e sem f-string. Depois rode `python3 ferramentas/idiomas.py`.
 - Evite termo técnico. Se precisar dele, explique ao lado.
 - Mensagem de erro diz o que houve e o que fazer agora.
 - Não assuste nem exagere. O Faxina não promete deixar o computador "muito mais rápido".

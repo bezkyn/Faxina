@@ -3,13 +3,14 @@
 
 from . import fontes, pecas, verificacao
 from .base import Adw, Barra, Colunas, Gtk, coluna, em_segundo_plano, esc, linhas, lista, pagina, texto
+from .idiomas import tr
 from .telas import pilulas, tamanho
 
 ICONES = {"processador": "cpu", "memoria": "memory", "disco": "hard-drive", "video": "graphics-card", "placa": "circuitry", "bateria": "battery-full", "tela": "monitor"}
 ICONES_USB = {"teclado": "keyboard", "mouse": "mouse", "teclado-mouse": "keyboard", "controle": "game-controller", "som": "speaker-high", "webcam": "webcam", "celular": "camera",
               "impressora": "printer", "disco": "usb", "cartao": "usb", "bluetooth": "bluetooth", "rede": "network", "outro": "usb"}
 CORES = {pecas.NORMAL: "#33d17a", pecas.QUENTE: "#ff9f43", pecas.DEMAIS: "#ff7a70"}
-PALAVRAS = {pecas.NORMAL: "Normal", pecas.QUENTE: "Quente", pecas.DEMAIS: "Quente demais"}
+PALAVRAS = {pecas.NORMAL: tr("Normal"), pecas.QUENTE: tr("Quente"), pecas.DEMAIS: tr("Quente demais")}
 CLASSES = {pecas.NORMAL: "bom", pecas.QUENTE: "atencao", pecas.DEMAIS: "atencao"}
 
 

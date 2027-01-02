@@ -4,17 +4,18 @@
 import os
 import time
 
-from . import arch, backups, config, fontes, historico, inicio, lembrete, limpeza, novaversao, orfas, registro, sobras, vassoura, vistos
+from . import arch, backups, config, fontes, historico, idiomas, inicio, lembrete, limpeza, novaversao, orfas, registro, sobras, vassoura, vistos
 from .animacao import Animacao
 from .base import Adw, Gio, GLib, Gtk, Pango, coluna, em_segundo_plano, esc, linhas, lista, pagina, texto
+from .idiomas import juntar, tr, trn
 from .tela_instalar import Instalar
 from .tela_orfas import Orfas
 
-ROTULOS = {fontes.DEB: "Sistema (.deb)", fontes.RPM: "Sistema (.rpm)", fontes.PACMAN: "Sistema (pacman)", fontes.FLATPAK: "Flatpak", fontes.SNAP: "Snap",
-           fontes.APPIMAGE: "AppImage", fontes.LOCAL: "Instalado à mão"}
-FILTROS = [("Todos", None), ("Sistema", fontes.SISTEMA), ("Flatpak", fontes.FLATPAK),
-           ("Snap", fontes.SNAP), ("AppImage", fontes.APPIMAGE), ("Locais", fontes.LOCAL)]
-ORDENS = [("Aplicativo", "nome"), ("Atualizado", "data"), ("Tamanho", "tamanho")]
+ROTULOS = {fontes.DEB: tr("Sistema (.deb)"), fontes.RPM: tr("Sistema (.rpm)"), fontes.PACMAN: tr("Sistema (pacman)"), fontes.FLATPAK: "Flatpak", fontes.SNAP: "Snap",
+           fontes.APPIMAGE: "AppImage", fontes.LOCAL: tr("Instalado à mão")}
+FILTROS = [(tr("Todos"), None), (tr("Sistema"), fontes.SISTEMA), ("Flatpak", fontes.FLATPAK),
+           ("Snap", fontes.SNAP), ("AppImage", fontes.APPIMAGE), (tr("Locais"), fontes.LOCAL)]
+ORDENS = [(tr("Aplicativo"), "nome"), (tr("Atualizado"), "data"), (tr("Tamanho"), "tamanho")]
 
 
 def tamanho(n):
@@ -52,13 +53,13 @@ MOSTRAR = 200  # itens por grupo na revisão
 
 def frases_da_revisao(apagar, mover=0, so_move=False):
     """(resumo, rótulo do botão) para o que está marcado: quanto sai de vez e quanto vai para a lixeira."""
-    como = "Abra cada categoria para ajustar os itens."
+    como = tr("Abra cada categoria para ajustar os itens.")
     if so_move:
-        return f"Leva {tamanho(mover)} para a lixeira. {como}", f"Mover {tamanho(mover)} para a lixeira"
-    resumo = f"Pode liberar até {tamanho(apagar)}. {como}" if apagar else como
+        return tr("Leva {tamanho} para a lixeira. {como}", tamanho=tamanho(mover), como=como), tr("Mover {tamanho} para a lixeira", tamanho=tamanho(mover))
+    resumo = tr("Pode liberar até {tamanho}. {como}", tamanho=tamanho(apagar), como=como) if apagar else como
     if mover:
-        return f"Pode liberar até {tamanho(apagar)} e leva {tamanho(mover)} para a lixeira. {como}", "Apagar e mover"
-    return resumo, f"Apagar {tamanho(apagar)}" if apagar else "Apagar selecionados"
+        return tr("Pode liberar até {livre} e leva {movido} para a lixeira. {como}", livre=tamanho(apagar), movido=tamanho(mover), como=como), tr("Apagar e mover")
+    return resumo, tr("Apagar {tamanho}", tamanho=tamanho(apagar)) if apagar else tr("Apagar selecionados")
 
 
 def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, selecionavel=False, ao_confirmar=None, tamanhos=None, atomicos=(), rotulos_grupo=None, ficam=(), info=None, vao=()):
@@ -69,7 +70,7 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
     Com `selecionavel=True`, permite marcar/desmarcar itens (exceto índices em `atomicos`)
     e chama `ao_confirmar({indice_grupo: set_de_indices_marcados})`.
     """
-    dialogo = Adw.Dialog(title="O que vai para a lixeira" if vao and len(vao) == len(grupos) else "O que vai ser apagado", content_width=560, content_height=620)
+    dialogo = Adw.Dialog(title=tr("O que vai para a lixeira") if vao and len(vao) == len(grupos) else tr("O que vai ser apagado"), content_width=560, content_height=620)
     tela = Adw.ToolbarView()
     tela.add_top_bar(Adw.HeaderBar())
     tudo = coluna(16)
@@ -120,8 +121,8 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
             finally:
                 atualizando[0] = False
         if total_itens == 0:
-            resumo_lbl.set_label("Nenhum item selecionado.")
-            apagar.set_label("Nada selecionado")
+            resumo_lbl.set_label(tr("Nenhum item selecionado."))
+            apagar.set_label(tr("Nada selecionado"))
             apagar.set_sensitive(False)
         else:
             resumo_txt, rotulo_txt = frases_da_revisao(total_bytes - bytes_movidos, bytes_movidos, movidos == total_itens)
@@ -131,7 +132,7 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
 
     for n, (icone, nome, descricao, valor, itens) in enumerate(grupos):
         e_atomico = n in atomicos
-        subtitulo = f"{descricao} · Limpo em bloco" if (selecionavel and e_atomico) else descricao
+        subtitulo = tr("{descricao} · Limpo em bloco", descricao=descricao) if (selecionavel and e_atomico) else descricao
         grupo = Adw.ExpanderRow(title=esc(nome), subtitle=esc(subtitulo), expanded=abrir and n == 0)
         grupo.add_prefix(Gtk.Image(icon_name=icone, pixel_size=22))
         etiqueta = texto(valor, "apoio", "numero")
@@ -141,7 +142,7 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
         grupo_caixas_itens = []
         if selecionavel:
             caixa_g = Gtk.CheckButton(active=True, valign=Gtk.Align.CENTER,
-                                      tooltip_text="Incluir ou retirar esta categoria inteira")
+                                      tooltip_text=tr("Incluir ou retirar esta categoria inteira"))
 
             def ao_alternar_grupo(botao, g_idx=n):
                 if atualizando[0]:
@@ -184,13 +185,13 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
             extra_qtd = len(itens) - MOSTRAR
             if selecionavel and not e_atomico:
                 linha_extra = Adw.ActionRow(
-                    title=f"E mais {extra_qtd} menores",
-                    subtitle="Ficam de fora até você marcar. Use Ver mais para conferir.",
+                    title=tr("E mais {n} menores", n=extra_qtd),
+                    subtitle=tr("Ficam de fora até você marcar. Use Ver mais para conferir."),
                 )
                 caixa_extra = Gtk.CheckButton(
                     active=False,
                     valign=Gtk.Align.CENTER,
-                    tooltip_text="Incluir ou retirar os itens excedentes desta categoria",
+                    tooltip_text=tr("Incluir ou retirar os itens excedentes desta categoria"),
                 )
 
                 def ao_alternar_extra(botao, g_idx=n, grupo_checks=grupo_caixas_itens):
@@ -205,10 +206,10 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
                 grupo.add_row(linha_extra)
                 caixas_extra.append(caixa_extra)
             else:
-                linha_extra = Adw.ActionRow(title=f"E mais {extra_qtd} menores")
+                linha_extra = Adw.ActionRow(title=tr("E mais {n} menores", n=extra_qtd))
                 grupo.add_row(linha_extra)
                 caixas_extra.append(None)
-            ver = Gtk.Button(label="Ver mais", valign=Gtk.Align.CENTER, css_classes=["flat"])
+            ver = Gtk.Button(label=tr("Ver mais"), valign=Gtk.Align.CENTER, css_classes=["flat"])
             linha_extra.add_suffix(ver)
 
             def ver_mais(_, g_idx=n, grupo=grupo, linha=linha_extra, mostrar=mostrar_itens, cursor=[MOSTRAR], total=len(itens)):
@@ -217,7 +218,7 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
                 mostrar(cursor[0], fim)
                 cursor[0] = fim
                 if fim < total:
-                    linha.set_title(f"E mais {total - fim} menores")
+                    linha.set_title(tr("E mais {n} menores", n=total - fim))
                     grupo.add_row(linha)
                 else:
                     caixas_extra[g_idx] = None
@@ -229,7 +230,7 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
         corpo.append(grupo)
     tudo.append(corpo)
     if ficam:
-        tudo.append(texto("Não vai ser apagado", "secao", xalign=0))
+        tudo.append(texto(tr("Não vai ser apagado"), "secao", xalign=0))
         corpo = lista()
         for titulo, detalhe, quanto in ficam[:MOSTRAR]:
             linha = Adw.ActionRow(title=esc(titulo), subtitle=esc(detalhe), subtitle_selectable=True)
@@ -242,7 +243,7 @@ def janela_de_revisao(janela, resumo, grupos, aviso, rotulo, fazer, abrir=True, 
     pe = coluna(12, margin_top=12, margin_bottom=16, margin_start=24, margin_end=24)
     pe.append(texto(aviso, "apoio", wrap=True, max_width_chars=54, justify=Gtk.Justification.CENTER))  # sem o limite, a segunda linha empurra os botões para fora
     botoes = Gtk.Box(spacing=10, homogeneous=True)
-    cancelar = Gtk.Button(label="Cancelar", css_classes=["adicionar"])
+    cancelar = Gtk.Button(label=tr("Cancelar"), css_classes=["adicionar"])
     cancelar.connect("clicked", lambda *_: dialogo.close())
 
     confirmado = [False]
@@ -302,15 +303,15 @@ class Limpeza(Adw.Bin):
 
         topo = coluna(6, margin_top=10)
         self.total = texto("…", "total", "numero")
-        self.resumo = texto("Calculando", "apoio")
+        self.resumo = texto(tr("Calculando"), "apoio")
         self.contribuicao = texto("", "apoio", "menor", wrap=True, justify=Gtk.Justification.CENTER, visible=False)
         topo.append(self.total)
         topo.append(self.resumo)
         topo.append(self.contribuicao)
         atalhos_sel = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER, margin_top=4)
-        btn_padrao = Gtk.Button(label="Padrão", css_classes=["filtro"], tooltip_text="Marcar apenas as categorias recomendadas")
+        btn_padrao = Gtk.Button(label=tr("Padrão"), css_classes=["filtro"], tooltip_text=tr("Marcar apenas as categorias recomendadas"))
         btn_padrao.connect("clicked", lambda *_: self.aplicar_selecao(padrao=True))
-        btn_nenhum = Gtk.Button(label="Nenhum", css_classes=["filtro"], tooltip_text="Desmarcar todas as categorias")
+        btn_nenhum = Gtk.Button(label=tr("Nenhum"), css_classes=["filtro"], tooltip_text=tr("Desmarcar todas as categorias"))
         btn_nenhum.connect("clicked", lambda *_: self.aplicar_selecao(padrao=False))
         atalhos_sel.append(btn_padrao)
         atalhos_sel.append(btn_nenhum)
@@ -339,13 +340,13 @@ class Limpeza(Adw.Bin):
         self._atualizar_disponibilidade({c.id: c.id not in limpeza.DINAMICAS for c in limpeza.categorias()})
 
         secao, corpo = coluna(10), lista()
-        secao.append(texto("Programas que você já removeu", "secao", xalign=0))
-        self.linha_orfas = Adw.ActionRow(title="Sobras de programas removidos",
-                                         subtitle="Pastas que ficaram para trás. Você escolhe uma por uma")
+        secao.append(texto(tr("Programas que você já removeu"), "secao", xalign=0))
+        self.linha_orfas = Adw.ActionRow(title=tr("Sobras de programas removidos"),
+                                         subtitle=tr("Pastas que ficaram para trás. Você escolhe uma por uma"))
         self.linha_orfas.add_prefix(Gtk.Image(icon_name="ph-folder-symbolic", pixel_size=22))
         self.valor_orfas = texto("", "apoio", "numero")
         self.linha_orfas.add_suffix(self.valor_orfas)
-        ver = Gtk.Button(label="Ver", css_classes=["acao"], valign=Gtk.Align.CENTER)
+        ver = Gtk.Button(label=tr("Ver"), css_classes=["acao"], valign=Gtk.Align.CENTER)
         ver.connect("clicked", lambda *_: self.abrir_orfas())
         self.linha_orfas.add_suffix(ver)
         self.linha_orfas.set_activatable_widget(ver)
@@ -354,11 +355,11 @@ class Limpeza(Adw.Bin):
         tudo.append(secao)
 
         pe = coluna(12, halign=Gtk.Align.CENTER)
-        self.botao = Gtk.Button(label="Revisar limpeza", css_classes=["principal", "redondo"], halign=Gtk.Align.CENTER,
+        self.botao = Gtk.Button(label=tr("Revisar limpeza"), css_classes=["principal", "redondo"], halign=Gtk.Align.CENTER,
                                 sensitive=False)
         self.botao.connect("clicked", lambda *_: self.confirmar())
         pe.append(self.botao)
-        pe.append(texto("A senha só é pedida para itens do sistema.", "apoio", "menor", wrap=True))
+        pe.append(texto(tr("A senha só é pedida para itens do sistema."), "apoio", "menor", wrap=True))
         tudo.append(pe)
 
         self.pilha = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=250)
@@ -383,13 +384,13 @@ class Limpeza(Adw.Bin):
     def abrir_orfas(self):
         if not self.janela.ocupado:
             self.pilha.set_visible_child_name("orfas")
-            self.janela.subtela("Sobras de programas removidos", "Limpeza", self.ao_inicio)
+            self.janela.subtela(tr("Sobras de programas removidos"), tr("Limpeza"), self.ao_inicio)
             self.orfas.carregar()
 
     def contar_orfas(self, achadas, erro=None):
         if erro:
             self.janela.anotar(erro, origem="orfas")
-        self.valor_orfas.set_label("" if erro else tamanho(sum(o.tamanho for o in achadas)) if achadas else "Nada por aqui")
+        self.valor_orfas.set_label("" if erro else tamanho(sum(o.tamanho for o in achadas)) if achadas else tr("Nada por aqui"))
 
     def _tem_itens(self, cat_id):
         return self.tamanhos.get(cat_id, 0) > 0
@@ -411,7 +412,7 @@ class Limpeza(Adw.Bin):
 
         def pronto(resultado, erro):
             if erro:
-                self.resumo.set_label("Não foi possível calcular")
+                self.resumo.set_label(tr("Não foi possível calcular"))
                 self.janela.anotar(erro, origem="limpeza")
                 if falhou:
                     falhou()
@@ -461,8 +462,8 @@ class Limpeza(Adw.Bin):
         partes = [f"{c.nome} ({tamanho(n)})" for c, n in com_peso[:limite]]
         texto_base = " · ".join(partes)
         if len(com_peso) > limite:
-            texto_base += f" e mais {len(com_peso) - limite}"
-        return f"Maior parte: {texto_base}" if len(com_peso) > 1 else texto_base
+            texto_base = tr("{nomes} e mais {n}", nomes=texto_base, n=len(com_peso) - limite)
+        return tr("Maior parte: {nomes}", nomes=texto_base) if len(com_peso) > 1 else texto_base
 
     def somar(self):
         if not self.tamanhos:
@@ -472,8 +473,7 @@ class Limpeza(Adw.Bin):
         tem_algo = any(self._tem_itens(c.id) for c in escolhidas)
         self.total.set_label(tamanho(soma))
         n = len(escolhidas)
-        self.resumo.set_label("Nada selecionado" if not n else "1 categoria selecionada" if n == 1
-                              else f"{n} categorias selecionadas")
+        self.resumo.set_label(tr("Nada selecionado") if not n else trn("1 categoria selecionada", "{n} categorias selecionadas", n))
         if hasattr(self, "contribuicao"):
             detalhe = self._resumo_contribuicao(escolhidas, self.tamanhos)
             self.contribuicao.set_label(detalhe)
@@ -502,7 +502,7 @@ class Limpeza(Adw.Bin):
 
         def juntar():
             if os.stat(disco.pasta).st_dev != disco.aparelho:
-                raise OSError("O disco mudou. Abra Outros discos e escolha de novo.")
+                raise OSError(tr("O disco mudou. Abra Outros discos e escolha de novo."))
             return [(categoria, limpeza.itens_lixeira_externa(disco.pasta))]
 
         em_segundo_plano(juntar, lambda grupos, erro: self.revisar(grupos, erro, disco=disco.pasta, depois=depois))
@@ -511,23 +511,23 @@ class Limpeza(Adw.Bin):
         """Mostra item por item o que vai ser apagado, antes de apagar."""
         self.janela.esperar(False)
         if erro:
-            self.janela.mostrar_erro("Não deu para listar os arquivos", str(erro))
+            self.janela.mostrar_erro(tr("Não deu para listar os arquivos"), str(erro))
             return
         grupos = [(c, itens) for c, itens in grupos if itens]
         if not grupos:
-            self.janela.avisar("A lixeira deste disco está vazia ou indisponível." if disco else "Nada para apagar.")
+            self.janela.avisar(tr("A lixeira deste disco está vazia ou indisponível.") if disco else tr("Nada para apagar."))
             return
         soma = sum(i.tamanho for _, itens in grupos for i in itens)
         vao = {n for n, (c, _) in enumerate(grupos) if c.id in limpeza.VAO_PARA_LIXEIRA}
-        aviso = "Não dá para desfazer."
+        aviso = tr("Não dá para desfazer.")
         if len(vao) == len(grupos):
-            aviso = "Vai para a lixeira, e dá para restaurar de lá. O espaço só volta quando você esvaziar a lixeira."
+            aviso = tr("Vai para a lixeira, e dá para restaurar de lá. O espaço só volta quando você esvaziar a lixeira.")
         elif vao:
-            aviso += " Só os prefixos de jogos vão para a lixeira."
+            aviso += tr(" Só os prefixos de jogos vão para a lixeira.")
         if disco:
-            aviso = f"Lixeira em {disco}. " + aviso
+            aviso = tr("Lixeira em {disco}. ", disco=disco) + aviso
         if any(c.id in ("cache", "jogos_cache") for c, _ in grupos):
-            aviso += " Feche os outros aplicativos antes de limpar o cache."
+            aviso += tr(" Feche os outros aplicativos antes de limpar o cache.")
         partes = []
         tamanhos_grupos = []
         atomicos = set()
@@ -535,7 +535,7 @@ class Limpeza(Adw.Bin):
         for n, (c, itens) in enumerate(grupos):
             linhas_ = [(i.nome, "\n".join(x for x in (i.detalhe, i.local) if x), fontes.tamanho_legivel(i.tamanho)) for i in itens]
             valor_grupo = tamanho(sum(i.tamanho for i in itens))
-            partes.append((c.icone, c.nome, "1 item" if len(itens) == 1 else f"{len(itens)} itens",
+            partes.append((c.icone, c.nome, trn("1 item", "{n} itens", len(itens)),
                            valor_grupo, linhas_))
             tamanhos_grupos.append([i.tamanho for i in itens])
             if c.id in limpeza.ATOMICAS:
@@ -567,9 +567,9 @@ class Limpeza(Adw.Bin):
         """Troca a lista pela vassoura enquanto a limpeza acontece."""
         self.set_sensitive(True)  # apagada, a cena ficaria sem graça
         self.janela.girando.set_spinning(False)
-        self.fazendo.set_label("Fazendo a faxina…")
+        self.fazendo.set_label(tr("Fazendo a faxina…"))
         nomes = [c.nome.lower() for c, _ in grupos]
-        self.oque.set_label("Limpando " + (", ".join(nomes[:-1]) + " e " + nomes[-1] if len(nomes) > 1 else nomes[0]) + ".")
+        self.oque.set_label(tr("Limpando {nomes}.", nomes=juntar(nomes)))
         self.pilha.set_visible_child_name("faxina")
         self.vassoura.ligar()
 
@@ -594,17 +594,17 @@ class Limpeza(Adw.Bin):
             if erro:
                 voltar()
             if isinstance(erro, fontes.Cancelado):
-                self.janela.avisar("Limpeza cancelada")
+                self.janela.avisar(tr("Limpeza cancelada"))
             elif isinstance(erro, limpeza.NadaApagado):
-                self.janela.mostrar_erro("A limpeza não começou", str(erro))
+                self.janela.mostrar_erro(tr("A limpeza não começou"), str(erro))
             elif erro:
-                self.janela.mostrar_erro("A limpeza não terminou", str(erro))
+                self.janela.mostrar_erro(tr("A limpeza não terminou"), str(erro))
 
             def contar(tamanhos):
                 if erro:
                     livre, saiu = limpeza.o_que_saiu(apagam, tamanhos)
                     if livre and not isinstance(erro, (fontes.Cancelado, limpeza.NadaApagado)):
-                        self.janela.registrar(historico.LIMPEZA, f"Liberou {tamanho(livre)}", ", ".join(saiu))
+                        self.janela.registrar(historico.LIMPEZA, tr("Liberou {tamanho}", tamanho=tamanho(livre)), ", ".join(saiu))
                     return
                 if depois:
                     livre = sum(i.tamanho for i in apagados)
@@ -623,15 +623,15 @@ class Limpeza(Adw.Bin):
                     livre = max(0, antes - sum(tamanhos[c.id] for c, _ in apagam))
                 # O que foi para a lixeira ainda ocupa espaço.
                 movido = sum(i.tamanho for c, its in grupos if c.id in limpeza.VAO_PARA_LIXEIRA for i in its if not any(map(os.path.lexists, i.caminhos)))
-                sobra = " Alguns itens mudaram ou não puderam ser apagados." if restaram else ""
-                foram = f"{tamanho(movido)} na lixeira" if movido else ""
-                resumo_fim = " e ".join(x for x in (f"{tamanho(livre)} liberados" if livre else "", foram) if x) or "Limpeza concluída"
+                sobra = tr(" Alguns itens mudaram ou não puderam ser apagados.") if restaram else ""
+                foram = tr("{tamanho} na lixeira", tamanho=tamanho(movido)) if movido else ""
+                resumo_fim = juntar(x for x in (tr("{tamanho} liberados", tamanho=tamanho(livre)) if livre else "", foram) if x) or tr("Limpeza concluída")
                 self.fazendo.set_label(resumo_fim)
-                self.oque.set_label("Tudo limpinho!" if not restaram else "Alguns itens ficaram.")
+                self.oque.set_label(tr("Tudo limpinho!") if not restaram else tr("Alguns itens ficaram."))
                 if livre:
-                    self.janela.registrar(historico.LIMPEZA, f"Liberou {tamanho(livre)}", ", ".join(c.nome for c, _ in apagam))
+                    self.janela.registrar(historico.LIMPEZA, tr("Liberou {tamanho}", tamanho=tamanho(livre)), ", ".join(c.nome for c, _ in apagam))
                 if movido:
-                    self.janela.registrar(historico.LIXEIRA, f"Moveu {tamanho(movido)} para a lixeira",
+                    self.janela.registrar(historico.LIXEIRA, tr("Moveu {tamanho} para a lixeira", tamanho=tamanho(movido)),
                                           ", ".join(c.nome for c, _ in grupos if c.id in limpeza.VAO_PARA_LIXEIRA))
 
                 def avisar():
@@ -658,9 +658,9 @@ class Limpeza(Adw.Bin):
         except (OSError, ValueError) as e:
             self.janela.anotar(e, origem="limpeza")
             return
-        self.janela.perguntar("Quer um lembrete?", "Uma vez por mês, o Faxina olha quanto dá para limpar e avisa se passar de 1 GB. "
-                              "Ele nunca apaga nada sozinho. Dá para mudar em Preferências.", "Quero",
-                              lambda: definir_lembrete(self.janela, "mes"), perigo=False, recusar="Agora não")
+        self.janela.perguntar(tr("Quer um lembrete?"), tr("Uma vez por mês, o Faxina olha quanto dá para limpar e avisa se passar de 1 GB. "
+                              "Ele nunca apaga nada sozinho. Dá para mudar em Preferências."), tr("Quero"),
+                              lambda: definir_lembrete(self.janela, "mes"), perigo=False, recusar=tr("Agora não"))
 
 
 class Aplicativos(Adw.Bin):
@@ -674,17 +674,17 @@ class Aplicativos(Adw.Bin):
         self.ordem_reversa = False
         self.carregando = False
         tudo = coluna(16)
-        self.busca = Gtk.SearchEntry(placeholder_text="Buscar aplicativo", css_classes=["busca"])
+        self.busca = Gtk.SearchEntry(placeholder_text=tr("Buscar aplicativo"), css_classes=["busca"])
         self.busca.connect("search-changed", lambda *_: self.filtrar())
         self.busca.set_hexpand(True)
         topo = Gtk.Box(spacing=12)
         topo.append(self.busca)
         conteudo = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
         conteudo.append(Gtk.Image(icon_name="ph-download-simple-symbolic", pixel_size=20))
-        self.nome_instalar = texto("Instalar um arquivo")
+        self.nome_instalar = texto(tr("Instalar um arquivo"))
         conteudo.append(self.nome_instalar)
-        self.botao_instalar = Gtk.Button(child=conteudo, css_classes=["principal"], tooltip_text="Instalar um programa que você baixou")
-        self.botao_instalar.update_property([Gtk.AccessibleProperty.LABEL], ["Instalar um arquivo"])
+        self.botao_instalar = Gtk.Button(child=conteudo, css_classes=["principal"], tooltip_text=tr("Instalar um programa que você baixou"))
+        self.botao_instalar.update_property([Gtk.AccessibleProperty.LABEL], [tr("Instalar um arquivo")])
         self.botao_instalar.connect("clicked", lambda *_: self.abrir_instalar())
         topo.append(self.botao_instalar)
         tudo.append(topo)
@@ -693,7 +693,7 @@ class Aplicativos(Adw.Bin):
         filtros = pilulas(FILTROS, self.trocar_filtro)
         filtros.set_hexpand(True)
         fila.append(filtros)
-        self.botao_backups = Gtk.Button(label="Backups", css_classes=["filtro"], tooltip_text="Restaurar aplicativos removidos")
+        self.botao_backups = Gtk.Button(label=tr("Backups"), css_classes=["filtro"], tooltip_text=tr("Restaurar aplicativos removidos"))
         self.botao_backups.connect("clicked", lambda *_: self.abrir_backups())
         fila.append(self.botao_backups)
         tudo.append(fila)
@@ -707,7 +707,7 @@ class Aplicativos(Adw.Bin):
         self.botoes_ordem = {}
         for rotulo, chave in ORDENS:
             botao = Gtk.Button(label=rotulo, css_classes=["flat", "coluna-cabeca"],
-                               tooltip_text="Última vez que foi instalado ou atualizado. Clique para ordenar" if chave == "data" else f"Ordenar por {rotulo.lower()}")
+                               tooltip_text=tr("Última vez que foi instalado ou atualizado. Clique para ordenar") if chave == "data" else tr("Ordenar por {coluna}", coluna=rotulo.lower()))
             botao.connect("clicked", lambda _, c=chave: self.clicar_coluna(c))
             if chave == "nome":
                 botao.set_hexpand(True)
@@ -734,11 +734,11 @@ class Aplicativos(Adw.Bin):
         self.cartao_apps.append(self.cabeca)
         self.cartao_apps.append(self.lista)
 
-        self.estado = texto("Procurando aplicativos…", "apoio", margin_top=28)
+        self.estado = texto(tr("Procurando aplicativos…"), "apoio", margin_top=28)
         tudo.append(self.cartao_apps)
         tudo.append(self.estado)
         if fontes.base_nixos():
-            tudo.append(texto("Os programas que vêm da configuração do NixOS ou do Home Manager não aparecem aqui. Para tirar um deles, mude a configuração.",
+            tudo.append(texto(tr("Os programas que vêm da configuração do NixOS ou do Home Manager não aparecem aqui. Para tirar um deles, mude a configuração."),
                               "apoio", "menor", wrap=True, justify=Gtk.Justification.CENTER))
         self.pilha = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120, vhomogeneous=False, hhomogeneous=False)
         self.pilha.add_named(pagina(tudo, 696), "lista")
@@ -767,7 +767,7 @@ class Aplicativos(Adw.Bin):
         for e in erros:
             self.janela.anotar(e, origem="apps")
         if erros:
-            self.janela.avisar("Parte dos aplicativos não pôde ser lida")
+            self.janela.avisar(tr("Parte dos aplicativos não pôde ser lida"))
         self.lista.invalidate_sort()
         self.filtrar()
 
@@ -778,17 +778,17 @@ class Aplicativos(Adw.Bin):
         corpo.append(icone_app(self, app.icone, 40))
         nomes, topo = coluna(1, valign=Gtk.Align.CENTER, hexpand=True), Gtk.Box(spacing=8)
         topo.append(texto(app.nome, "title", xalign=0, ellipsize=Pango.EllipsizeMode.END, tooltip_text=app.nome))
-        tipo = "AUR ou avulso" if app.escopo == "aur" else ROTULOS[app.tipo]
+        tipo = tr("AUR ou avulso") if app.escopo == "aur" else ROTULOS[app.tipo]
         if app.novo_desde:
-            topo.append(texto("Novo", "etiqueta", valign=Gtk.Align.CENTER, tooltip_text="Instalado recentemente"))
-            tipo += time.strftime(" · novo desde %d/%m", time.localtime(app.novo_desde))
+            topo.append(texto(tr("Novo"), "etiqueta", valign=Gtk.Align.CENTER, tooltip_text=tr("Instalado recentemente")))
+            tipo += time.strftime(tr(" · novo desde %d/%m"), time.localtime(app.novo_desde))
         nomes.append(topo)
         nomes.append(texto(tipo, "subtitle", xalign=0, ellipsize=Pango.EllipsizeMode.END))
         corpo.append(nomes)
         data = texto(fontes.data_legivel(app.instalado_em) or "—", "apoio", "numero", xalign=1, visible=not self.sem_data)
         tam = texto(fontes.tamanho_legivel(app.tamanho), "numero", xalign=1)
         botao = Gtk.Button(icon_name="ph-trash-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"],
-                           tooltip_text=f"Remover {app.nome}")
+                           tooltip_text=tr("Remover {nome}", nome=app.nome))
         botao.connect("clicked", lambda *_: self.pedir_remocao(app))
         self.grupo_data.add_widget(data)
         self.grupo_tamanho.add_widget(tam)
@@ -857,7 +857,7 @@ class Aplicativos(Adw.Bin):
         algum = any(self.visivel(x) for x in linhas(self.lista))
         self.cartao_apps.set_visible(algum)
         self.estado.set_visible(not algum)
-        self.estado.set_label("Procurando aplicativos…" if self.carregando else "Nenhum aplicativo encontrado.")
+        self.estado.set_label(tr("Procurando aplicativos…") if self.carregando else tr("Nenhum aplicativo encontrado."))
 
     def pedir_remocao(self, app):
         if self.janela.ocupado:
@@ -873,7 +873,7 @@ class Aplicativos(Adw.Bin):
     def lista_de_sobras(self, restos):
         """Lista com caixas desmarcadas. Devolve (peça, função que diz o que foi marcado)."""
         caixa, corpo, caixas = coluna(8), lista(), []
-        caixa.append(texto("Estes arquivos parecem ser dele. Marque os que quer apagar também:", wrap=True, xalign=0))
+        caixa.append(texto(tr("Estes arquivos parecem ser dele. Marque os que quer apagar também:"), wrap=True, xalign=0))
         for s in restos:
             linha = Adw.ActionRow(title=s.tipo, subtitle=esc(limpeza.curto(s.caminho)))
             marca = Gtk.CheckButton(valign=Gtk.Align.CENTER)
@@ -884,66 +884,67 @@ class Aplicativos(Adw.Bin):
             caixas.append((marca, s))
         caixa.append(Gtk.ScrolledWindow(child=corpo, hscrollbar_policy=Gtk.PolicyType.NEVER, max_content_height=230,
                                         propagate_natural_height=True))
-        caixa.append(texto("Os marcados vão para a lixeira.", "apoio", "menor", xalign=0))
+        caixa.append(texto(tr("Os marcados vão para a lixeira."), "apoio", "menor", xalign=0))
         return caixa, lambda: [s for marca, s in caixas if marca.get_active()]
 
     def confirmar(self, app, previa, restos, erro):
         self.janela.esperar(False)
         if erro or previa.bloqueio:
-            self.janela.mostrar_erro(f"Não dá para remover {app.nome}", previa.bloqueio if previa else str(erro))
+            self.janela.mostrar_erro(tr("Não dá para remover {nome}", nome=app.nome), previa.bloqueio if previa else str(erro))
             return
         libera = fontes.tamanho_legivel(app.tamanho)
         if app.tipo == fontes.APPIMAGE:
-            corpo = "O arquivo vai para a lixeira, e dá para restaurar de lá."
+            corpo = tr("O arquivo vai para a lixeira, e dá para restaurar de lá.")
         elif app.tipo == fontes.LOCAL:
-            corpo = "Vão para a lixeira:\n" + "\n".join(limpeza.curto(c) for c in (app.id, *app.atalhos))
+            corpo = tr("Vão para a lixeira:\n") + "\n".join(limpeza.curto(c) for c in (app.id, *app.atalhos))
         else:
-            corpo = (f"Libera {libera}. " if libera else "") + "Seus documentos ficam onde estão."
+            corpo = (tr("Libera {tamanho}. ", tamanho=libera) if libera else "") + tr("Seus documentos ficam onde estão.")
         extra = coluna(12)
         trava = None
         if perdas := fontes.consequencias(app, previa.outros):
-            trava = Gtk.CheckButton(label="Entendi e quero remover mesmo assim")
+            trava = Gtk.CheckButton(label=tr("Entendi e quero remover mesmo assim"))
             quadro = coluna(8, css_classes=["cartao"])
             topo = Gtk.Box(spacing=8)
             topo.append(Gtk.Image(icon_name="ph-warning-fill-symbolic", pixel_size=20, css_classes=["atencao"]))
-            topo.append(texto("Isto mexe com o seu sistema", "secao", xalign=0, wrap=True))
+            topo.append(texto(tr("Isto mexe com o seu sistema"), "secao", xalign=0, wrap=True))
             quadro.append(topo)
             for frase in perdas:
                 quadro.append(texto(frase, xalign=0, wrap=True))
-            quadro.append(texto("Na dúvida, cancele. Deixar como está não atrapalha em nada.", "apoio", xalign=0, wrap=True))
+            quadro.append(texto(tr("Na dúvida, cancele. Deixar como está não atrapalha em nada."), "apoio", xalign=0, wrap=True))
             extra.append(quadro)
         elif previa.de_fabrica:
-            extra.append(texto("Ele veio com o sistema, mas é um programa comum. O computador continua funcionando sem ele.",
+            extra.append(texto(tr("Ele veio com o sistema, mas é um programa comum. O computador continua funcionando sem ele."),
                                "apoio", wrap=True, justify=Gtk.Justification.CENTER))
         if previa.outros:
             nomes = ", ".join(previa.outros[:12])
             if len(previa.outros) > 12:
-                nomes += f" e mais {len(previa.outros) - 12}"
-            extra.append(texto(f"Também serão removidos: {nomes}.", "warning", wrap=True, justify=Gtk.Justification.CENTER))
+                nomes = tr("{nomes} e mais {n}", nomes=nomes, n=len(previa.outros) - 12)
+            extra.append(texto(tr("Também serão removidos: {nomes}.", nomes=nomes), "warning", wrap=True, justify=Gtk.Justification.CENTER))
         apagar = None
         if app.tipo in (fontes.FLATPAK, fontes.SNAP):
-            apagar = Gtk.CheckButton(label="Apagar também as configurações do app")
+            apagar = Gtk.CheckButton(label=tr("Apagar também as configurações do app"))
             extra.append(apagar)
         marcadas = list
         if restos:
             peca, marcadas = self.lista_de_sobras(restos)
             extra.append(peca)
         eu = novaversao.sou_eu(app)
-        guardar = Gtk.CheckButton(label="Fazer backup antes, para poder restaurar", active=not eu)
+        guardar = Gtk.CheckButton(label=tr("Fazer backup antes, para poder restaurar"), active=not eu)
         if eu:  # sem o Faxina, não haveria por onde restaurar
-            extra.append(texto("Este é o próprio Faxina. Ele fecha quando terminar. Os backups de outros aplicativos ficam guardados, "
-                               "mas só dá para restaurar com o Faxina instalado.", "warning", wrap=True, justify=Gtk.Justification.CENTER))
+            extra.append(texto(tr("Este é o próprio Faxina. Ele fecha quando terminar. Os backups de outros aplicativos ficam guardados, "
+                               "mas só dá para restaurar com o Faxina instalado."), "warning", wrap=True, justify=Gtk.Justification.CENTER))
         else:
             extra.append(guardar)
         if trava:
             extra.append(trava)
-        self.janela.perguntar(f"Remover {app.nome}?", corpo, "Remover",
+        self.janela.perguntar(tr("Remover {nome}?", nome=app.nome), corpo, tr("Remover"),
                               lambda: self.remover(app, bool(apagar and apagar.get_active()), previa.outros,
                                                    guardar.get_active(), marcadas()), extra, trava=trava)
 
     def remover(self, app, apagar_dados, esperados, guardar, restos=()):
         self.janela.trabalhar(True)
-        aviso = self.janela.avisar((f"Fazendo backup de {app.nome} e removendo." if guardar else f"Removendo {app.nome}.") + " Pode levar alguns minutos.", fica=True)
+        aviso = self.janela.avisar(tr("Fazendo backup de {nome} e removendo. Pode levar alguns minutos.", nome=app.nome) if guardar
+                                   else tr("Removendo {nome}. Pode levar alguns minutos.", nome=app.nome), fica=True)
 
         nome_da_copia = []
 
@@ -971,23 +972,23 @@ class Aplicativos(Adw.Bin):
             self.janela.trabalhar(False)
             aviso.dismiss()
             if isinstance(erro, SemBackup):
-                self.janela.perguntar("O backup não deu certo", f"{erro}\n\n{app.nome} continua instalado.", "Remover sem backup",
+                self.janela.perguntar(tr("O backup não deu certo"), tr("{erro}\n\n{nome} continua instalado.", erro=erro, nome=app.nome), tr("Remover sem backup"),
                                       lambda: self.remover(app, apagar_dados, esperados, False, restos))
             elif isinstance(erro, fontes.Cancelado):
-                self.janela.avisar("Remoção cancelada")
+                self.janela.avisar(tr("Remoção cancelada"))
             elif erro:
-                self.janela.mostrar_erro(f"{app.nome} não foi removido", str(erro))
+                self.janela.mostrar_erro(tr("{nome} não foi removido", nome=app.nome), str(erro))
             else:
-                fim = "foi para a lixeira" if app.tipo in (fontes.APPIMAGE, fontes.LOCAL) else "removido"
-                self.janela.avisar(f"{app.nome} {fim}" + (". O backup está em Backups" if guardar else ""))
-                self.janela.registrar(historico.REMOCAO, f"Removeu {app.nome}", "Com backup" if guardar else "Sem backup",
-                                      backup=nome_da_copia[0] if nome_da_copia else "")
+                fim = tr("{nome} foi para a lixeira", nome=app.nome) if app.tipo in (fontes.APPIMAGE, fontes.LOCAL) else f"{app.nome} removido"
+                self.janela.avisar(fim + (tr(". O backup está em Backups") if guardar else ""))
+                self.janela.registrar(historico.REMOCAO, tr("Removeu {nome}", nome=app.nome), tr("Com backup") if guardar else tr("Sem backup"),
+                                      backup=nome_da_copia[0] if nome_da_copia else "", app=app.nome)
                 if ficaram:
                     registro.aviso("apps", "remover_sobras_ficaram", qtd=len(ficaram))
-                    self.janela.mostrar_erro("Alguns arquivos ficaram", "Não consegui mandar para a lixeira:\n"
+                    self.janela.mostrar_erro(tr("Alguns arquivos ficaram"), tr("Não consegui mandar para a lixeira:\n")
                                              + "\n".join(limpeza.curto(c) for c in ficaram))
                 if novaversao.sou_eu(app):
-                    self.janela.mostrar_erro("O Faxina foi removido", "Ele vai fechar agora. Obrigado por ter usado.", self.janela.get_application().quit, anotar=False)
+                    self.janela.mostrar_erro(tr("O Faxina foi removido"), tr("Ele vai fechar agora. Obrigado por ter usado."), self.janela.get_application().quit, anotar=False)
                     return
                 self.janela.recarregar()
         em_segundo_plano(tarefa, pronto)
@@ -995,24 +996,24 @@ class Aplicativos(Adw.Bin):
     # ----- backups -----
 
     def abrir_backups(self):
-        dialogo = Adw.Dialog(title="Backups", content_width=560, content_height=560)
+        dialogo = Adw.Dialog(title=tr("Backups"), content_width=560, content_height=560)
         tela = Adw.ToolbarView()
         tela.add_top_bar(Adw.HeaderBar())
         tudo = coluna(16)
         guardados = backups.listar()
         if guardados:
             total = sum(b.tamanho for b in guardados)
-            tudo.append(texto(f"Aplicativos que você removeu com backup. Ocupam {tamanho(total)}. Ao restaurar, o backup é apagado.", "apoio", wrap=True))
+            tudo.append(texto(tr("Aplicativos que você removeu com backup. Ocupam {tamanho}. Ao restaurar, o backup é apagado.", tamanho=tamanho(total)), "apoio", wrap=True))
             corpo = lista()
             for b in guardados:
                 corpo.append(self.linha_backup(b, dialogo))
             tudo.append(corpo)
-            tudo.append(texto("Flatpak e Snap da loja são baixados de novo ao restaurar, na versão mais recente. "
+            tudo.append(texto(tr("Flatpak e Snap da loja são baixados de novo ao restaurar, na versão mais recente. "
                               "O backup guarda os dados deles que seriam apagados. "
-                              "O Flatpak que veio de um arquivo é guardado inteiro.",
+                              "O Flatpak que veio de um arquivo é guardado inteiro."),
                               "apoio", "menor", wrap=True, justify=Gtk.Justification.CENTER))
         else:
-            tudo.append(texto("Nenhum backup ainda. Ao remover um aplicativo, deixe marcada a opção de fazer backup.",
+            tudo.append(texto(tr("Nenhum backup ainda. Ao remover um aplicativo, deixe marcada a opção de fazer backup."),
                               "apoio", wrap=True, justify=Gtk.Justification.CENTER, margin_top=28))
         tela.set_content(pagina(tudo, 512))
         dialogo.set_child(tela)
@@ -1020,22 +1021,22 @@ class Aplicativos(Adw.Bin):
         return dialogo
 
     def linha_backup(self, b, dialogo):
-        partes = [ROTULOS.get(b.app.tipo, ""), b.versao, time.strftime("%d/%m/%Y %H:%M", time.localtime(b.quando)), tamanho(b.tamanho)]
+        partes = [ROTULOS.get(b.app.tipo, ""), b.versao, time.strftime(tr("%d/%m/%Y %H:%M"), time.localtime(b.quando)), tamanho(b.tamanho)]
         linha = Adw.ActionRow(title=esc(b.app.nome), subtitle=esc(" · ".join(p for p in partes if p)))
         linha.add_prefix(icone_app(self, b.app.icone, 32))
-        voltar = Gtk.Button(label="Restaurar", valign=Gtk.Align.CENTER)
+        voltar = Gtk.Button(label=tr("Restaurar"), valign=Gtk.Align.CENTER)
 
         def ao_restaurar(*_):
             dialogo.close()
             self.restaurar(b)
         voltar.connect("clicked", ao_restaurar)
         fora = Gtk.Button(icon_name="ph-trash-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"],
-                          tooltip_text=f"Apagar o backup de {b.app.nome}")
+                          tooltip_text=tr("Apagar o backup de {nome}", nome=b.app.nome))
 
         def ao_apagar(*_):
             dialogo.close()
-            self.janela.perguntar(f"Apagar o backup de {b.app.nome}?", "Depois disso não dá mais para restaurar por aqui.",
-                                  "Apagar", lambda: self.apagar_backup(b))
+            self.janela.perguntar(tr("Apagar o backup de {nome}?", nome=b.app.nome), tr("Depois disso não dá mais para restaurar por aqui."),
+                                  tr("Apagar"), lambda: self.apagar_backup(b))
         fora.connect("clicked", ao_apagar)
         linha.add_suffix(voltar)
         linha.add_suffix(fora)
@@ -1043,26 +1044,26 @@ class Aplicativos(Adw.Bin):
 
     def apagar_backup(self, b):
         backups.descartar(b)
-        self.janela.avisar("Backup apagado")
+        self.janela.avisar(tr("Backup apagado"))
 
     def restaurar(self, b):
         if self.janela.ocupado:
             return
         self.janela.trabalhar(True)
-        como = "Ele é baixado de novo e pode" if b.baixa_de_novo else "Pode"
-        aviso = self.janela.avisar(f"Restaurando {b.app.nome}. {como} levar alguns minutos.", fica=True)
+        aviso = self.janela.avisar(tr("Restaurando {nome}. Ele é baixado de novo e pode levar alguns minutos.", nome=b.app.nome) if b.baixa_de_novo
+                                   else tr("Restaurando {nome}. Pode levar alguns minutos.", nome=b.app.nome), fica=True)
 
         def pronto(_resultado, erro):
             self.janela.trabalhar(False)
             aviso.dismiss()
             if isinstance(erro, fontes.Cancelado):
-                self.janela.avisar("Restauração cancelada")
+                self.janela.avisar(tr("Restauração cancelada"))
             elif erro:
-                self.janela.mostrar_erro(f"{b.app.nome} não foi restaurado", f"{erro}\n\nO backup continua guardado.")
+                self.janela.mostrar_erro(tr("{nome} não foi restaurado", nome=b.app.nome), tr("{erro}\n\nO backup continua guardado.", erro=erro))
                 self.janela.recarregar()
             else:
-                self.janela.avisar(f"{b.app.nome} restaurado. O backup foi apagado")
-                self.janela.registrar(historico.RESTAURACAO, f"Restaurou {b.app.nome}", "A partir do backup", backup=os.path.basename(b.pasta))
+                self.janela.avisar(tr("{nome} restaurado. O backup foi apagado", nome=b.app.nome))
+                self.janela.registrar(historico.RESTAURACAO, tr("Restaurou {nome}", nome=b.app.nome), tr("A partir do backup"), backup=os.path.basename(b.pasta))
                 self.janela.recarregar()
         em_segundo_plano(lambda: backups.restaurar(b), pronto)
 
@@ -1080,7 +1081,7 @@ class Inicializacao(Adw.Bin):
         tudo.append(self.lista)
         conteudo = Gtk.Box(spacing=10)
         conteudo.append(Gtk.Image(icon_name="ph-plus-symbolic", pixel_size=18))
-        conteudo.append(texto("Adicionar aplicativo"))
+        conteudo.append(texto(tr("Adicionar aplicativo")))
         botao = Gtk.Button(child=conteudo, css_classes=["adicionar"], halign=Gtk.Align.CENTER)
         botao.connect("clicked", lambda *_: self.adicionar())
         tudo.append(botao)
@@ -1098,15 +1099,15 @@ class Inicializacao(Adw.Bin):
 
     def contar(self):
         n = sum(i.ativo for i in self.itens)
-        ativos = "Nenhum está ativo." if not n else "1 está ativo." if n == 1 else f"{n} estão ativos."
-        self.resumo.set_label("Estes aplicativos abrem sozinhos quando você entra na sua conta. " + ativos)
+        ativos = tr("Nenhum está ativo.") if not n else trn("1 está ativo.", "{n} estão ativos.", n)
+        self.resumo.set_label(tr("Estes aplicativos abrem sozinhos quando você entra na sua conta. ") + ativos)
 
     def ao_alternar(self, linha, _prop, item):
         ativo = linha.get_active()
         if ativo == item.ativo:
             return
         if not ativo and item.perde:
-            self.janela.perguntar(f"Desligar {item.nome}?", f"{item.perde}\n\nDá para ligar de novo aqui.", "Desligar", lambda: self.alternar(linha, item, False),
+            self.janela.perguntar(tr("Desligar {nome}?", nome=item.nome), tr("{perde}\n\nDá para ligar de novo aqui.", perde=item.perde), tr("Desligar"), lambda: self.alternar(linha, item, False),
                                   desistir=lambda: linha.set_active(True))
             return
         self.alternar(linha, item, ativo)
@@ -1115,18 +1116,18 @@ class Inicializacao(Adw.Bin):
         try:
             inicio.alternar(item, ativo)
             item.ativo = ativo
-            self.janela.registrar(historico.AJUSTE, f"{'Ligou' if ativo else 'Desligou'} {item.nome} ao iniciar", "Inicialização")
+            self.janela.registrar(historico.AJUSTE, tr("Ligou {nome} ao iniciar", nome=item.nome) if ativo else tr("Desligou {nome} ao iniciar", nome=item.nome), tr("Inicialização"))
         except (OSError, ValueError) as e:
             linha.set_active(item.ativo)
-            self.janela.mostrar_erro(f"Não deu para alterar {item.nome}", str(e))
+            self.janela.mostrar_erro(tr("Não deu para alterar {nome}", nome=item.nome), str(e))
         self.contar()
 
     def adicionar(self):
-        dialogo = Adw.Dialog(title="Adicionar aplicativo", content_width=440, content_height=560)
+        dialogo = Adw.Dialog(title=tr("Adicionar aplicativo"), content_width=440, content_height=560)
         tela = Adw.ToolbarView()
         tela.add_top_bar(Adw.HeaderBar())
         tudo = coluna(12)
-        busca = Gtk.SearchEntry(placeholder_text="Buscar aplicativo")
+        busca = Gtk.SearchEntry(placeholder_text=tr("Buscar aplicativo"))
         corpo = lista()
         for nome, caminho, icone in inicio.disponiveis():
             linha = Adw.ActionRow(title=esc(nome), activatable=True)
@@ -1141,10 +1142,10 @@ class Inicializacao(Adw.Bin):
             dialogo.close()
             try:
                 inicio.gravar(caminho, os.path.basename(caminho), True)
-                self.janela.avisar(f"{nome} vai abrir quando você entrar")
-                self.janela.registrar(historico.AJUSTE, f"Ligou {nome} ao iniciar", "Inicialização")
+                self.janela.avisar(tr("{nome} vai abrir quando você entrar", nome=nome))
+                self.janela.registrar(historico.AJUSTE, tr("Ligou {nome} ao iniciar", nome=nome), tr("Inicialização"))
             except (OSError, ValueError) as e:
-                self.janela.mostrar_erro(f"Não deu para adicionar {nome}", str(e))
+                self.janela.mostrar_erro(tr("Não deu para adicionar {nome}", nome=nome), str(e))
             self.carregar()
         corpo.connect("row-activated", escolher)
         tudo.append(busca)
@@ -1163,9 +1164,9 @@ def aplicar_tema(tema):
 def definir_lembrete(janela, vez):
     def pronto(_resultado, erro):
         if erro:
-            janela.mostrar_erro("Não deu para mudar o lembrete", str(erro))
+            janela.mostrar_erro(tr("Não deu para mudar o lembrete"), str(erro))
         else:
-            janela.avisar({"semana": "Lembrete toda semana", "mes": "Lembrete todo mês"}.get(vez, "Lembrete desligado"))
+            janela.avisar({"semana": tr("Lembrete toda semana"), "mes": tr("Lembrete todo mês")}.get(vez, tr("Lembrete desligado")))
     em_segundo_plano(lambda: lembrete.definir(vez), pronto)
 
 
@@ -1174,23 +1175,34 @@ class Preferencias:
 
     def __init__(self, janela):
         self.janela = janela
-        self.dialogo = Adw.Dialog(title="Preferências", content_width=520, content_height=640)
+        self.dialogo = Adw.Dialog(title=tr("Preferências"), content_width=520, content_height=640)
         tela = Adw.ToolbarView()
         tela.add_top_bar(Adw.HeaderBar())
         tudo = coluna(12)
-        tudo.append(texto("Aparência", "secao", xalign=0))
-        tudo.append(pilulas([("Igual ao sistema", "sistema"), ("Claro", "claro"), ("Escuro", "escuro")], self.trocar_tema, config.tema()))
+        tudo.append(texto(tr("Aparência"), "secao", xalign=0))
+        tudo.append(pilulas([(tr("Igual ao sistema"), "sistema"), (tr("Claro"), "claro"), (tr("Escuro"), "escuro")], self.trocar_tema, config.tema()))
+        # Cada idioma aparece com o próprio nome, para quem não entende o atual conseguir trocar.
+        self.idiomas = ["", *idiomas.existentes()]
+        nomes = [tr("Igual ao do computador"), *(idiomas.abrir(i).nome or i for i in self.idiomas[1:])]
+        escolhido = config.idioma()
+        caixa = lista(margin_top=10)
+        fila = Adw.ComboRow(title=tr("Idioma"), subtitle="" if tr("Idioma") == "Language" else "Language", model=Gtk.StringList.new(nomes),
+                            selected=self.idiomas.index(escolhido) if escolhido in self.idiomas else 0)
+        fila.add_prefix(Gtk.Image(icon_name="ph-globe-symbolic", pixel_size=22))
+        fila.connect("notify::selected", lambda f, _p: self.trocar_idioma(self.idiomas[f.get_selected()]))
+        caixa.append(fila)
+        tudo.append(caixa)
         if lembrete.disponivel():
-            tudo.append(texto("Lembrete de limpeza", "secao", xalign=0, margin_top=14))
-            tudo.append(texto("Avisa quando der para liberar mais de 1 GB. Nunca apaga nada sozinho.", "apoio", wrap=True, xalign=0))
-            tudo.append(pilulas([("Nunca", "nunca"), ("Toda semana", "semana"), ("Todo mês", "mes")],
+            tudo.append(texto(tr("Lembrete de limpeza"), "secao", xalign=0, margin_top=14))
+            tudo.append(texto(tr("Avisa quando der para liberar mais de 1 GB. Nunca apaga nada sozinho."), "apoio", wrap=True, xalign=0))
+            tudo.append(pilulas([(tr("Nunca"), "nunca"), (tr("Toda semana"), "semana"), (tr("Todo mês"), "mes")],
                                 lambda vez: definir_lembrete(janela, vez), lembrete.frequencia()))
-        tudo.append(texto("Pastas protegidas", "secao", xalign=0, margin_top=14))
-        tudo.append(texto("A Limpeza nunca apaga o que está dentro delas. Não vale para o que é limpo com senha, "
-                          "como pacotes e registros.", "apoio", wrap=True, xalign=0))
+        tudo.append(texto(tr("Pastas protegidas"), "secao", xalign=0, margin_top=14))
+        tudo.append(texto(tr("A Limpeza nunca apaga o que está dentro delas. Não vale para o que é limpo com senha, "
+                          "como pacotes e registros."), "apoio", wrap=True, xalign=0))
         self.lista = lista()
         tudo.append(self.lista)
-        botao = Gtk.Button(label="Adicionar pasta", css_classes=["adicionar"], halign=Gtk.Align.CENTER, margin_top=6)
+        botao = Gtk.Button(label=tr("Adicionar pasta"), css_classes=["adicionar"], halign=Gtk.Align.CENTER, margin_top=6)
         botao.connect("clicked", self.escolher)
         tudo.append(botao)
         tela.set_content(pagina(tudo, 472))
@@ -1203,23 +1215,23 @@ class Preferencias:
         try:
             escolhidas = config.protegidas()
         except ValueError as e:
-            self.janela.mostrar_erro("Preferências ilegíveis", str(e))
+            self.janela.mostrar_erro(tr("Preferências ilegíveis"), str(e))
             escolhidas = []
         for pasta in escolhidas:
             linha = Adw.ActionRow(title=esc(os.path.basename(pasta)), subtitle=esc(limpeza.curto(pasta)))
             linha.add_prefix(Gtk.Image(icon_name="ph-folder-symbolic", pixel_size=22))
             tirar = Gtk.Button(icon_name="ph-x-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"],
-                               tooltip_text=f"Deixar de proteger {os.path.basename(pasta)}")
+                               tooltip_text=tr("Deixar de proteger {pasta}", pasta=os.path.basename(pasta)))
             tirar.connect("clicked", lambda _b, p: self.mudar(config.desproteger, p), pasta)
             linha.add_suffix(tirar)
             self.lista.append(linha)
         for pasta in limpeza.sempre_protegidas():
-            porque = {"rclone": "Pode ter arquivos que ainda não subiram para a nuvem", "ms-playwright": "Navegadores de teste"}.get(os.path.basename(pasta), "Modelos de IA")
+            porque = {"rclone": tr("Pode ter arquivos que ainda não subiram para a nuvem"), "ms-playwright": tr("Navegadores de teste")}.get(os.path.basename(pasta), tr("Modelos de IA"))
             if os.path.basename(pasta) in arch.CACHES_AUR:
-                porque = "Instaladores usados para recuperar programas no Arch"
+                porque = tr("Instaladores usados para recuperar programas no Arch")
             linha = Adw.ActionRow(title=esc(os.path.basename(pasta)), subtitle=esc(f"{limpeza.curto(pasta)} · {porque}"))
             linha.add_prefix(Gtk.Image(icon_name="ph-folder-symbolic", pixel_size=22))
-            linha.add_suffix(Gtk.Image(icon_name="ph-lock-simple-symbolic", pixel_size=18, tooltip_text="Sempre protegida"))
+            linha.add_suffix(Gtk.Image(icon_name="ph-lock-simple-symbolic", pixel_size=18, tooltip_text=tr("Sempre protegida")))
             self.lista.append(linha)
 
     def trocar_tema(self, tema):
@@ -1227,7 +1239,18 @@ class Preferencias:
         try:
             config.mudar(tema=tema)
         except (OSError, ValueError) as e:
-            self.janela.mostrar_erro("Não deu para guardar a escolha", str(e))
+            self.janela.mostrar_erro(tr("Não deu para guardar a escolha"), str(e))
+
+    def trocar_idioma(self, idioma):
+        if idioma == config.idioma():
+            return
+        try:
+            config.mudar(idioma=idioma)
+        except (OSError, ValueError) as e:
+            self.janela.mostrar_erro(tr("Não deu para guardar a escolha"), str(e))
+            return
+        self.janela.perguntar(tr("Abrir de novo?"), tr("O idioma muda quando o Faxina abre."), tr("Abrir de novo"),
+                              self.janela.telas["atualizacoes"].versao.reabrir, perigo=False, recusar=tr("Depois"))
 
     def escolher(self, *_):
         def pronto(janelinha, resultado):
@@ -1237,13 +1260,13 @@ class Preferencias:
                 return  # fechou sem escolher
             if pasta and pasta.get_path():
                 self.mudar(config.proteger, pasta.get_path())
-        escolha = Gtk.FileDialog(title="Escolha a pasta a proteger", initial_folder=Gio.File.new_for_path(os.path.expanduser("~")))
+        escolha = Gtk.FileDialog(title=tr("Escolha a pasta a proteger"), initial_folder=Gio.File.new_for_path(os.path.expanduser("~")))
         escolha.select_folder(self.janela, None, pronto)
 
     def mudar(self, acao, pasta):
         try:
             acao(pasta)
         except (OSError, ValueError) as e:
-            self.janela.mostrar_erro("Não deu para alterar", str(e))
+            self.janela.mostrar_erro(tr("Não deu para alterar"), str(e))
         self.mostrar()
         self.janela.telas["limpeza"].carregar()

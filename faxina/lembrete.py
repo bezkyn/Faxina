@@ -9,6 +9,7 @@ import sys
 
 from . import appimage, limpeza, nix, registro
 from .fontes import Falha, resumo_erro, rodar, tamanho_legivel
+from .idiomas import tr
 
 ID = "local.faxina.Faxina"
 UNIDADE = "faxina-lembrete"
@@ -81,7 +82,7 @@ def definir(vez):
     alvo = programa()
     if not alvo:
         registro.aviso("lembrete", "definir_sem_programa", vez=vez)
-        raise Falha("Para ter o lembrete, instale o Faxina no seu sistema. Aberto direto pelo Nix, ele não tem um endereço fixo.")
+        raise Falha(tr("Para ter o lembrete, instale o Faxina no seu sistema. Aberto direto pelo Nix, ele não tem um endereço fixo."))
     registro.info("lembrete", "definir", vez=vez, exec=registro.anonimizar_caminho(alvo[-1]))
     os.makedirs(pasta(), exist_ok=True)
     for fim, conteudo in unidades(vez).items():
@@ -124,8 +125,8 @@ def avisar(soma, espera=2 * 3600):
             GLib.timeout_add(300, laco.quit)
     onibus.signal_subscribe(nome, nome, None, caminho, None, Gio.DBusSignalFlags.NONE, ao_sinal)
     r = onibus.call_sync(nome, caminho, nome, "Notify", GLib.Variant("(susssasa{sv}i)", (
-        "Faxina", 0, ID, f"Dá para liberar {tamanho_legivel(soma)}", "Nada é apagado sem você ver antes.",
-        ["default", "Ver", "ver", "Ver o que é"], {"desktop-entry": GLib.Variant("s", ID)}, -1)),
+        "Faxina", 0, ID, tr("Dá para liberar {tamanho}", tamanho=tamanho_legivel(soma)), tr("Nada é apagado sem você ver antes."),
+        ["default", tr("Ver"), "ver", tr("Ver o que é")], {"desktop-entry": GLib.Variant("s", ID)}, -1)),
         None, Gio.DBusCallFlags.NONE, 10000, None)
     estado["id"] = r.unpack()[0]
     GLib.timeout_add_seconds(espera, laco.quit)
@@ -137,7 +138,7 @@ def principal():
     soma = quanto()
     notificar = soma >= MINIMO
     registro.info("lembrete", "principal", bytes=soma, notificar=notificar)
-    print(f"Faxina: {tamanho_legivel(soma) or '0 MB'} para limpar")
+    print(tr("Faxina: {tamanho} para limpar", tamanho=tamanho_legivel(soma) or '0 MB'))
     if notificar:
         try:
             ver = avisar(soma)

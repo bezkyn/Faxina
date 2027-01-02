@@ -11,7 +11,7 @@ D="$OBRA/AppDir"; L="$D/usr/lib"; S="$D/usr/share"; TRIO=/usr/lib/x86_64-linux-g
 mkdir -p "$D/usr/bin" "$L/girepository-1.0" "$S/faxina" "$S/licencas" "$S/glib-2.0/schemas" dist
 
 echo "== Faxina $VERSAO"
-cp faxina.py "$S/faxina/"; cp -r faxina dados "$S/faxina/"
+cp faxina.py "$S/faxina/"; cp -r faxina dados idiomas "$S/faxina/"
 find "$S/faxina" -name __pycache__ -prune -exec rm -rf {} +
 
 echo "== Python"

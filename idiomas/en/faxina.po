@@ -1,0 +1,2695 @@
+# Faxina em English.
+# Como traduzir: idiomas/COMO-TRADUZIR.md
+msgid ""
+msgstr ""
+"Project-Id-Version: Faxina\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"X-Faxina-Nome: English\n"
+"X-Faxina-Decimal: .\n"
+
+#: __init__.py
+msgid "limpeza e backup no pacman e suporte a outros discos"
+msgstr "cleaning and backup with pacman, and support for other disks"
+
+#: __init__.py
+msgid "suporte ao Fedora, escolha item por item e jogos na limpeza, proteção das pastas de rede e registro de erros"
+msgstr "Fedora support, item by item selection and games in Cleanup, network folder protection and error logs"
+
+#: __init__.py
+msgid "suporte ao NixOS e tela Nix"
+msgstr "NixOS support and the Nix screen"
+
+#: arch.py fontes.py
+#, python-brace-format
+msgid "A remoção levaria junto partes essenciais do sistema: {nomes}."
+msgstr "Removing it would also take essential parts of the system: {nomes}."
+
+#: arch.py fontes.py
+msgid "Este aplicativo já não está instalado."
+msgstr "This app is no longer installed."
+
+#: arch.py
+#, python-brace-format
+msgid "Não achei uma cópia de: {nomes}. Confira a internet. Os da AUR só dão para guardar se o yay ou o paru ainda tiver o arquivo que montou."
+msgstr "Could not find a copy of: {nomes}. Check your internet connection. AUR packages can only be backed up if yay or paru still has the file it built."
+
+#: arch.py
+msgid "Não deu para conferir os pacotes que sobraram. "
+msgstr "Could not check the leftover packages. "
+
+#: arch.py fontes.py
+msgid "O sistema não conseguiu preparar a remoção. "
+msgstr "The system could not prepare the removal. "
+
+#: arch.py
+msgid "grande demais"
+msgstr "too large"
+
+#: atualizacoes.py
+msgid "Atualizando os Flatpaks"
+msgstr "Updating the Flatpaks"
+
+#: atualizacoes.py
+msgid "Atualizando os Snaps. Esta parte pode ficar parada por alguns minutos"
+msgstr "Updating the Snaps. This part may seem stuck for a few minutes"
+
+#: atualizacoes.py
+msgid "Atualizando partes comuns dos Flatpaks"
+msgstr "Updating shared Flatpak parts"
+
+#: atualizacoes.py
+#, python-brace-format
+msgid "Atualizando {nome}"
+msgstr "Updating {nome}"
+
+#: atualizacoes.py
+msgid "Baixando"
+msgstr "Downloading"
+
+#: atualizacoes.py
+#, python-brace-format
+msgid "Baixando {feitos} de {total}"
+msgstr "Downloading {feitos} of {total}"
+
+#: atualizacoes.py
+msgid "Instalando"
+msgstr "Installing"
+
+#: atualizacoes.py fotos.py
+#, python-brace-format
+msgid "Instalando {nome}"
+msgstr "Installing {nome}"
+
+#: atualizacoes.py
+msgid "Nem tudo foi atualizado. "
+msgstr "Not everything was updated. "
+
+#: atualizacoes.py
+msgid "Não deu para buscar as novidades. "
+msgstr "Could not check for updates. "
+
+#: atualizacoes.py
+msgid "Para procurar novidades sem mexer no sistema, falta o pacman-contrib. Abra o Terminal e rode: sudo pacman -S pacman-contrib"
+msgstr "To check for updates without touching the system, pacman-contrib is needed. Open the Terminal and run: sudo pacman -S pacman-contrib"
+
+#: atualizacoes.py telas_inicio.py
+msgid "Preparando"
+msgstr "Getting ready"
+
+#: atualizacoes.py
+#, python-brace-format
+msgid "{erro} Nada foi atualizado."
+msgstr "{erro} Nothing was updated."
+
+#: backups.py
+msgid "A pasta dos backups está em uma pasta de rede ou na nuvem."
+msgstr "The backup folder is in a network or cloud folder."
+
+#: backups.py
+#, python-brace-format
+msgid "Conecte o volume de {destino} e tente de novo. O backup continua guardado."
+msgstr "Connect the {destino} volume and try again. The backup is still saved."
+
+#: backups.py
+msgid "Esta pasta está em uma montagem remota ou não foi possível verificar as montagens."
+msgstr "This folder is on a remote mount, or the mounts could not be checked."
+
+#: backups.py
+msgid "Este Flatpak veio de um arquivo, e está em um lugar que o Faxina não sabe copiar."
+msgstr "This Flatpak came from a file, and it is in a place Faxina does not know how to copy."
+
+#: backups.py
+msgid "Este Flatpak veio de um arquivo, e não consegui guardar uma cópia dele. "
+msgstr "This Flatpak came from a file, and a copy of it could not be saved. "
+
+#: backups.py
+msgid "Este Snap veio de um arquivo, então a loja não teria como trazer ele de volta. Guarde o arquivo .snap se quiser instalar de novo."
+msgstr "This Snap came from a file, so the store would have no way to bring it back. Keep the .snap file if you want to install it again."
+
+#: backups.py
+msgid "Este aplicativo já está instalado."
+msgstr "This app is already installed."
+
+#: backups.py
+#, python-brace-format
+msgid "Já existe um arquivo diferente em {destino}. O backup continua guardado."
+msgstr "There is already a different file at {destino}. The backup is still saved."
+
+#: backups.py
+msgid "Nome de pacote RPM inválido para backup."
+msgstr "Invalid RPM package name for backup."
+
+#: backups.py
+#, python-brace-format
+msgid "Não consegui baixar uma cópia de: {nomes}. Confira a internet. Programas instalados por um .deb avulso podem não estar em nenhum repositório."
+msgstr "Could not download a copy of: {nomes}. Check your internet connection. Programs installed from a standalone .deb may not be in any repository."
+
+#: backups.py
+#, python-brace-format
+msgid "Não consegui baixar uma cópia de: {nomes}. No Fedora, versões antigas costumam sair dos repositórios após atualizações."
+msgstr "Could not download a copy of: {nomes}. On Fedora, old versions usually leave the repositories after updates."
+
+#: backups.py
+msgid "Não consegui descobrir de onde este Flatpak veio."
+msgstr "Could not find out where this Flatpak came from."
+
+#: backups.py
+msgid "Não consegui ler as informações deste Snap."
+msgstr "Could not read the details of this Snap."
+
+#: backups.py
+#, python-brace-format
+msgid "Não deu para acessar {destino}. O backup continua guardado."
+msgstr "Could not access {destino}. The backup is still saved."
+
+#: backups.py
+#, python-brace-format
+msgid "Não deu para confirmar o disco original de {destino}. O backup continua guardado."
+msgstr "Could not confirm the original disk of {destino}. The backup is still saved."
+
+#: backups.py
+msgid "Não foi possível verificar as montagens do sistema."
+msgstr "Could not check the system mounts."
+
+#: backups.py
+msgid "Não há espaço livre suficiente para o backup."
+msgstr "There is not enough free space for the backup."
+
+#: backups.py
+#, python-brace-format
+msgid "O aplicativo voltou, mas as configurações dele não: {erro}. Restaure de novo para trazer o que faltou."
+msgstr "The app is back, but its settings are not: {erro}. Restore again to bring back what is missing."
+
+#: backups.py
+msgid "O backup está incompleto ou foi alterado."
+msgstr "The backup is incomplete or was changed."
+
+#: backups.py
+#, python-brace-format
+msgid "O backup não foi concluído: {erro}"
+msgstr "The backup was not completed: {erro}"
+
+#: backups.py
+msgid "O backup não tem nenhum pacote .rpm para reinstalar."
+msgstr "The backup has no .rpm package to reinstall."
+
+#: backups.py
+msgid "O backup não tem nenhum pacote para reinstalar."
+msgstr "The backup has no package to reinstall."
+
+#: backups.py
+msgid "O comando terminou, mas o aplicativo não apareceu instalado."
+msgstr "The command finished, but the app does not show up as installed."
+
+#: backups.py
+msgid "O destino mudou durante a restauração. O backup continua guardado."
+msgstr "The destination changed during the restore. The backup is still saved."
+
+#: backups.py
+msgid "O volume do aplicativo mudou durante o backup."
+msgstr "The volume of the app changed during the backup."
+
+#: config.py
+#, python-brace-format
+msgid "As preferências em {arquivo} estão ilegíveis."
+msgstr "The preferences in {arquivo} cannot be read."
+
+#: config.py
+msgid "Escolha uma pasta mais específica. Assim a limpeza não teria nada para apagar."
+msgstr "Choose a more specific folder. Otherwise, Cleanup would have nothing to delete."
+
+#: demonstracao.py sobras.py
+msgid "Configurações"
+msgstr "Settings"
+
+#: demonstracao.py sobras.py
+msgid "Dados"
+msgstr "Data"
+
+#: demonstracao.py verificacao.py
+msgid "Disco saudável"
+msgstr "Disk is healthy"
+
+#: demonstracao.py limpeza.py
+#, python-brace-format
+msgid "Estava em {pasta}"
+msgstr "It was in {pasta}"
+
+#: demonstracao.py verificacao.py
+msgid "Nenhum sinal de defeito"
+msgstr "No signs of failure"
+
+#: demonstracao.py orfas.py
+msgid "Pode ter jogos e partidas salvas"
+msgstr "It may have games and saved progress"
+
+#: fontes.py limpeza.py
+msgid "%d/%m/%Y"
+msgstr "%Y-%m-%d"
+
+#: fontes.py
+msgid "A remoção levaria junto partes essenciais do sistema"
+msgstr "Removing it would also take essential parts of the system"
+
+#: fontes.py
+msgid "A senha não foi aceita."
+msgstr "The password was not accepted."
+
+#: fontes.py
+msgid "A tela pode parar de se bloquear sozinha. Quem passar pelo computador consegue usar."
+msgstr "The screen may stop locking by itself. Anyone who walks by could use the computer."
+
+#: fontes.py
+msgid "As chaves que conferem os pacotes estão velhas ou incompletas. Abra o Terminal e rode: sudo pacman -Sy archlinux-keyring && sudo pacman -Su"
+msgstr "The keys that verify the packages are old or incomplete. Open the Terminal and run: sudo pacman -Sy archlinux-keyring && sudo pacman -Su"
+
+#: fontes.py
+#, python-brace-format
+msgid "Código de saída {codigo}."
+msgstr "Exit code {codigo}."
+
+#: fontes.py
+msgid "Ele faz parte do próprio sistema. Alguma configuração ou parte da aparência pode parar de funcionar."
+msgstr "It is part of the system itself. Some setting or part of the appearance may stop working."
+
+#: fontes.py
+msgid "Este é um sistema atômico, como o Bazzite e o Silverblue. Nele, a parte principal fica protegida e os programas são instalados e removidos de outro jeito. O Faxina ainda não sabe trabalhar assim, então prefere não abrir."
+msgstr "This is an atomic system, like Bazzite and Silverblue. Its core is protected, and programs are installed and removed in a different way. Faxina does not know how to work like that yet, so it would rather not open."
+
+#: fontes.py
+msgid "Falta espaço no disco."
+msgstr "There is not enough disk space."
+
+#: fontes.py
+msgid "Há pacotes com problema neste sistema. Abra o Terminal e rode: sudo apt --fix-broken install"
+msgstr "Some packages on this system have problems. Open the Terminal and run: sudo apt --fix-broken install"
+
+#: fontes.py
+msgid "Há pacotes com problema neste sistema. Abra o Terminal e rode: sudo dnf5 distro-sync"
+msgstr "Some packages on this system have problems. Open the Terminal and run: sudo dnf5 distro-sync"
+
+#: fontes.py telas.py
+msgid "Locais"
+msgstr "Local"
+
+#: fontes.py
+msgid "Não deu para baixar. Confira a internet e tente de novo."
+msgstr "Could not download. Check your internet connection and try again."
+
+#: fontes.py
+msgid "O Faxina é feito para Ubuntu, Debian e derivados (como Zorin e Mint), Fedora com DNF5, Arch e derivados, ou NixOS. Neste sistema, ele não conseguiria ver nem atualizar os programas direito, então prefere não abrir."
+msgstr "Faxina is made for Ubuntu, Debian and derivatives (such as Zorin and Mint), Fedora with DNF5, Arch and derivatives, or NixOS. On this system it could not see or update programs properly, so it would rather not open."
+
+#: fontes.py
+msgid "O NixOS não deixou pedir a senha. Ligue security.polkit.enablePkexecWrapper na configuração do sistema, refaça e tente de novo."
+msgstr "NixOS did not let Faxina ask for the password. Turn on security.polkit.enablePkexecWrapper in the system configuration, rebuild and try again."
+
+#: fontes.py
+msgid "O botão Ajuda dos programas para de abrir."
+msgstr "The Help button in programs stops working."
+
+#: fontes.py
+msgid "O comando terminou, mas o aplicativo continua instalado."
+msgstr "The command finished, but the app is still installed."
+
+#: fontes.py
+msgid "O computador para de avisar que a bateria está acabando, e o brilho e a economia de energia deixam de se ajustar sozinhos."
+msgstr "The computer stops warning you when the battery is low, and brightness and power saving no longer adjust by themselves."
+
+#: fontes.py
+msgid "O sistema não abriu a janela da senha. Sair da conta e entrar de novo costuma resolver."
+msgstr "The system did not open the password window. Logging out and back in usually fixes it."
+
+#: fontes.py
+msgid "O sistema para de avisar quando há atualizações, inclusive as de segurança."
+msgstr "The system stops telling you about updates, including security ones."
+
+#: fontes.py inicio.py
+msgid "Os avisos que aparecem no canto da tela param de aparecer."
+msgstr "The notifications in the corner of the screen stop showing up."
+
+#: fontes.py
+msgid "Os pacotes mudaram desde a confirmação. Tente de novo."
+msgstr "The packages changed since you confirmed. Try again."
+
+#: fontes.py
+msgid "Outro programa está instalando ou atualizando algo agora. Espere ele terminar e tente de novo."
+msgstr "Another program is installing or updating something right now. Wait for it to finish and try again."
+
+#: fontes.py
+msgid "Pendrives, câmeras e celulares param de abrir sozinhos quando você conecta."
+msgstr "USB drives, cameras and phones stop opening by themselves when you connect them."
+
+#: fontes.py
+#, python-brace-format
+msgid "Sai junto o {nomes}, que mantém o sistema completo. Nas próximas atualizações grandes, peças novas podem não chegar."
+msgstr "This also removes {nomes}, which keeps the system complete. In future major updates, new parts may not arrive."
+
+#: fontes.py
+msgid "Some a janela de ajustes extras de aparência. O que você já ajustou continua."
+msgstr "The window with extra appearance settings goes away. What you already changed stays."
+
+#: fontes.py
+msgid "Some a janela que adiciona impressoras e mostra por que uma não imprime."
+msgstr "The window that adds printers and shows why one is not printing goes away."
+
+#: fontes.py
+msgid "Some a janela que ajuda a descobrir por que algo deu errado."
+msgstr "The window that helps find out why something went wrong goes away."
+
+#: fontes.py
+msgid "Some a janela que escolhe a caixa de som e o microfone. O som continua funcionando."
+msgstr "The window that chooses the speaker and the microphone goes away. Sound keeps working."
+
+#: fontes.py
+msgid "Some a janela que escolhe de onde vêm os programas e instala drivers, como o da placa de vídeo."
+msgstr "The window that chooses where programs come from and installs drivers, such as the graphics card one, goes away."
+
+#: fontes.py
+msgid "Some a janela que escolhe o que abre junto com o computador. A tela Inicialização do Faxina continua."
+msgstr "The window that chooses what opens with the computer goes away. The Startup screen in Faxina stays."
+
+#: fontes.py
+msgid "Some a janela que instala idiomas e corretores de texto."
+msgstr "The window that installs languages and spell checkers goes away."
+
+#: fontes.py
+msgid "Some a janela que mostra as senhas guardadas. Elas continuam salvas."
+msgstr "The window that shows saved passwords goes away. The passwords stay saved."
+
+#: fontes.py
+msgid "Some a janela que muda as cores, o tema e a posição da barra e do menu."
+msgstr "The window that changes the colors, the theme and the position of the panel and the menu goes away."
+
+#: fontes.py
+msgid "Some a janela que procura e abre programas. O menu continua."
+msgstr "The window that finds and opens programs goes away. The menu stays."
+
+#: fontes.py
+msgid "Some a loja de aplicativos deste computador."
+msgstr "The app store of this computer goes away."
+
+#: fontes.py
+msgid "Some o programa que formata pendrives e mostra a saúde dos discos."
+msgstr "The program that formats USB drives and shows disk health goes away."
+
+#: fontes.py
+msgid "Some o programa que leva este computador para a próxima versão do Zorin OS."
+msgstr "The program that takes this computer to the next version of Zorin OS goes away."
+
+#: fontes.py
+msgid "Some o programa que mostra o que está pesando e fecha o que travou."
+msgstr "The program that shows what is slowing the computer down and closes what froze goes away."
+
+#: fontes.py
+msgid "Some o terminal. Se for o único, fica difícil consertar o computador se algo der errado."
+msgstr "The terminal goes away. If it is the only one, it will be hard to fix the computer if something goes wrong."
+
+#: fontes.py
+msgid "Somem as configurações avançadas de rede e, em alguns sistemas, o ícone do Wi-Fi."
+msgstr "The advanced network settings go away and, on some systems, so does the Wi-Fi icon."
+
+#: fontes.py
+msgid "Somem os gráficos da bateria. A bateria continua funcionando igual."
+msgstr "The battery charts go away. The battery keeps working the same."
+
+#: fontes.py
+msgid "Um arquivo que não veio de nenhum pacote está no lugar de outro que precisava entrar. As notícias em archlinux.org costumam explicar o que fazer."
+msgstr "A file that did not come from any package is in the place of another one that had to go in. The news on archlinux.org usually explains what to do."
+
+#: fontes.py
+msgid "Um dos repositórios não pôde ser confirmado como verdadeiro. Veja em Avançado, Repositórios."
+msgstr "One of the repositories could not be confirmed as genuine. See it in Advanced, Repositories."
+
+#: fontes.py
+msgid "Um programa instalado, em geral da AUR, ainda precisa da versão antiga de uma peça. Atualize esse programa primeiro."
+msgstr "An installed program, usually from the AUR, still needs the old version of a part. Update that program first."
+
+#: fontes.py
+msgid "Uma instalação antiga ficou pela metade. Abra o Terminal e rode: sudo dpkg --configure -a"
+msgstr "An earlier installation was left half done. Open the Terminal and run: sudo dpkg --configure -a"
+
+#: fontes.py
+#, python-brace-format
+msgid "sem permissão para executar {nome}"
+msgstr "no permission to run {nome}"
+
+#: fontes.py
+#, python-brace-format
+msgid "{nome} demorou demais para responder"
+msgstr "{nome} took too long to respond"
+
+#: fontes.py
+#, python-brace-format
+msgid "{nome} não está instalado"
+msgstr "{nome} is not installed"
+
+#: fotos.py telas_inicio.py
+msgid "Não desligue o computador. Pode levar vários minutos."
+msgstr "Do not turn off the computer. This may take several minutes."
+
+#: historico.py telas.py
+msgid "Com backup"
+msgstr "With backup"
+
+#: historico.py
+msgid "Hoje"
+msgstr "Today"
+
+#: historico.py
+msgid "Ontem"
+msgstr "Yesterday"
+
+#: historico.py telas.py
+#, python-brace-format
+msgid "Removeu {nome}"
+msgstr "Removed {nome}"
+
+#: historico.py
+msgid "abril"
+msgstr "April"
+
+#: historico.py
+msgid "agosto"
+msgstr "August"
+
+#: historico.py
+msgid "dezembro"
+msgstr "December"
+
+#: historico.py
+msgid "fevereiro"
+msgstr "February"
+
+#: historico.py
+msgid "janeiro"
+msgstr "January"
+
+#: historico.py
+msgid "julho"
+msgstr "July"
+
+#: historico.py
+msgid "junho"
+msgstr "June"
+
+#: historico.py
+msgid "maio"
+msgstr "May"
+
+#: historico.py
+msgid "março"
+msgstr "March"
+
+#: historico.py
+msgid "novembro"
+msgstr "November"
+
+#: historico.py
+msgid "outubro"
+msgstr "October"
+
+#: historico.py
+msgid "setembro"
+msgstr "September"
+
+#: historico.py
+#, python-brace-format
+msgid "{dia} de {mes}"
+msgstr "{mes} {dia}"
+
+#: historico.py
+#, python-brace-format
+msgid "{dia} de {mes} de {ano}"
+msgstr "{mes} {dia}, {ano}"
+
+#: idiomas.py
+#, python-brace-format
+msgid "{primeiros} e {ultimo}"
+msgstr "{primeiros} and {ultimo}"
+
+#: inicio.py
+msgid "Abre a janela de senha quando algo precisa de permissão"
+msgstr "Opens the password window when something needs permission"
+
+#: inicio.py
+msgid "Aparência e teclado"
+msgstr "Appearance and keyboard"
+
+#: inicio.py
+msgid "Aplica o tema, o teclado, o mouse e o monitor que você escolheu"
+msgstr "Applies the theme, keyboard, mouse and display you chose"
+
+#: inicio.py
+msgid "Avisa da bateria e cuida do brilho da tela"
+msgstr "Warns about the battery and handles the screen brightness"
+
+#: inicio.py
+msgid "Bateria e energia"
+msgstr "Battery and power"
+
+#: inicio.py
+msgid "Este item vem da configuração do Home Manager. Mude por lá, senão ele volta sozinho."
+msgstr "This item comes from the Home Manager configuration. Change it there, or it comes back by itself."
+
+#: inicio.py
+msgid "Faz o som funcionar"
+msgstr "Makes sound work"
+
+#: inicio.py
+msgid "Mostra o Wi-Fi e a internet na barra"
+msgstr "Shows Wi-Fi and internet on the panel"
+
+#: inicio.py
+msgid "Mostra os avisos no canto da tela"
+msgstr "Shows notifications in the corner of the screen"
+
+#: inicio.py
+msgid "Nada que precise de senha vai funcionar, nem a limpeza do sistema pelo Faxina."
+msgstr "Nothing that needs a password will work, not even the system cleanup in Faxina."
+
+#: inicio.py
+msgid "Notificações"
+msgstr "Notifications"
+
+#: inicio.py
+msgid "O arquivo não é um atalho válido."
+msgstr "The file is not a valid shortcut."
+
+#: inicio.py
+msgid "O computador para de avisar que a bateria está acabando, e o brilho deixa de se ajustar sozinho."
+msgstr "The computer stops warning you when the battery is low, and brightness no longer adjusts by itself."
+
+#: inicio.py
+msgid "O computador pode ficar sem som."
+msgstr "The computer may have no sound."
+
+#: inicio.py
+msgid "O tema, o teclado, o mouse e o monitor podem voltar ao padrão quando você entrar de novo."
+msgstr "The theme, keyboard, mouse and display may go back to default the next time you log in."
+
+#: inicio.py
+msgid "Pedidos de senha"
+msgstr "Password requests"
+
+#: inicio.py
+msgid "Som"
+msgstr "Sound"
+
+#: inicio.py
+msgid "Some o ícone do Wi-Fi da barra. A conexão que já existe continua."
+msgstr "The Wi-Fi icon disappears from the panel. The current connection stays."
+
+#: inicio.py
+msgid "Ícone da rede"
+msgstr "Network icon"
+
+#: janela.py telas_inicio.py
+msgid "Aplicativos"
+msgstr "Apps"
+
+#: janela.py
+msgid "Atualizações"
+msgstr "Updates"
+
+#: janela.py
+msgid "Avançado"
+msgstr "Advanced"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: janela.py tela_novaversao.py telas.py
+msgid "Cancelar"
+msgstr "Cancel"
+
+#: janela.py
+msgid "Contribuíram"
+msgstr "Contributors"
+
+#: janela.py
+msgid "Conversar no Discord"
+msgstr "Chat on Discord"
+
+#: janela.py
+msgid "Cuida do computador: limpeza, espaço, atualizações, aplicativos e privacidade.\n\nInspirado no Stacer, no CCleaner e no PrivaZer. Ícones Phosphor (MIT)."
+msgstr "Takes care of your computer: cleanup, space, updates, apps and privacy.\n\nInspired by Stacer, CCleaner and PrivaZer. Phosphor icons (MIT)."
+
+#: janela.py
+msgid "Entendi"
+msgstr "Got it"
+
+#: janela.py
+msgid "Espaço"
+msgstr "Space"
+
+#: janela.py tela_novaversao.py
+msgid "Espere terminar antes de fechar"
+msgstr "Wait for it to finish before closing"
+
+#: janela.py
+msgid "Este computador"
+msgstr "This computer"
+
+#: janela.py
+msgid "Este sistema não é compatível"
+msgstr "This system is not supported"
+
+#: janela.py
+#, python-brace-format
+msgid "Faxina: {erro}"
+msgstr "Faxina: {erro}"
+
+#: janela.py
+msgid "Histórico"
+msgstr "History"
+
+#: janela.py
+msgid "Idealizado por"
+msgstr "Created by"
+
+#: janela.py sobras.py telas.py
+msgid "Inicialização"
+msgstr "Startup"
+
+#: janela.py telas.py
+msgid "Limpeza"
+msgstr "Cleanup"
+
+#: janela.py
+msgid "Menu principal"
+msgstr "Main menu"
+
+#: janela.py
+msgid "Nix"
+msgstr "Nix"
+
+#: janela.py
+msgid "O Faxina está terminando uma tarefa"
+msgstr "Faxina is finishing a task"
+
+#: janela.py telas.py
+msgid "Preferências"
+msgstr "Preferences"
+
+#: janela.py
+msgid "Privacidade"
+msgstr "Privacy"
+
+#: janela.py
+msgid "Processos"
+msgstr "Processes"
+
+#: janela.py tela_novaversao.py
+msgid "Procurar versão nova"
+msgstr "Check for a new version"
+
+#: janela.py
+msgid "Recarregar a tela"
+msgstr "Refresh"
+
+#: janela.py
+msgid "Repositórios"
+msgstr "Repositories"
+
+#: janela.py
+msgid "Serviços"
+msgstr "Services"
+
+#: janela.py
+msgid "Sobre o Faxina"
+msgstr "About Faxina"
+
+#: janela.py
+msgid "Teste automático: espere a janela fechar sozinha"
+msgstr "Automatic test: wait for the window to close by itself"
+
+#: janela.py
+msgid "Triturador"
+msgstr "Shredder"
+
+#: janela.py lembrete.py tela_novaversao.py telas.py verificacao.py
+msgid "Ver"
+msgstr "View"
+
+#: janela.py
+msgid "Visão geral"
+msgstr "Overview"
+
+#: janela.py
+#, python-brace-format
+msgid "Voltar para {de_onde}"
+msgstr "Back to {de_onde}"
+
+#: lembrete.py verificacao.py
+#, python-brace-format
+msgid "Dá para liberar {tamanho}"
+msgstr "You can free up {tamanho}"
+
+#: lembrete.py
+#, python-brace-format
+msgid "Faxina: {tamanho} para limpar"
+msgstr "Faxina: {tamanho} to clean"
+
+#: lembrete.py
+msgid "Nada é apagado sem você ver antes."
+msgstr "Nothing is deleted without showing you first."
+
+#: lembrete.py
+msgid "Para ter o lembrete, instale o Faxina no seu sistema. Aberto direto pelo Nix, ele não tem um endereço fixo."
+msgstr "To get the reminder, install Faxina on your system. Opened straight from Nix, it has no fixed address."
+
+#: lembrete.py
+msgid "Ver o que é"
+msgstr "See what it is"
+
+#: limpeza.py
+msgid "A lista de pacotes baixados mudou ou não pôde ser conferida. Tente de novo."
+msgstr "The list of downloaded packages changed or could not be checked. Try again."
+
+#: limpeza.py
+msgid "A lista de pacotes mudou desde a revisão. Tente de novo."
+msgstr "The list of packages changed since the review. Try again."
+
+#: limpeza.py
+msgid "A lixeira atravessa outra montagem"
+msgstr "The trash crosses another mount"
+
+#: limpeza.py
+msgid "A montagem mudou."
+msgstr "The mount changed."
+
+#: limpeza.py
+msgid "A pasta da lixeira pertence a outra pessoa"
+msgstr "The trash folder belongs to someone else"
+
+#: limpeza.py
+msgid "A pasta está fora do volume."
+msgstr "The folder is outside the volume."
+
+#: limpeza.py
+msgid "A pasta mudou"
+msgstr "The folder changed"
+
+#: limpeza.py
+#, python-brace-format
+msgid "Abria: {comando}"
+msgstr "It opened: {comando}"
+
+#: limpeza.py
+msgid "Algumas peças do Flatpak voltaram a ser usadas desde a revisão. Tente de novo."
+msgstr "Some Flatpak parts are in use again since the review. Try again."
+
+#: limpeza.py
+msgid "Anotações de arquivos que já não existem"
+msgstr "Notes about files that no longer exist"
+
+#: limpeza.py
+msgid "Arquivos"
+msgstr "Files"
+
+#: limpeza.py
+msgid "Arquivos que você já apagou"
+msgstr "Files you already deleted"
+
+#: limpeza.py
+msgid "Atalhos quebrados"
+msgstr "Broken shortcuts"
+
+#: limpeza.py
+msgid "Buscas no less"
+msgstr "Searches in less"
+
+#: limpeza.py
+msgid "Cache de aplicativos"
+msgstr "App cache"
+
+#: limpeza.py
+msgid "Cache de desenvolvimento (recriável)"
+msgstr "Development cache (can be recreated)"
+
+#: limpeza.py
+msgid "Cache do Flatpak"
+msgstr "Flatpak cache"
+
+#: limpeza.py
+msgid "Cache e registros de jogos"
+msgstr "Game cache and logs"
+
+#: limpeza.py
+msgid "Caches de desenvolvimento"
+msgstr "Development caches"
+
+#: limpeza.py
+msgid "Caminho fora da lixeira do disco"
+msgstr "Path outside the disk trash"
+
+#: limpeza.py
+msgid "Com mais de 7 dias, úteis para investigar erros"
+msgstr "Older than 7 days, useful for looking into errors"
+
+#: limpeza.py
+msgid "Comandos que você já digitou"
+msgstr "Commands you have typed"
+
+#: limpeza.py
+msgid "Da Steam, Heroic, Lutris e outros. São criados de novo quando você joga"
+msgstr "From Steam, Heroic, Lutris and others. They are created again when you play"
+
+#: limpeza.py
+#, python-brace-format
+msgid "De {data}"
+msgstr "From {data}"
+
+#: limpeza.py
+msgid "Desenvolvimento"
+msgstr "Development"
+
+#: limpeza.py
+msgid "Documentos recentes"
+msgstr "Recent documents"
+
+#: limpeza.py
+msgid "Downloads recriáveis de pip, uv, poetry, npm, yarn, pnpm, cargo, go e gradle"
+msgstr "Downloads from pip, uv, poetry, npm, yarn, pnpm, cargo, go and gradle that can be recreated"
+
+#: limpeza.py
+msgid "Editor de Texto"
+msgstr "Text Editor"
+
+#: limpeza.py
+msgid "Guardadas para voltar atrás depois de uma atualização"
+msgstr "Kept so you can go back after an update"
+
+#: limpeza.py
+msgid "Histórico do terminal"
+msgstr "Terminal history"
+
+#: limpeza.py
+msgid "Inclui os Flatpaks. Alguns apps podem abrir mais devagar na primeira vez"
+msgstr "Includes Flatpaks. Some apps may open more slowly the first time"
+
+#: limpeza.py
+msgid "Instaladores que o sistema já usou"
+msgstr "Installers the system has already used"
+
+#: limpeza.py
+msgid "Itens do menu que abrem programas que não existem mais"
+msgstr "Menu items that open programs that no longer exist"
+
+#: limpeza.py
+msgid "Jogos"
+msgstr "Games"
+
+#: limpeza.py
+msgid "Limpa só a lista. Os documentos ficam onde estão"
+msgstr "Only clears the list. The documents stay where they are"
+
+#: limpeza.py
+msgid "Lista de documentos recentes"
+msgstr "List of recent documents"
+
+#: limpeza.py
+msgid "Lixeira"
+msgstr "Trash"
+
+#: limpeza.py
+msgid "Lixeira de pendrives e HDs externos"
+msgstr "Trash on USB drives and external disks"
+
+#: limpeza.py
+msgid "Miniaturas"
+msgstr "Thumbnails"
+
+#: limpeza.py
+msgid "Monte o volume original e tente de novo."
+msgstr "Mount the original volume and try again."
+
+#: limpeza.py
+msgid "Não deu para conferir as peças do Flatpak. "
+msgstr "Could not check the Flatpak parts. "
+
+#: limpeza.py
+msgid "Não deu para conferir os pacotes órfãos. "
+msgstr "Could not check the orphaned packages. "
+
+#: limpeza.py
+msgid "Não deu para identificar a montagem"
+msgstr "Could not identify the mount"
+
+#: limpeza.py
+msgid "Não deu para identificar o volume"
+msgstr "Could not identify the volume"
+
+#: limpeza.py
+msgid "O Flatpak não conseguiu tirar as peças sem uso. "
+msgstr "Flatpak could not remove the unused parts. "
+
+#: limpeza.py
+msgid "O item mudou"
+msgstr "The item changed"
+
+#: limpeza.py
+#, python-brace-format
+msgid "O programa “{nome}” precisa desta pasta para abrir"
+msgstr "The program “{nome}” needs this folder to open"
+
+#: limpeza.py
+msgid "O que a Steam guardou de jogos que você já desinstalou. Vai para a lixeira"
+msgstr "What Steam kept from games you already uninstalled. Goes to the trash"
+
+#: limpeza.py
+msgid "O que você apagou neles e continua ocupando espaço"
+msgstr "What you deleted on them that still takes up space"
+
+#: limpeza.py
+msgid "O sistema não autorizou tirar as Peças do Flatpak sem uso. Para limpar o resto, desmarque essa opção."
+msgstr "The system did not allow removing the Unused Flatpak parts. To clean the rest, uncheck that option."
+
+#: limpeza.py
+msgid "O volume mudou."
+msgstr "The volume changed."
+
+#: limpeza.py
+msgid "Onde parou cada vídeo"
+msgstr "Where each video stopped"
+
+#: limpeza.py
+msgid "Origem desconhecida"
+msgstr "Unknown origin"
+
+#: limpeza.py
+msgid "Os itens do sistema não foram todos limpos. "
+msgstr "Not all system items were cleaned. "
+
+#: limpeza.py
+msgid "Outra montagem na lixeira"
+msgstr "Another mount in the trash"
+
+#: limpeza.py
+msgid "Pacotes baixados"
+msgstr "Downloaded packages"
+
+#: limpeza.py
+msgid "Pacotes que sobraram (órfãos)"
+msgstr "Leftover packages (orphans)"
+
+#: limpeza.py
+msgid "Peças do Flatpak sem uso"
+msgstr "Unused Flatpak parts"
+
+#: limpeza.py
+msgid "Prefixos de jogos removidos"
+msgstr "Prefixes of removed games"
+
+#: limpeza.py
+msgid "Rastros"
+msgstr "Traces"
+
+#: limpeza.py
+msgid "Recentes dos programas"
+msgstr "Recent items in programs"
+
+#: limpeza.py
+msgid "Recriadas ao abrir as pastas de novo"
+msgstr "Recreated when you open the folders again"
+
+#: limpeza.py
+msgid "Registros antigos"
+msgstr "Old logs"
+
+#: limpeza.py
+msgid "Relatórios de falha"
+msgstr "Crash reports"
+
+#: limpeza.py
+msgid "Restos da lixeira"
+msgstr "Trash leftovers"
+
+#: limpeza.py
+msgid "Sai da lista, o arquivo continua"
+msgstr "Leaves the list, the file stays"
+
+#: limpeza.py telas.py telas_inicio.py
+msgid "Sistema"
+msgstr "System"
+
+#: limpeza.py
+msgid "Só a lista de recentes. O resto das preferências fica"
+msgstr "Only the recent list. The other preferences stay"
+
+#: limpeza.py
+msgid "Só a lista é apagada"
+msgstr "Only the list is deleted"
+
+#: limpeza.py
+msgid "Só a lista. Os textos ficam"
+msgstr "Only the list. The texts stay"
+
+#: limpeza.py
+msgid "Só servem para enviar aos desenvolvedores"
+msgstr "Only useful to send to developers"
+
+#: limpeza.py
+msgid "Tem arquivos que vieram da sua configuração do Home Manager"
+msgstr "It has files that came from your Home Manager configuration"
+
+#: limpeza.py
+msgid "Terminais abertos podem gravar de novo ao fechar"
+msgstr "Open terminals may save it again when they close"
+
+#: limpeza.py
+msgid "VLC, LibreOffice, mpv e Editor de Texto. Feche os programas antes"
+msgstr "VLC, LibreOffice, mpv and Text Editor. Close the programs first"
+
+#: limpeza.py
+#, python-brace-format
+msgid "Versão {versao}"
+msgstr "Version {versao}"
+
+#: limpeza.py
+#, python-brace-format
+msgid "Versão {versao}, revisão {rev}"
+msgstr "Version {versao}, revision {rev}"
+
+#: limpeza.py
+msgid "Versões antigas de Snap"
+msgstr "Old Snap versions"
+
+#: limpeza.py
+msgid "Vieram com Flatpaks que você já removeu. Se precisar, o Flatpak baixa de novo"
+msgstr "They came with Flatpaks you already removed. If needed, Flatpak downloads them again"
+
+#: limpeza.py
+msgid "Vieram junto com programas que não usam mais eles"
+msgstr "They came with programs that no longer use them"
+
+#: limpeza.py
+msgid "Volume local indisponível"
+msgstr "Local volume not available"
+
+#: limpeza.py
+msgid "ponto de montagem interno"
+msgstr "internal mount point"
+
+#: limpeza.py
+#, python-brace-format
+msgid "{erro} Nada foi apagado."
+msgstr "{erro} Nothing was deleted."
+
+#: limpeza.py
+#, python-brace-format
+msgid "{falha} {erro} O resto ficou como estava."
+msgstr "{falha} {erro} The rest was left as it was."
+
+#: novaversao.py
+msgid "A instalação terminou, mas a versão continua a mesma."
+msgstr "The installation finished, but the version is still the same."
+
+#: novaversao.py
+msgid "A internet caiu no meio da busca. Tente de novo."
+msgstr "The internet connection dropped during the search. Try again."
+
+#: novaversao.py
+msgid "A internet caiu no meio do caminho. Nada mudou, é só tentar de novo."
+msgstr "The internet connection dropped halfway. Nothing changed, just try again."
+
+#: novaversao.py
+msgid "Esta cópia do Faxina não se troca sozinha. Atualize por onde você instalou."
+msgstr "This copy of Faxina does not replace itself. Update it the same way you installed it."
+
+#: novaversao.py
+msgid "Esta versão ainda não tem o arquivo para baixar. Tente de novo daqui a alguns minutos."
+msgstr "This version does not have the file to download yet. Try again in a few minutes."
+
+#: novaversao.py
+msgid "Não deu para entender a resposta do GitHub. Tente de novo mais tarde."
+msgstr "Could not understand the answer from GitHub. Try again later."
+
+#: novaversao.py
+msgid "Não deu para falar com o GitHub. Confira a internet e tente de novo."
+msgstr "Could not reach GitHub. Check your internet connection and try again."
+
+#: novaversao.py
+msgid "Não deu para gravar a versão nova. Veja se há espaço no disco. O Faxina que você tem continua no lugar."
+msgstr "Could not save the new version. Check if there is disk space. The Faxina you have is still in place."
+
+#: novaversao.py
+#, python-brace-format
+msgid "Não dá para gravar em {pasta}. Mude o Faxina para a sua pasta pessoal e abra de lá."
+msgstr "Cannot write to {pasta}. Move Faxina to your home folder and open it from there."
+
+#: novaversao.py
+#, python-brace-format
+msgid "O GitHub não respondeu como esperado (código {codigo}). Tente de novo mais tarde."
+msgstr "GitHub did not respond as expected (code {codigo}). Try again later."
+
+#: novaversao.py
+msgid "O GitHub pediu para esperar um pouco. Tente de novo daqui a uma hora."
+msgstr "GitHub asked to wait a little. Try again in an hour."
+
+#: novaversao.py
+msgid "O arquivo chegou incompleto ou diferente do publicado, então não foi usado. Nada mudou, é só tentar de novo."
+msgstr "The file arrived incomplete or different from the published one, so it was not used. Nothing changed, just try again."
+
+#: novaversao.py
+msgid "O pacote mudou depois de baixado, então não foi instalado."
+msgstr "The package changed after it was downloaded, so it was not installed."
+
+#: novaversao.py
+msgid "Você já tem a versão mais nova."
+msgstr "You already have the latest version."
+
+#: orfas.py
+msgid "Pode ter coisas que você criou nele"
+msgstr "It may have things you created in it"
+
+#: orfas.py
+msgid "Pode ter conversas"
+msgstr "It may have conversations"
+
+#: orfas.py
+msgid "Pode ter e-mails e contas"
+msgstr "It may have emails and accounts"
+
+#: orfas.py
+msgid "Pode ter favoritos, senhas e histórico"
+msgstr "It may have bookmarks, passwords and history"
+
+#: orfas.py
+msgid "Pode ter senhas ou carteiras que só existem aqui"
+msgstr "It may have passwords or wallets that only exist here"
+
+#: orfas.py
+#, python-brace-format
+msgid "{pasta}: contém outro disco ou pasta montada dentro dela."
+msgstr "{pasta}: has another disk or folder mounted inside it."
+
+#: orfas.py
+#, python-brace-format
+msgid "{pasta}: está em uma pasta remota ou na nuvem. O Faxina não apaga arquivos remotos."
+msgstr "{pasta}: is in a remote or cloud folder. Faxina does not delete remote files."
+
+#: orfas.py
+#, python-brace-format
+msgid "{pasta}: mudou desde a lista. Pode ser que o programa tenha voltado."
+msgstr "{pasta}: changed since the list was made. The program may have come back."
+
+#: sobras.py
+msgid "Serviço"
+msgstr "Service"
+
+#: tela_computador.py
+msgid "Normal"
+msgstr "Normal"
+
+#: tela_computador.py
+msgid "Quente"
+msgstr "Hot"
+
+#: tela_computador.py
+msgid "Quente demais"
+msgstr "Too hot"
+
+#: tela_novaversao.py
+msgid "Abra de novo para começar a usar."
+msgstr "Open it again to start using it."
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: tela_novaversao.py telas.py
+msgid "Abrir de novo"
+msgstr "Reopen"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: tela_novaversao.py telas_inicio.py
+msgid "Atualizar"
+msgstr "Update"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: tela_novaversao.py
+#, python-brace-format
+msgid "Atualizar para o Faxina {versao}?"
+msgstr "Update to Faxina {versao}?"
+
+#: tela_novaversao.py
+msgid "Atualizou o Faxina"
+msgstr "Updated Faxina"
+
+#: tela_novaversao.py
+msgid "Baixando…"
+msgstr "Downloading…"
+
+#: tela_novaversao.py
+#, python-brace-format
+msgid "Baixando… {parte:.0f}%"
+msgstr "Downloading… {parte:.0f}%"
+
+#: tela_novaversao.py
+msgid "Baixar"
+msgstr "Download"
+
+#: tela_novaversao.py
+msgid "Cancelando…"
+msgstr "Canceling…"
+
+#: tela_novaversao.py
+msgid "Cria um atalho para este arquivo. Se mudar ele de pasta, ligue de novo."
+msgstr "Creates a shortcut to this file. If you move it to another folder, turn this on again."
+
+#: tela_novaversao.py
+#, python-brace-format
+msgid "Da versão {atual} para a {versao}"
+msgstr "From version {atual} to {versao}"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: tela_novaversao.py telas.py
+msgid "Depois"
+msgstr "Later"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: tela_novaversao.py
+#, python-brace-format
+msgid "Ele é baixado da página do projeto e conferido antes de instalar. {como}"
+msgstr "It is downloaded from the project page and checked before installing. {como}"
+
+#: tela_novaversao.py
+msgid "Este abre de uma pasta, então a troca é pela página do projeto."
+msgstr "This one runs from a folder, so it is replaced through the project page."
+
+#: tela_novaversao.py
+msgid "Este veio do Nix, então quem troca é ele: atualize por onde você instalou."
+msgstr "This one came from Nix, which is what replaces it: update it the same way you installed it."
+
+#: tela_novaversao.py
+#, python-brace-format
+msgid "Faxina {atual}"
+msgstr "Faxina {atual}"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: tela_novaversao.py
+#, python-brace-format
+msgid "Faxina {versao} instalado"
+msgstr "Faxina {versao} installed"
+
+#: tela_novaversao.py
+msgid "Feche e abra de novo para começar a usar"
+msgstr "Close it and open it again to start using it"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: tela_novaversao.py
+msgid "Feche e abra de novo para começar a usar."
+msgstr "Close it and open it again to start using it."
+
+#: tela_novaversao.py
+msgid "Instalando…"
+msgstr "Installing…"
+
+#: tela_novaversao.py
+msgid "Mostrar no menu de aplicativos"
+msgstr "Show in the app menu"
+
+#: tela_novaversao.py
+msgid "Nada foi instalado"
+msgstr "Nothing was installed"
+
+#: tela_novaversao.py
+msgid "Nenhuma versão nova até %d/%m às %H:%M"
+msgstr "No new version as of %Y-%m-%d, %H:%M"
+
+#: tela_novaversao.py telas.py
+msgid "Não deu para guardar a escolha"
+msgstr "Could not save your choice"
+
+#: tela_novaversao.py
+msgid "Não deu para mudar o atalho"
+msgstr "Could not change the shortcut"
+
+#: tela_novaversao.py
+msgid "O Faxina não foi atualizado"
+msgstr "Faxina was not updated"
+
+#: tela_novaversao.py
+msgid "O arquivo novo entra no lugar do antigo, com o mesmo nome."
+msgstr "The new file takes the place of the old one, with the same name."
+
+#: tela_novaversao.py
+msgid "O próprio Faxina"
+msgstr "Faxina itself"
+
+#: tela_novaversao.py
+msgid "O que mudou"
+msgstr "What changed"
+
+#: tela_novaversao.py
+msgid "O sistema vai pedir a sua senha para instalar."
+msgstr "The system will ask for your password to install."
+
+#: tela_novaversao.py
+msgid "Procurando no GitHub…"
+msgstr "Checking GitHub…"
+
+#: tela_novaversao.py telas_inicio.py
+msgid "Procurando…"
+msgstr "Checking…"
+
+#: tela_novaversao.py
+msgid "Procurar sozinho"
+msgstr "Check automatically"
+
+#: tela_novaversao.py
+msgid "Quando você abre o Faxina. Ele só avisa, e quem decide instalar é você."
+msgstr "When you open Faxina. It only tells you, and you decide whether to install."
+
+#: tela_novaversao.py verificacao.py
+#, python-brace-format
+msgid "Saiu o Faxina {versao}"
+msgstr "Faxina {versao} is out"
+
+#: tela_novaversao.py
+msgid "Suas preferências e seus backups continuam."
+msgstr "Your preferences and your backups stay."
+
+#: tela_novaversao.py
+msgid "Veja se já saiu uma versão mais nova"
+msgstr "See if there is a newer version"
+
+#: tela_novaversao.py
+#, python-brace-format
+msgid "Você usa o {atual}. {como}"
+msgstr "You have {atual}. {como}"
+
+#: tela_orfas.py
+msgid "Abrir a pasta e olhar antes"
+msgstr "Open the folder and look first"
+
+#: tela_orfas.py
+msgid "Algumas pastas ficaram"
+msgstr "Some folders were left"
+
+#: tela_orfas.py
+msgid "Comparando as pastas com o que está instalado…"
+msgstr "Comparing the folders with what is installed…"
+
+#: tela_orfas.py
+msgid "Desfazer"
+msgstr "Undo"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: tela_orfas.py
+msgid "Dá para trazer de volta enquanto estiver na lixeira. O espaço só é liberado quando você esvaziar."
+msgstr "You can bring it back while it is in the trash. The space is only freed when you empty it."
+
+#: tela_orfas.py
+#, python-brace-format
+msgid "E mais {n}"
+msgstr "And {n} more"
+
+#: tela_orfas.py
+#, python-brace-format
+msgid "E mais {n} parecidos."
+msgstr "And {n} similar ones."
+
+#: tela_orfas.py
+msgid "Entendi, não preciso mais disso"
+msgstr "I understand, I no longer need this"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: tela_orfas.py
+msgid "Mandar para a lixeira"
+msgstr "Move to trash"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: tela_orfas.py
+msgid "Mandar para a lixeira?"
+msgstr "Move to trash?"
+
+#: tela_orfas.py
+#, python-brace-format
+msgid "Mandar {tamanho} para a lixeira"
+msgstr "Move {tamanho} to trash"
+
+#: tela_orfas.py
+#, python-brace-format
+msgid "Mandou para a lixeira {nome}"
+msgstr "Moved to trash: {nome}"
+
+#: tela_orfas.py
+msgid "Marque o que quer tirar"
+msgstr "Check what you want to remove"
+
+#: tela_orfas.py
+#, python-brace-format
+msgid "Mexido pela última vez em {data}"
+msgstr "Last changed on {data}"
+
+#: tela_orfas.py
+msgid "Nenhum programa removido deixou pasta para trás, até onde o Faxina consegue ter certeza."
+msgstr "No removed program left a folder behind, as far as Faxina can be sure."
+
+#: tela_orfas.py
+msgid "Nenhuma sobra por aqui"
+msgstr "No leftovers here"
+
+#: tela_orfas.py
+msgid "Não deu para procurar"
+msgstr "Could not search"
+
+#: tela_orfas.py
+msgid "Não deu para terminar"
+msgstr "Could not finish"
+
+#: tela_orfas.py
+msgid "O programa saiu, mas a pasta dele ficou, com as configurações e os dados. Se você não vai instalar de novo, pode tirar."
+msgstr "The program is gone, but its folder stayed, with the settings and the data. If you are not going to install it again, you can remove it."
+
+#: tela_orfas.py
+msgid "Olhe com calma"
+msgstr "Look carefully"
+
+#: tela_orfas.py
+msgid "Outros programas"
+msgstr "Other programs"
+
+#: tela_orfas.py
+#, python-brace-format
+msgid "Removido em {data}"
+msgstr "Removed on {data}"
+
+#: tela_orfas.py
+#, python-brace-format
+msgid "Sobras de {nome}"
+msgstr "Leftovers of {nome}"
+
+#: tela_orfas.py
+#, python-brace-format
+msgid "Sobras de {n} programas"
+msgstr "Leftovers of {n} programs"
+
+#: tela_orfas.py
+msgid "Só aparece aqui o que o Faxina tem certeza de que sobrou. Na dúvida, ele deixa a pasta quieta."
+msgstr "Only what Faxina is sure was left behind shows up here. When in doubt, it leaves the folder alone."
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: tela_orfas.py
+#, python-brace-format
+msgid "Tirar o que sobrou de {nome}?"
+msgstr "Remove what is left of {nome}?"
+
+#: tela_orfas.py
+#, python-brace-format
+msgid "{quem} na lixeira"
+msgstr "{quem} in the trash"
+
+#: telas.py
+msgid " Alguns itens mudaram ou não puderam ser apagados."
+msgstr " Some items changed or could not be deleted."
+
+#: telas.py
+msgid " Feche os outros aplicativos antes de limpar o cache."
+msgstr " Close the other apps before clearing the cache."
+
+#: telas.py
+msgid " Só os prefixos de jogos vão para a lixeira."
+msgstr " Only the game prefixes go to the trash."
+
+#: telas.py
+msgid " · novo desde %d/%m"
+msgstr " · new since %Y-%m-%d"
+
+#: telas.py
+msgid "%d/%m/%Y %H:%M"
+msgstr "%Y-%m-%d %H:%M"
+
+#: telas.py
+msgid ". O backup está em Backups"
+msgstr ". The backup is in Backups"
+
+#: telas.py
+#, python-brace-format
+msgid "1 categoria selecionada"
+msgid_plural "{n} categorias selecionadas"
+msgstr[0] "1 category selected"
+msgstr[1] "{n} categories selected"
+
+#: telas.py
+#, python-brace-format
+msgid "1 está ativo."
+msgid_plural "{n} estão ativos."
+msgstr[0] "1 is active."
+msgstr[1] "{n} are active."
+
+#: telas.py telas_inicio.py
+#, python-brace-format
+msgid "1 item"
+msgid_plural "{n} itens"
+msgstr[0] "1 item"
+msgstr[1] "{n} items"
+
+#: telas.py
+msgid "A Limpeza nunca apaga o que está dentro delas. Não vale para o que é limpo com senha, como pacotes e registros."
+msgstr "Cleanup never deletes what is inside them. This does not apply to what is cleaned with a password, such as packages and logs."
+
+#: telas.py
+msgid "A limpeza não começou"
+msgstr "The cleanup did not start"
+
+#: telas.py
+msgid "A limpeza não terminou"
+msgstr "The cleanup did not finish"
+
+#: telas.py
+msgid "A lixeira deste disco está vazia ou indisponível."
+msgstr "The trash on this disk is empty or not available."
+
+#: telas.py
+msgid "A partir do backup"
+msgstr "From the backup"
+
+#: telas.py
+msgid "A senha só é pedida para itens do sistema."
+msgstr "The password is only needed for system items."
+
+#: telas.py
+msgid "AUR ou avulso"
+msgstr "AUR or standalone"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Abra cada categoria para ajustar os itens."
+msgstr "Open each category to adjust the items."
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Abrir de novo?"
+msgstr "Reopen now?"
+
+#: telas.py
+msgid "Adicionar aplicativo"
+msgstr "Add app"
+
+#: telas.py
+msgid "Adicionar pasta"
+msgstr "Add folder"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Agora não"
+msgstr "Not now"
+
+#: telas.py
+msgid "Alguns arquivos ficaram"
+msgstr "Some files were left"
+
+#: telas.py
+msgid "Alguns itens ficaram."
+msgstr "Some items were left."
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Apagar"
+msgstr "Delete"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Apagar e mover"
+msgstr "Delete and move"
+
+#: telas.py
+#, python-brace-format
+msgid "Apagar o backup de {nome}"
+msgstr "Delete the backup of {nome}"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+#, python-brace-format
+msgid "Apagar o backup de {nome}?"
+msgstr "Delete the backup of {nome}?"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Apagar selecionados"
+msgstr "Delete selected"
+
+#: telas.py
+msgid "Apagar também as configurações do app"
+msgstr "Also delete the app settings"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+#, python-brace-format
+msgid "Apagar {tamanho}"
+msgstr "Delete {tamanho}"
+
+#: telas.py
+msgid "Aparência"
+msgstr "Appearance"
+
+#: telas.py
+msgid "Aplicativo"
+msgstr "App"
+
+#: telas.py
+#, python-brace-format
+msgid "Aplicativos que você removeu com backup. Ocupam {tamanho}. Ao restaurar, o backup é apagado."
+msgstr "Apps you removed with a backup. They take up {tamanho}. When you restore one, its backup is deleted."
+
+#: telas.py
+msgid "Atualizado"
+msgstr "Updated"
+
+#: telas.py
+msgid "Avisa quando der para liberar mais de 1 GB. Nunca apaga nada sozinho."
+msgstr "Tells you when more than 1 GB can be freed. It never deletes anything by itself."
+
+#: telas.py
+msgid "Backup apagado"
+msgstr "Backup deleted"
+
+#: telas.py
+msgid "Backups"
+msgstr "Backups"
+
+#: telas.py
+msgid "Buscar aplicativo"
+msgstr "Search apps"
+
+#: telas.py
+msgid "Calculando"
+msgstr "Calculating"
+
+#: telas.py
+msgid "Claro"
+msgstr "Light"
+
+#: telas.py
+#, python-brace-format
+msgid "Deixar de proteger {pasta}"
+msgstr "Stop protecting {pasta}"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Depois disso não dá mais para restaurar por aqui."
+msgstr "After this, you can no longer restore it from here."
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Desligar"
+msgstr "Turn off"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+#, python-brace-format
+msgid "Desligar {nome}?"
+msgstr "Turn off {nome}?"
+
+#: telas.py
+#, python-brace-format
+msgid "Desligou {nome} ao iniciar"
+msgstr "Turned off {nome} at startup"
+
+#: telas.py
+msgid "Desmarcar todas as categorias"
+msgstr "Uncheck all categories"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+#, python-brace-format
+msgid "E mais {n} menores"
+msgstr "And {n} smaller ones"
+
+#: telas.py
+msgid "Ele vai fechar agora. Obrigado por ter usado."
+msgstr "It will close now. Thank you for using it."
+
+#: telas.py
+msgid "Ele veio com o sistema, mas é um programa comum. O computador continua funcionando sem ele."
+msgstr "It came with the system, but it is a regular program. The computer keeps working without it."
+
+#: telas.py
+msgid "Entendi e quero remover mesmo assim"
+msgstr "I understand and want to remove it anyway"
+
+#: telas.py
+msgid "Escolha a pasta a proteger"
+msgstr "Choose the folder to protect"
+
+#: telas.py
+msgid "Escuro"
+msgstr "Dark"
+
+#: telas.py
+msgid "Este é o próprio Faxina. Ele fecha quando terminar. Os backups de outros aplicativos ficam guardados, mas só dá para restaurar com o Faxina instalado."
+msgstr "This is Faxina itself. It closes when it finishes. The backups of other apps stay saved, but you can only restore them with Faxina installed."
+
+#: telas.py
+msgid "Estes aplicativos abrem sozinhos quando você entra na sua conta. "
+msgstr "These apps open by themselves when you log in. "
+
+#: telas.py
+msgid "Estes arquivos parecem ser dele. Marque os que quer apagar também:"
+msgstr "These files seem to belong to it. Check the ones you also want to delete:"
+
+#: telas.py
+msgid "Fazendo a faxina…"
+msgstr "Cleaning up…"
+
+#: telas.py
+#, python-brace-format
+msgid "Fazendo backup de {nome} e removendo. Pode levar alguns minutos."
+msgstr "Backing up {nome} and removing it. This may take a few minutes."
+
+#: telas.py
+msgid "Fazer backup antes, para poder restaurar"
+msgstr "Back it up first, so you can restore it"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Ficam de fora até você marcar. Use Ver mais para conferir."
+msgstr "They are left out until you check them. Use Show more to look at them."
+
+#: telas.py
+msgid "Flatpak e Snap da loja são baixados de novo ao restaurar, na versão mais recente. O backup guarda os dados deles que seriam apagados. O Flatpak que veio de um arquivo é guardado inteiro."
+msgstr "Flatpaks and Snaps from the store are downloaded again when you restore them, in the latest version. The backup keeps the data that would be deleted. A Flatpak that came from a file is saved in full."
+
+#: telas.py
+msgid "Idioma"
+msgstr "Language"
+
+#: telas.py
+msgid "Igual ao do computador"
+msgstr "Same as the computer"
+
+#: telas.py
+msgid "Igual ao sistema"
+msgstr "Same as the system"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Incluir ou retirar esta categoria inteira"
+msgstr "Include or leave out this whole category"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Incluir ou retirar os itens excedentes desta categoria"
+msgstr "Include or leave out the extra items in this category"
+
+#: telas.py
+msgid "Instalado recentemente"
+msgstr "Recently installed"
+
+#: telas.py
+msgid "Instalado à mão"
+msgstr "Installed by hand"
+
+#: telas.py
+msgid "Instaladores usados para recuperar programas no Arch"
+msgstr "Installers used to recover programs on Arch"
+
+#: telas.py
+msgid "Instalar um arquivo"
+msgstr "Install a file"
+
+#: telas.py
+msgid "Instalar um programa que você baixou"
+msgstr "Install a program you downloaded"
+
+#: telas.py
+msgid "Isto mexe com o seu sistema"
+msgstr "This affects your system"
+
+#: telas.py
+msgid "Lembrete de limpeza"
+msgstr "Cleanup reminder"
+
+#: telas.py
+msgid "Lembrete desligado"
+msgstr "Reminder turned off"
+
+#: telas.py
+msgid "Lembrete toda semana"
+msgstr "Reminder every week"
+
+#: telas.py
+msgid "Lembrete todo mês"
+msgstr "Reminder every month"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+#, python-brace-format
+msgid "Leva {tamanho} para a lixeira. {como}"
+msgstr "Moves {tamanho} to the trash. {como}"
+
+#: telas.py
+#, python-brace-format
+msgid "Libera {tamanho}. "
+msgstr "Frees {tamanho}. "
+
+#: telas.py
+#, python-brace-format
+msgid "Liberou {tamanho}"
+msgstr "Freed {tamanho}"
+
+#: telas.py
+#, python-brace-format
+msgid "Ligou {nome} ao iniciar"
+msgstr "Turned on {nome} at startup"
+
+#: telas.py
+#, python-brace-format
+msgid "Limpando {nomes}."
+msgstr "Cleaning {nomes}."
+
+#: telas.py
+msgid "Limpeza cancelada"
+msgstr "Cleanup canceled"
+
+#: telas.py
+msgid "Limpeza concluída"
+msgstr "Cleanup finished"
+
+#: telas.py
+#, python-brace-format
+msgid "Lixeira em {disco}. "
+msgstr "Trash in {disco}. "
+
+#: telas.py
+#, python-brace-format
+msgid "Maior parte: {nomes}"
+msgstr "Mostly: {nomes}"
+
+#: telas.py
+msgid "Marcar apenas as categorias recomendadas"
+msgstr "Check only the recommended categories"
+
+#: telas.py
+msgid "Modelos de IA"
+msgstr "AI models"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+#, python-brace-format
+msgid "Mover {tamanho} para a lixeira"
+msgstr "Move {tamanho} to trash"
+
+#: telas.py
+#, python-brace-format
+msgid "Moveu {tamanho} para a lixeira"
+msgstr "Moved {tamanho} to trash"
+
+#: telas.py
+msgid "Na dúvida, cancele. Deixar como está não atrapalha em nada."
+msgstr "When in doubt, cancel. Leaving it as it is does no harm."
+
+#: telas.py
+msgid "Nada para apagar."
+msgstr "Nothing to delete."
+
+#: telas.py
+msgid "Nada por aqui"
+msgstr "Nothing here"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Nada selecionado"
+msgstr "Nothing selected"
+
+#: telas.py
+msgid "Navegadores de teste"
+msgstr "Test browsers"
+
+#: telas.py
+msgid "Nenhum"
+msgstr "None"
+
+#: telas.py
+msgid "Nenhum aplicativo encontrado."
+msgstr "No apps found."
+
+#: telas.py
+msgid "Nenhum backup ainda. Ao remover um aplicativo, deixe marcada a opção de fazer backup."
+msgstr "No backups yet. When you remove an app, keep the backup option checked."
+
+#: telas.py
+msgid "Nenhum está ativo."
+msgstr "None is active."
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Nenhum item selecionado."
+msgstr "No items selected."
+
+#: telas.py
+msgid "Novo"
+msgstr "New"
+
+#: telas.py
+msgid "Nunca"
+msgstr "Never"
+
+#: telas.py
+msgid "Não consegui mandar para a lixeira:\n"
+msgstr "Could not move to the trash:\n"
+
+#: telas.py
+#, python-brace-format
+msgid "Não deu para adicionar {nome}"
+msgstr "Could not add {nome}"
+
+#: telas.py
+msgid "Não deu para alterar"
+msgstr "Could not change it"
+
+#: telas.py
+#, python-brace-format
+msgid "Não deu para alterar {nome}"
+msgstr "Could not change {nome}"
+
+#: telas.py
+msgid "Não deu para listar os arquivos"
+msgstr "Could not list the files"
+
+#: telas.py
+msgid "Não deu para mudar o lembrete"
+msgstr "Could not change the reminder"
+
+#: telas.py
+msgid "Não dá para desfazer."
+msgstr "This cannot be undone."
+
+#: telas.py
+#, python-brace-format
+msgid "Não dá para remover {nome}"
+msgstr "{nome} cannot be removed"
+
+#: telas.py
+msgid "Não foi possível calcular"
+msgstr "Could not calculate"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Não vai ser apagado"
+msgstr "Will not be deleted"
+
+#: telas.py
+msgid "O Faxina foi removido"
+msgstr "Faxina was removed"
+
+#: telas.py
+msgid "O arquivo vai para a lixeira, e dá para restaurar de lá."
+msgstr "The file goes to the trash, and you can restore it from there."
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "O backup não deu certo"
+msgstr "The backup did not work"
+
+#: telas.py
+msgid "O disco mudou. Abra Outros discos e escolha de novo."
+msgstr "The disk changed. Open Other disks and choose again."
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "O idioma muda quando o Faxina abre."
+msgstr "The language changes when Faxina opens."
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "O que vai para a lixeira"
+msgstr "What goes to the trash"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "O que vai ser apagado"
+msgstr "What will be deleted"
+
+#: telas.py
+#, python-brace-format
+msgid "Ordenar por {coluna}"
+msgstr "Sort by {coluna}"
+
+#: telas.py
+msgid "Os marcados vão para a lixeira."
+msgstr "The checked ones go to the trash."
+
+#: telas.py
+msgid "Os programas que vêm da configuração do NixOS ou do Home Manager não aparecem aqui. Para tirar um deles, mude a configuração."
+msgstr "Programs that come from the NixOS or Home Manager configuration do not show up here. To remove one of them, change the configuration."
+
+#: telas.py
+msgid "Padrão"
+msgstr "Default"
+
+#: telas.py
+msgid "Parte dos aplicativos não pôde ser lida"
+msgstr "Some of the apps could not be read"
+
+#: telas.py
+msgid "Pastas protegidas"
+msgstr "Protected folders"
+
+#: telas.py
+msgid "Pastas que ficaram para trás. Você escolhe uma por uma"
+msgstr "Folders left behind. You choose one by one"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+#, python-brace-format
+msgid "Pode liberar até {livre} e leva {movido} para a lixeira. {como}"
+msgstr "Can free up to {livre} and moves {movido} to the trash. {como}"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+#, python-brace-format
+msgid "Pode liberar até {tamanho}. {como}"
+msgstr "Can free up to {tamanho}. {como}"
+
+#: telas.py
+msgid "Pode ter arquivos que ainda não subiram para a nuvem"
+msgstr "May have files that were not uploaded to the cloud yet"
+
+#: telas.py
+msgid "Preferências ilegíveis"
+msgstr "Preferences cannot be read"
+
+#: telas.py
+msgid "Procurando aplicativos…"
+msgstr "Looking for apps…"
+
+#: telas.py
+msgid "Programas que você já removeu"
+msgstr "Programs you already removed"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Quer um lembrete?"
+msgstr "Want a reminder?"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Quero"
+msgstr "Yes, please"
+
+#: telas.py
+#, python-brace-format
+msgid "Removendo {nome}. Pode levar alguns minutos."
+msgstr "Removing {nome}. This may take a few minutes."
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Remover"
+msgstr "Remove"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Remover sem backup"
+msgstr "Remove without backup"
+
+#: telas.py
+#, python-brace-format
+msgid "Remover {nome}"
+msgstr "Remove {nome}"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+#, python-brace-format
+msgid "Remover {nome}?"
+msgstr "Remove {nome}?"
+
+#: telas.py
+msgid "Remoção cancelada"
+msgstr "Removal canceled"
+
+#: telas.py
+#, python-brace-format
+msgid "Restaurando {nome}. Ele é baixado de novo e pode levar alguns minutos."
+msgstr "Restoring {nome}. It is downloaded again and may take a few minutes."
+
+#: telas.py
+#, python-brace-format
+msgid "Restaurando {nome}. Pode levar alguns minutos."
+msgstr "Restoring {nome}. This may take a few minutes."
+
+#: telas.py
+msgid "Restaurar"
+msgstr "Restore"
+
+#: telas.py
+msgid "Restaurar aplicativos removidos"
+msgstr "Restore removed apps"
+
+#: telas.py
+msgid "Restauração cancelada"
+msgstr "Restore canceled"
+
+#: telas.py
+#, python-brace-format
+msgid "Restaurou {nome}"
+msgstr "Restored {nome}"
+
+#: telas.py verificacao.py
+msgid "Revisar limpeza"
+msgstr "Review cleanup"
+
+#: telas.py
+msgid "Sem backup"
+msgstr "Without backup"
+
+#: telas.py
+msgid "Sempre protegida"
+msgstr "Always protected"
+
+#: telas.py
+msgid "Seus documentos ficam onde estão."
+msgstr "Your documents stay where they are."
+
+#: telas.py
+msgid "Sistema (.deb)"
+msgstr "System (.deb)"
+
+#: telas.py
+msgid "Sistema (.rpm)"
+msgstr "System (.rpm)"
+
+#: telas.py
+msgid "Sistema (pacman)"
+msgstr "System (pacman)"
+
+#: telas.py
+msgid "Sobras de programas removidos"
+msgstr "Leftovers of removed programs"
+
+#: telas.py
+msgid "Tamanho"
+msgstr "Size"
+
+#: telas.py
+#, python-brace-format
+msgid "Também serão removidos: {nomes}."
+msgstr "These will also be removed: {nomes}."
+
+#: telas.py
+msgid "Toda semana"
+msgstr "Every week"
+
+#: telas.py
+msgid "Todo mês"
+msgstr "Every month"
+
+#: telas.py
+msgid "Todos"
+msgstr "All"
+
+#: telas.py
+msgid "Tudo limpinho!"
+msgstr "All clean!"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Uma vez por mês, o Faxina olha quanto dá para limpar e avisa se passar de 1 GB. Ele nunca apaga nada sozinho. Dá para mudar em Preferências."
+msgstr "Once a month, Faxina checks how much can be cleaned and tells you if it is more than 1 GB. It never deletes anything by itself. You can change this in Preferences."
+
+#: telas.py
+msgid "Vai para a lixeira, e dá para restaurar de lá. O espaço só volta quando você esvaziar a lixeira."
+msgstr "It goes to the trash, and you can restore it from there. The space only comes back when you empty the trash."
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+msgid "Ver mais"
+msgstr "Show more"
+
+#: telas.py
+msgid "Vão para a lixeira:\n"
+msgstr "These go to the trash:\n"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+#, python-brace-format
+msgid "{descricao} · Limpo em bloco"
+msgstr "{descricao} · Cleaned all at once"
+
+#: telas.py
+#, python-brace-format
+msgid "{erro}\n\nO backup continua guardado."
+msgstr "{erro}\n\nThe backup is still saved."
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+#, python-brace-format
+msgid "{erro}\n\n{nome} continua instalado."
+msgstr "{erro}\n\n{nome} is still installed."
+
+#: telas.py
+#, python-brace-format
+msgid "{nomes} e mais {n}"
+msgstr "{nomes} and {n} more"
+
+#: telas.py
+#, python-brace-format
+msgid "{nome} foi para a lixeira"
+msgstr "{nome} was moved to the trash"
+
+#: telas.py
+#, python-brace-format
+msgid "{nome} não foi removido"
+msgstr "{nome} was not removed"
+
+#: telas.py
+#, python-brace-format
+msgid "{nome} não foi restaurado"
+msgstr "{nome} was not restored"
+
+#: telas.py
+#, python-brace-format
+msgid "{nome} restaurado. O backup foi apagado"
+msgstr "{nome} restored. The backup was deleted"
+
+#: telas.py
+#, python-brace-format
+msgid "{nome} vai abrir quando você entrar"
+msgstr "{nome} will open when you log in"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas.py
+#, python-brace-format
+msgid "{perde}\n\nDá para ligar de novo aqui."
+msgstr "{perde}\n\nYou can turn it on again here."
+
+#: telas.py
+#, python-brace-format
+msgid "{tamanho} liberados"
+msgstr "{tamanho} freed"
+
+#: telas.py
+#, python-brace-format
+msgid "{tamanho} na lixeira"
+msgstr "{tamanho} in the trash"
+
+#: telas.py
+msgid "Última vez que foi instalado ou atualizado. Clique para ordenar"
+msgstr "Last time it was installed or updated. Click to sort"
+
+#: telas_inicio.py
+#, python-brace-format
+msgid "1 atualização"
+msgid_plural "{n} atualizações"
+msgstr[0] "1 update"
+msgstr[1] "{n} updates"
+
+#: telas_inicio.py
+#, python-brace-format
+msgid "1 correção de segurança"
+msgid_plural "{n} correções de segurança"
+msgstr[0] "1 security fix"
+msgstr[1] "{n} security fixes"
+
+#: telas_inicio.py
+#, python-brace-format
+msgid "1 núcleo"
+msgid_plural "{n} núcleos"
+msgstr[0] "1 core"
+msgstr[1] "{n} cores"
+
+#: telas_inicio.py
+#, python-brace-format
+msgid "1 parte do sistema"
+msgid_plural "{n} partes do sistema"
+msgstr[0] "1 system part"
+msgstr[1] "{n} system parts"
+
+#: telas_inicio.py
+msgid "A atualização não terminou"
+msgstr "The update did not finish"
+
+#: telas_inicio.py
+msgid "A busca não terminou"
+msgstr "The search did not finish"
+
+#: telas_inicio.py
+msgid "Abra o Faxina para ver o motivo."
+msgstr "Open Faxina to see why."
+
+#: telas_inicio.py
+#, python-brace-format
+msgid "Atualizando… {parte:.0f}%"
+msgstr "Updating… {parte:.0f}%"
+
+#: telas_inicio.py
+msgid "Atualizar tudo"
+msgstr "Update all"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas_inicio.py
+msgid "Atualizar tudo?"
+msgstr "Update everything?"
+
+#: telas_inicio.py
+msgid "Atualizações instaladas"
+msgstr "Updates installed"
+
+#: telas_inicio.py
+#, python-brace-format
+msgid "Atualizou {n}"
+msgstr "Updated {n}"
+
+#: telas_inicio.py
+msgid "Busca cancelada"
+msgstr "Search canceled"
+
+#: telas_inicio.py
+msgid "Buscar novidades"
+msgstr "Check for updates"
+
+#: telas_inicio.py
+msgid "Confira a internet e tente de novo."
+msgstr "Check your internet connection and try again."
+
+#: telas_inicio.py
+msgid "Correções internas"
+msgstr "Internal fixes"
+
+#: telas_inicio.py
+#, python-brace-format
+msgid "Da versão {de} para a {para}"
+msgstr "From version {de} to {para}"
+
+#: telas_inicio.py
+msgid "Descobrir por quê"
+msgstr "Find out why"
+
+#: telas_inicio.py
+msgid "Disco"
+msgstr "Disk"
+
+#: telas_inicio.py
+msgid "Falta ver as atualizações"
+msgstr "Still checking for updates"
+
+#: telas_inicio.py
+msgid "Leva só alguns segundos"
+msgstr "It only takes a few seconds"
+
+#: telas_inicio.py
+msgid "Memória"
+msgstr "Memory"
+
+#: telas_inicio.py
+msgid "Nada foi atualizado"
+msgstr "Nothing was updated"
+
+#: telas_inicio.py
+msgid "Nada para atualizar por aqui"
+msgstr "Nothing to update here"
+
+#: telas_inicio.py
+msgid "Não deu para reiniciar"
+msgstr "Could not restart"
+
+#: telas_inicio.py
+msgid "Não deu para ver tudo"
+msgstr "Could not check everything"
+
+#: telas_inicio.py
+msgid "Não deu para verificar"
+msgstr "Could not check"
+
+#: telas_inicio.py
+msgid "O NixOS e os programas dele se atualizam pela sua configuração, fora do Faxina. Aqui aparecem os Flatpaks."
+msgstr "NixOS and its programs are updated through your configuration, outside Faxina. Flatpaks show up here."
+
+#: telas_inicio.py
+msgid "O computador está lento?"
+msgstr "Is the computer slow?"
+
+#: telas_inicio.py
+msgid "Peças que os programas usam por dentro"
+msgstr "Parts that programs use internally"
+
+#: telas_inicio.py
+msgid "Pode levar um pouco"
+msgstr "This may take a while"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas_inicio.py
+msgid "Pode levar vários minutos. Não desligue o computador até terminar. Programas abertos usam a versão nova depois que você fechar e abrir de novo."
+msgstr "This may take several minutes. Do not turn off the computer until it finishes. Open programs use the new version after you close and open them again."
+
+#: telas_inicio.py
+msgid "Processador"
+msgstr "Processor"
+
+#: telas_inicio.py
+msgid "Procurando atualizações…"
+msgstr "Checking for updates…"
+
+#: telas_inicio.py
+#, python-brace-format
+msgid "Recomendadas: {nomes}"
+msgstr "Recommended: {nomes}"
+
+#: telas_inicio.py
+#, python-brace-format
+msgid "Recomendadas: {nomes} e outras"
+msgstr "Recommended: {nomes} and others"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas_inicio.py verificacao.py
+msgid "Reiniciar"
+msgstr "Restart"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas_inicio.py
+msgid "Reiniciar agora?"
+msgstr "Restart now?"
+
+#. CUIDADO: aparece antes de apagar ou mudar algo. Precisa dizer exatamente o mesmo que o original.
+#: telas_inicio.py
+msgid "Salve o que estiver fazendo antes."
+msgstr "Save what you are working on first."
+
+#: telas_inicio.py
+msgid "Segurança"
+msgstr "Security"
+
+#: telas_inicio.py
+msgid "Tente de novo daqui a pouco"
+msgstr "Try again in a little while"
+
+#: telas_inicio.py
+msgid "Tente reiniciar pelo menu do sistema."
+msgstr "Try restarting from the system menu."
+
+#: telas_inicio.py verificacao.py
+msgid "Tudo atualizado"
+msgstr "Everything is up to date"
+
+#: telas_inicio.py
+msgid "Uma atualização não terminou"
+msgstr "An update did not finish"
+
+#: telas_inicio.py
+#, python-brace-format
+msgid "Vai baixar cerca de {tamanho}. "
+msgstr "It will download about {tamanho}. "
+
+#: telas_inicio.py
+msgid "Veja o que está pesando agora"
+msgstr "See what is using it the most right now"
+
+#: telas_inicio.py
+msgid "Verificando…"
+msgstr "Checking…"
+
+#: telas_inicio.py
+msgid "Verificar de novo"
+msgstr "Check again"
+
+#: telas_inicio.py
+#, python-brace-format
+msgid "Versão {para}"
+msgstr "Version {para}"
+
+#: telas_inicio.py
+#, python-brace-format
+msgid "{baixar}Você pode continuar usando o computador. {quando}"
+msgstr "{baixar}You can keep using the computer. {quando}"
+
+#: telas_inicio.py
+#, python-brace-format
+msgid "{gb} GB em uso"
+msgstr "{gb} GB in use"
+
+#: telas_inicio.py
+#, python-brace-format
+msgid "{n} com a versão nova."
+msgstr "{n} with the new version."
+
+#: telas_inicio.py
+#, python-brace-format
+msgid "{tamanho} livres"
+msgstr "{tamanho} free"
+
+#: telas_inicio.py
+msgid "Última busca em %d/%m às %H:%M."
+msgstr "Last checked on %Y-%m-%d at %H:%M."
+
+#: verificacao.py
+#, python-brace-format
+msgid "1 delas corrige uma falha de segurança"
+msgid_plural "{n} delas corrigem falhas de segurança"
+msgstr[0] "1 of them fixes a security flaw"
+msgstr[1] "{n} of them fix security flaws"
+
+#: verificacao.py
+#, python-brace-format
+msgid "1 ponto pede a sua atenção"
+msgid_plural "{n} pontos pedem a sua atenção"
+msgstr[0] "1 thing needs your attention"
+msgstr[1] "{n} things need your attention"
+
+#: verificacao.py
+msgid "Abrir"
+msgstr "Open"
+
+#: verificacao.py
+msgid "Confira a internet e verifique de novo"
+msgstr "Check your internet connection and check again"
+
+#: verificacao.py
+msgid "Copie seus arquivos importantes para outro lugar o quanto antes"
+msgstr "Copy your important files somewhere else as soon as possible"
+
+#: verificacao.py
+msgid "Espaço de sobra"
+msgstr "Plenty of space"
+
+#: verificacao.py
+msgid "Este disco não informou o estado dele"
+msgstr "This disk did not report its condition"
+
+#: verificacao.py
+msgid "Está quase tudo certo"
+msgstr "Almost everything is fine"
+
+#: verificacao.py
+msgid "Está tudo certo"
+msgstr "Everything is fine"
+
+#: verificacao.py
+msgid "Feche programas que não está usando para ganhar velocidade"
+msgstr "Close programs you are not using to speed things up"
+
+#: verificacao.py
+#, python-brace-format
+msgid "Há 1 atualização esperando"
+msgid_plural "Há {n} atualizações esperando"
+msgstr[0] "There is 1 update waiting"
+msgstr[1] "There are {n} updates waiting"
+
+#: verificacao.py
+msgid "Memória quase cheia"
+msgstr "Memory almost full"
+
+#: verificacao.py
+msgid "Memória tranquila"
+msgstr "Memory is fine"
+
+#: verificacao.py
+msgid "Miniaturas e lixeira"
+msgstr "Thumbnails and trash"
+
+#: verificacao.py
+msgid "Nenhum problema encontrado"
+msgstr "No problems found"
+
+#: verificacao.py
+msgid "Nenhuma atualização esperando"
+msgstr "No updates waiting"
+
+#: verificacao.py
+msgid "Não deu para ver todas as atualizações"
+msgstr "Could not check all the updates"
+
+#: verificacao.py
+msgid "O Faxina só acompanha o que não vem dela, como os Flatpaks"
+msgstr "Faxina only follows what does not come from it, such as Flatpaks"
+
+#: verificacao.py
+msgid "O NixOS se atualiza pela configuração"
+msgstr "NixOS is updated through the configuration"
+
+#: verificacao.py
+msgid "O disco dá sinais de defeito"
+msgstr "The disk shows signs of failure"
+
+#: verificacao.py
+msgid "O disco está quase cheio"
+msgstr "The disk is almost full"
+
+#: verificacao.py
+msgid "O espaço está acabando"
+msgstr "Space is running out"
+
+#: verificacao.py
+msgid "O processador está quente demais"
+msgstr "The processor is too hot"
+
+#: verificacao.py
+msgid "Pacotes baixados, miniaturas e lixeira"
+msgstr "Downloaded packages, thumbnails and trash"
+
+#: verificacao.py
+msgid "Reinicie quando puder"
+msgstr "Restart when you can"
+
+#: verificacao.py
+msgid "Saúde do disco desconhecida"
+msgstr "Disk health unknown"
+
+#: verificacao.py
+msgid "Seu computador precisa de cuidado"
+msgstr "Your computer needs attention"
+
+#: verificacao.py
+msgid "Trazem melhorias e correções"
+msgstr "They bring improvements and fixes"
+
+#: verificacao.py
+msgid "Uma atualização só termina depois de reiniciar"
+msgstr "An update only finishes after you restart"
+
+#: verificacao.py
+msgid "Uma versão nova deste programa"
+msgstr "A new version of this program"
+
+#: verificacao.py
+msgid "Ver atualizações"
+msgstr "View updates"
+
+#: verificacao.py
+msgid "Ver o que fazer"
+msgstr "See what to do"
+
+#: verificacao.py
+msgid "Ver o que ocupa"
+msgstr "See what is using space"
+
+#: verificacao.py
+msgid "Ver programas"
+msgstr "View programs"
+
+#: verificacao.py
+#, python-brace-format
+msgid "{graus:.0f} °C há mais de meio minuto. Para se proteger, ele pode ficar mais lento"
+msgstr "{graus:.0f} °C for over half a minute. To protect itself, it may slow down"
+
+#: verificacao.py
+#, python-brace-format
+msgid "{livre} livres de {total}"
+msgstr "{livre} free of {total}"
+
+#: verificacao.py
+#, python-brace-format
+msgid "{parte:.0f}% livre para abrir mais programas"
+msgstr "{parte:.0f}% free to open more programs"

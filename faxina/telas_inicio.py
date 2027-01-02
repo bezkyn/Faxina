@@ -7,6 +7,7 @@ import time
 
 from . import atualizacoes, fontes, historico, limpeza, pecas, registro, sistema, verificacao
 from .base import Adw, Barra, GLib, Gtk, coluna, em_segundo_plano, esc, linhas, lista, pagina, texto
+from .idiomas import decimal, tr, trn
 from .tela_computador import CLASSES, PALAVRAS, QuenteDemais, graus
 from .tela_lentidao import Lentidao
 from .tela_novaversao import NovaVersao
@@ -22,13 +23,13 @@ def reiniciar(janela):
             subprocess.Popen(cmd, start_new_session=True)
         except OSError as e:
             registro.erro("inicio", "reiniciar_falhou", cmd=registro.sanitizar_cmd(cmd), exc=e)
-            janela.mostrar_erro("Não deu para reiniciar", "Tente reiniciar pelo menu do sistema.", anotar=False)
+            janela.mostrar_erro(tr("Não deu para reiniciar"), tr("Tente reiniciar pelo menu do sistema."), anotar=False)
 
     if shutil.which("gnome-session-quit"):
         # A própria janela do sistema confirma e avisa sobre programas abertos.
         lancar(["gnome-session-quit", "--reboot"])
     else:
-        janela.perguntar("Reiniciar agora?", "Salve o que estiver fazendo antes.", "Reiniciar",
+        janela.perguntar(tr("Reiniciar agora?"), tr("Salve o que estiver fazendo antes."), tr("Reiniciar"),
                          lambda: lancar(["systemctl", "reboot"]))
 
 
@@ -47,12 +48,12 @@ class VisaoGeral(Adw.Bin):
         self.coracao = Gtk.Image(icon_name="ph-heartbeat-duotone-symbolic", pixel_size=44, css_classes=["info"])
         self.topo.append(self.coracao)
         meio = coluna(2, hexpand=True, valign=Gtk.Align.CENTER)
-        self.titulo = texto("Verificando…", "chamada", xalign=0, wrap=True)
-        self.frase = texto("Leva só alguns segundos", "apoio", xalign=0, wrap=True)
+        self.titulo = texto(tr("Verificando…"), "chamada", xalign=0, wrap=True)
+        self.frase = texto(tr("Leva só alguns segundos"), "apoio", xalign=0, wrap=True)
         meio.append(self.titulo)
         meio.append(self.frase)
         self.topo.append(meio)
-        self.botao = Gtk.Button(label="Verificar de novo", css_classes=["principal"], valign=Gtk.Align.CENTER)
+        self.botao = Gtk.Button(label=tr("Verificar de novo"), css_classes=["principal"], valign=Gtk.Align.CENTER)
         self.botao.connect("clicked", lambda *_: self.verificar(True))
         self.topo.append(self.botao)
         tudo.append(self.topo)
@@ -61,15 +62,15 @@ class VisaoGeral(Adw.Bin):
         tudo.append(self.lista)
 
         self.barras = Gtk.Box(spacing=14, homogeneous=True)
-        self.cpu = self.criar_barra("ph-cpu-symbolic", "Processador", "#33d17a")
-        self.memoria = self.criar_barra("ph-memory-symbolic", "Memória", "#ff9f43")
-        self.disco = self.criar_barra("ph-hard-drive-symbolic", "Disco", "#62a0ea")
+        self.cpu = self.criar_barra("ph-cpu-symbolic", tr("Processador"), "#33d17a")
+        self.memoria = self.criar_barra("ph-memory-symbolic", tr("Memória"), "#ff9f43")
+        self.disco = self.criar_barra("ph-hard-drive-symbolic", tr("Disco"), "#62a0ea")
         tudo.append(self.barras)
 
         lento = lista()
-        linha = Adw.ActionRow(title="O computador está lento?", subtitle="Veja o que está pesando agora")
+        linha = Adw.ActionRow(title=tr("O computador está lento?"), subtitle=tr("Veja o que está pesando agora"))
         linha.add_prefix(Gtk.Image(icon_name="ph-hourglass-medium-symbolic", pixel_size=24, css_classes=["info"]))
-        porque = Gtk.Button(label="Descobrir por quê", css_classes=["acao"], valign=Gtk.Align.CENTER)
+        porque = Gtk.Button(label=tr("Descobrir por quê"), css_classes=["acao"], valign=Gtk.Align.CENTER)
         porque.connect("clicked", lambda *_: Lentidao(self.janela).examinar())
         linha.add_suffix(porque)
         lento.append(linha)
@@ -117,10 +118,11 @@ class VisaoGeral(Adw.Bin):
         self.medidor.lido = True
         self.sentir()
         nucleos = self.medidor.nucleos
-        self.cpu(d["cpu"], "1 núcleo" if nucleos == 1 else f"{nucleos} núcleos", self.termometro.calor)
+        self.cpu(d["cpu"], trn("1 núcleo", "{n} núcleos", nucleos), self.termometro.calor)
         usada, total = d["memoria"]
-        self.memoria(sistema.porcento(usada, total), f"{usada / 1024 ** 3:.1f} GB em uso".replace(".", ","))
-        self.disco(sistema.porcento(*d["disco"]), f"{tamanho(d['disco'][1] - d['disco'][0])} livres")
+        gb = decimal(f"{usada / 1024 ** 3:.1f}")
+        self.memoria(sistema.porcento(usada, total), tr("{gb} GB em uso", gb=gb))
+        self.disco(sistema.porcento(*d["disco"]), tr("{tamanho} livres", tamanho=tamanho(d["disco"][1] - d["disco"][0])))
         if "computador" in self.janela.telas:
             self.janela.telas["computador"].mostrar(d)
         return GLib.SOURCE_CONTINUE
@@ -142,17 +144,17 @@ class VisaoGeral(Adw.Bin):
             return
         self.lendo = True
         self.botao.set_sensitive(False)
-        self.titulo.set_label("Verificando…")
-        self.frase.set_label("Leva só alguns segundos")
-        self.achados["atualizacoes"] = verificacao.Resultado("atualizacoes", verificacao.ESPERA, "Procurando atualizações…", "Pode levar um pouco")
+        self.titulo.set_label(tr("Verificando…"))
+        self.frase.set_label(tr("Leva só alguns segundos"))
+        self.achados["atualizacoes"] = verificacao.Resultado("atualizacoes", verificacao.ESPERA, tr("Procurando atualizações…"), tr("Pode levar um pouco"))
 
         def pronto(resultados, erro):
             self.lendo = False
             self.botao.set_sensitive(True)
             if erro:
                 self.janela.anotar(erro, origem="visao")
-                self.titulo.set_label("Não deu para verificar")
-                self.frase.set_label("Tente de novo daqui a pouco")
+                self.titulo.set_label(tr("Não deu para verificar"))
+                self.frase.set_label(tr("Tente de novo daqui a pouco"))
                 return
             for nome in ("reinicio", "espaco", "disco", "memoria"):
                 self.achados.pop(nome, None)
@@ -176,7 +178,7 @@ class VisaoGeral(Adw.Bin):
         titulo, frase = verificacao.resumir(resultados)
         atencao = any(r.estado == verificacao.ATENCAO for r in resultados)
         if esperando and not atencao:
-            titulo, frase = "Verificando…", "Falta ver as atualizações"
+            titulo, frase = tr("Verificando…"), tr("Falta ver as atualizações")
         self.titulo.set_label(titulo)
         self.frase.set_label(frase)
         self.coracao.set_css_classes(["atencao" if atencao else "info" if esperando else "bom"])
@@ -217,8 +219,8 @@ class Atualizacoes(Adw.Bin):
         self.janela, self.lendo, self.busca, self.versao = janela, False, None, None
         tudo = coluna(20)
         topo = coluna(8, margin_top=8)
-        self.titulo = texto("Procurando…", "grande", wrap=True, justify=Gtk.Justification.CENTER)
-        self.frase = texto("Pode levar um pouco", "apoio", wrap=True, justify=Gtk.Justification.CENTER)
+        self.titulo = texto(tr("Procurando…"), "grande", wrap=True, justify=Gtk.Justification.CENTER)
+        self.frase = texto(tr("Pode levar um pouco"), "apoio", wrap=True, justify=Gtk.Justification.CENTER)
         topo.append(self.titulo)
         topo.append(self.frase)
         self.andando = coluna(10, margin_top=10, visible=False)
@@ -228,9 +230,9 @@ class Atualizacoes(Adw.Bin):
         self.andando.append(self.passo)
         topo.append(self.andando)
         botoes = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER, margin_top=10)
-        self.botao = Gtk.Button(label="Atualizar tudo", css_classes=["principal", "redondo"], visible=False)
+        self.botao = Gtk.Button(label=tr("Atualizar tudo"), css_classes=["principal", "redondo"], visible=False)
         self.botao.connect("clicked", lambda *_: self.confirmar())
-        self.de_novo = Gtk.Button(label="Buscar novidades", css_classes=["adicionar", "redonda"], sensitive=False)
+        self.de_novo = Gtk.Button(label=tr("Buscar novidades"), css_classes=["adicionar", "redonda"], sensitive=False)
         self.de_novo.connect("clicked", lambda *_: self.buscar())
         botoes.append(self.botao)
         botoes.append(self.de_novo)
@@ -268,36 +270,37 @@ class Atualizacoes(Adw.Bin):
             self.corpo.remove(filho)
         n = len(b.itens)
         self.botao.set_visible(bool(n))
-        quando = time.strftime("Última busca em %d/%m às %H:%M.", time.localtime(b.quando)) if b.quando else ""
+        quando = time.strftime(tr("Última busca em %d/%m às %H:%M."), time.localtime(b.quando)) if b.quando else ""
         if not n and not b.erros and fontes.base_nixos():
-            self.titulo.set_label("Nada para atualizar por aqui")
-            self.frase.set_label("O NixOS e os programas dele se atualizam pela sua configuração, fora do Faxina. Aqui aparecem os Flatpaks.")
+            self.titulo.set_label(tr("Nada para atualizar por aqui"))
+            self.frase.set_label(tr("O NixOS e os programas dele se atualizam pela sua configuração, fora do Faxina. Aqui aparecem os Flatpaks."))
             return
         if not n:
-            self.titulo.set_label("Não deu para ver tudo" if b.erros else "Tudo atualizado")
-            self.frase.set_label("Confira a internet e tente de novo." if b.erros else quando)
+            self.titulo.set_label(tr("Não deu para ver tudo") if b.erros else tr("Tudo atualizado"))
+            self.frase.set_label(tr("Confira a internet e tente de novo.") if b.erros else quando)
             return
-        self.titulo.set_label("1 atualização" if n == 1 else f"{n} atualizações")
-        baixar = f"Vai baixar cerca de {tamanho(b.baixar)}. " if b.baixar else ""
-        self.frase.set_label(f"{baixar}Você pode continuar usando o computador. {quando}")
+        self.titulo.set_label(trn("1 atualização", "{n} atualizações", n))
+        baixar = tr("Vai baixar cerca de {tamanho}. ", tamanho=tamanho(b.baixar)) if b.baixar else ""
+        self.frase.set_label(tr("{baixar}Você pode continuar usando o computador. {quando}", baixar=baixar, quando=quando))
         seguras = [i for i in b.itens if i.seguranca]
         if seguras:
-            linha = Adw.ActionRow(title="1 correção de segurança" if len(seguras) == 1 else f"{len(seguras)} correções de segurança",
-                                  subtitle="Recomendadas: " + esc(", ".join(i.nome for i in seguras[:6]) + (" e outras" if len(seguras) > 6 else "")))
+            linha = Adw.ActionRow(title=trn("1 correção de segurança", "{n} correções de segurança", len(seguras)),
+                                  subtitle=esc(tr("Recomendadas: {nomes} e outras", nomes=", ".join(i.nome for i in seguras[:6])) if len(seguras) > 6
+                                               else tr("Recomendadas: {nomes}", nomes=", ".join(i.nome for i in seguras))))
             linha.add_prefix(Gtk.Image(icon_name="ph-shield-warning-fill-symbolic", pixel_size=24, css_classes=["atencao"]))
             linha.add_suffix(texto(tamanho(sum(i.tamanho for i in seguras)), "apoio", "numero"))
-            self.criar_secao("Segurança", [linha])
+            self.criar_secao(tr("Segurança"), [linha])
         apps = [i for i in b.itens if i.aplicativo and not i.seguranca]
         if apps:
-            self.criar_secao("Aplicativos", [self.criar(i) for i in apps])
+            self.criar_secao(tr("Aplicativos"), [self.criar(i) for i in apps])
         resto = [i for i in b.itens if not i.aplicativo and not i.seguranca]
         if resto:
-            grupo = Adw.ExpanderRow(title="1 parte do sistema" if len(resto) == 1 else f"{len(resto)} partes do sistema",
-                                    subtitle="Peças que os programas usam por dentro")
+            grupo = Adw.ExpanderRow(title=trn("1 parte do sistema", "{n} partes do sistema", len(resto)),
+                                    subtitle=tr("Peças que os programas usam por dentro"))
             grupo.add_prefix(Gtk.Image(icon_name="ph-package-symbolic", pixel_size=24))
             for i in resto[:200]:
                 grupo.add_row(self.criar(i, False))
-            self.criar_secao("Sistema", [grupo])
+            self.criar_secao(tr("Sistema"), [grupo])
 
     def criar_secao(self, nome, conteudo):
         secao, corpo = coluna(10), lista()
@@ -309,9 +312,9 @@ class Atualizacoes(Adw.Bin):
 
     def criar(self, i, com_icone=True):
         if i.de and i.para and i.de != i.para:
-            versao = f"Da versão {i.de} para a {i.para}"
+            versao = tr("Da versão {de} para a {para}", de=i.de, para=i.para)
         else:
-            versao = f"Versão {i.para}" if i.para else "Correções internas"
+            versao = tr("Versão {para}", para=i.para) if i.para else tr("Correções internas")
         linha = Adw.ActionRow(title=esc(i.nome), subtitle=esc(versao))
         if com_icone:
             linha.add_prefix(icone_app(self, i.icone, 32))
@@ -321,11 +324,11 @@ class Atualizacoes(Adw.Bin):
     def confirmar(self):
         if self.janela.ocupado or not self.busca:
             return
-        self.janela.perguntar("Atualizar tudo?", "Pode levar vários minutos. Não desligue o computador até terminar. Programas abertos usam "
-                              "a versão nova depois que você fechar e abrir de novo.", "Atualizar", self.instalar, perigo=False)
+        self.janela.perguntar(tr("Atualizar tudo?"), tr("Pode levar vários minutos. Não desligue o computador até terminar. Programas abertos usam "
+                              "a versão nova depois que você fechar e abrir de novo."), tr("Atualizar"), self.instalar, perigo=False)
 
     def mostrar_andamento(self, fracao, frase):
-        self.titulo.set_label(f"Atualizando… {fracao * 100:.0f}%")
+        self.titulo.set_label(tr("Atualizando… {parte:.0f}%", parte=fracao * 100))
         self.barra.definir([("#1c71d8", fracao), (None, 1 - fracao)])
         self.passo.set_label(frase)
         return GLib.SOURCE_REMOVE
@@ -337,27 +340,27 @@ class Atualizacoes(Adw.Bin):
         self.botao.set_visible(False)
         self.de_novo.set_visible(False)
         self.andando.set_visible(True)
-        self.mostrar_andamento(0, "Preparando")
-        self.frase.set_label("Não desligue o computador. Pode levar vários minutos.")
+        self.mostrar_andamento(0, tr("Preparando"))
+        self.frase.set_label(tr("Não desligue o computador. Pode levar vários minutos."))
 
         def pronto(_resultado, erro):
             self.janela.trabalhar(False)
             self.andando.set_visible(False)
             self.de_novo.set_visible(True)
-            n = "1 item" if len(itens) == 1 else f"{len(itens)} itens"
+            n = trn("1 item", "{n} itens", len(itens))
             if erro and not isinstance(erro, fontes.Cancelado):
-                self.janela.registrar(historico.FALHA, "Uma atualização não terminou", str(erro))
-                self.janela.notificar("A atualização não terminou", "Abra o Faxina para ver o motivo.")
+                self.janela.registrar(historico.FALHA, tr("Uma atualização não terminou"), str(erro))
+                self.janela.notificar(tr("A atualização não terminou"), tr("Abra o Faxina para ver o motivo."))
             elif not erro:
-                self.janela.registrar(historico.ATUALIZACAO, f"Atualizou {n}", "", [
+                self.janela.registrar(historico.ATUALIZACAO, tr("Atualizou {n}", n=n), "", [
                     f"{i.nome}: {i.de} → {i.para}" if i.de and i.para and i.de != i.para else i.nome for i in itens])
-                self.janela.notificar("Tudo atualizado", f"{n} com a versão nova.")
+                self.janela.notificar(tr("Tudo atualizado"), tr("{n} com a versão nova.", n=n))
             if isinstance(erro, fontes.Cancelado):
-                self.janela.avisar("Nada foi atualizado")
+                self.janela.avisar(tr("Nada foi atualizado"))
             elif erro:
-                self.janela.mostrar_erro("A atualização não terminou", str(erro))
+                self.janela.mostrar_erro(tr("A atualização não terminou"), str(erro))
             else:
-                self.janela.avisar("Atualizações instaladas")
+                self.janela.avisar(tr("Atualizações instaladas"))
             self.janela.recarregar()
             self.janela.telas["visao"].verificar()
         em_segundo_plano(lambda: atualizacoes.instalar(itens, lambda f, t: GLib.idle_add(self.mostrar_andamento, f, t)), pronto)
@@ -366,13 +369,13 @@ class Atualizacoes(Adw.Bin):
         if self.janela.ocupado or self.lendo:
             return
         self.janela.trabalhar(True)
-        self.titulo.set_label("Procurando…")
+        self.titulo.set_label(tr("Procurando…"))
 
         def pronto(_resultado, erro):
             self.janela.trabalhar(False)
             if isinstance(erro, fontes.Cancelado):
-                self.janela.avisar("Busca cancelada")
+                self.janela.avisar(tr("Busca cancelada"))
             elif erro:
-                self.janela.mostrar_erro("A busca não terminou", str(erro))
+                self.janela.mostrar_erro(tr("A busca não terminou"), str(erro))
             self.carregar()
         em_segundo_plano(atualizacoes.buscar_de_novo, pronto)

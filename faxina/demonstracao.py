@@ -7,6 +7,7 @@ import time
 from . import (VERSAO, atualizacoes, backups, config, emuso, espaco, fontes, historico, inicio, instalador, lentidao, limpeza, mapa, metadados, navegadores, nix, novaversao, orfas, pecas, processos, repetidos, repositorios,
                servicos, sistema, sobras, triturador, verificacao, vistos)
 from .fontes import APPIMAGE, DEB, FLATPAK, LOCAL, SNAP, App
+from .idiomas import tr
 
 MB, GB = 10**6, 10**9
 CASA = "/home/ana"
@@ -26,9 +27,9 @@ def _item(nome, detalhe, tamanho, onde):
 
 
 ITENS = {
-    "lixeira": [_item("Vídeo antigo.mp4", "Estava em ~/Vídeos", 742 * MB, "~/.local/share/Trash/files/Vídeo antigo.mp4"),
-                _item("apresentação-v1.odp", "Estava em ~/Documentos", 38 * MB, "~/.local/share/Trash/files/apresentação-v1.odp"),
-                _item("foto tremida.jpg", "Estava em ~/Imagens", 6 * MB, "~/.local/share/Trash/files/foto tremida.jpg")],
+    "lixeira": [_item("Vídeo antigo.mp4", tr("Estava em {pasta}", pasta="~/Vídeos"), 742 * MB, "~/.local/share/Trash/files/Vídeo antigo.mp4"),
+                _item("apresentação-v1.odp", tr("Estava em {pasta}", pasta="~/Documentos"), 38 * MB, "~/.local/share/Trash/files/apresentação-v1.odp"),
+                _item("foto tremida.jpg", tr("Estava em {pasta}", pasta="~/Imagens"), 6 * MB, "~/.local/share/Trash/files/foto tremida.jpg")],
     "miniaturas": [_item("large", "", 96 * MB, "~/.cache/thumbnails/large"), _item("normal", "", 31 * MB, "~/.cache/thumbnails/normal")],
     "cache": [_item("org.gimp.GIMP", "Cache do Flatpak", 84 * MB, "~/.var/app/org.gimp.GIMP/cache")],
     "jogos_cache": [_item("Shaders GPU: mesa_shader_cache", "Cache de compilação de shaders (recriável)", 210 * MB, "~/.cache/mesa_shader_cache"),
@@ -39,7 +40,7 @@ ITENS = {
     "sobras": [_item("linux-image-6.8.0-79-generic", "Versão 6.8.0-79", 148 * MB, "")],
     "flatpaks": [_item("GNOME Application Platform", "Versão 48", 1100 * MB, "org.gnome.Platform"), _item("Mesa", "Versão 24.08", 470 * MB, "org.freedesktop.Platform.GL.default")],
     "snaps": [_item("blender", "Versão 4.2, revisão 5011", 350 * MB, "/var/lib/snapd/snaps/blender_5011.snap")],
-    "externa": [_item("Aula gravada.mp4", "Estava em /media/ana/PENDRIVE", 890 * MB, "/media/ana/PENDRIVE/.Trash-1000/files/Aula gravada.mp4")],
+    "externa": [_item("Aula gravada.mp4", tr("Estava em {pasta}", pasta="/media/ana/PENDRIVE"), 890 * MB, "/media/ana/PENDRIVE/.Trash-1000/files/Aula gravada.mp4")],
     "programas": [_item("VLC", "Só a lista de recentes", 2048, "~/.config/vlc")], "terminal": [_item("Terminal (bash)", "", 24576, "~/.bash_history")],
     "falhas": [], "registros": [_item("system@0006.journal", "De 02/12/2026", 128 * MB, "/var/log/journal")],
     "recentes": [_item("Lista de documentos recentes", "Só a lista é apagada", 4096, "~/.local/share/recently-used.xbel")], "atalhos": [],
@@ -217,17 +218,17 @@ def _em_uso(_olheiro):
                           c("steam", "Steam", "steam", [("198.51.100.7", 443, 3)]), c("thunderbird", "Thunderbird", "thunderbird", [("192.0.2.14", 993, 2)])])
 
 
-SOBRAS = [sobras.Sobra("Configurações", "~/.config/vlc", 180_000), sobras.Sobra("Dados", "~/.local/share/vlc", 12 * MB), sobras.Sobra("Cache", "~/.cache/vlc", 34 * MB)]
+SOBRAS = [sobras.Sobra(tr("Configurações"), "~/.config/vlc", 180_000), sobras.Sobra(tr("Dados"), "~/.local/share/vlc", 12 * MB), sobras.Sobra("Cache", "~/.cache/vlc", 34 * MB)]
 
 
 def _orfas():
     agora, o = time.time(), orfas.Orfa
-    return [o(FLATPAK, "com.heroicgameslauncher.hgl", "Heroic", ["~/.var/app/com.heroicgameslauncher.hgl"], 2300 * MB, agora - 96 * 86400, 0.0, "Pode ter jogos e partidas salvas"),
+    return [o(FLATPAK, "com.heroicgameslauncher.hgl", "Heroic", ["~/.var/app/com.heroicgameslauncher.hgl"], 2300 * MB, agora - 96 * 86400, 0.0, tr("Pode ter jogos e partidas salvas")),
             o(FLATPAK, "com.spotify.Client", "Spotify", ["~/.var/app/com.spotify.Client"], 640 * MB, agora - 41 * 86400),
             o(FLATPAK, "org.kde.kdenlive", "Kdenlive", ["~/.var/app/org.kde.kdenlive"], 18 * MB, agora - 150 * 86400),
-            o(orfas.SISTEMA, "obs-studio", "Obs studio", ["~/.config/obs-studio"], 74 * MB, agora - 70 * 86400, agora - 62 * 86400, "", ["Configurações"]),
+            o(orfas.SISTEMA, "obs-studio", "Obs studio", ["~/.config/obs-studio"], 74 * MB, agora - 70 * 86400, agora - 62 * 86400, "", [tr("Configurações")]),
             o(orfas.SISTEMA, "transmission", "Transmission", ["~/.config/transmission", "~/.cache/transmission"], 3 * MB, agora - 30 * 86400, agora - 29 * 86400, "",
-              ["Configurações", "Cache"])]
+              [tr("Configurações"), "Cache"])]
 
 
 def _nix():
@@ -286,7 +287,7 @@ def ativar(telas_sistema=None):
     inicio.listar = lambda *_: _inicio()
     pecas.temperatura, pecas.discos_quentes, pecas.ventoinhas = lambda: pecas.Calor(52, 105, True), list, lambda: [1240]
     pecas.retratar, pecas.conectados = _pecas, _aparelhos
-    v.rapidas = lambda: [v.espaco(96 * GB, 240 * GB), v.Resultado("disco", v.BOM, "Disco saudável", "Nenhum sinal de defeito"), v.memoria(39, 100)]
+    v.rapidas = lambda: [v.espaco(96 * GB, 240 * GB), v.Resultado("disco", v.BOM, tr("Disco saudável"), tr("Nenhum sinal de defeito")), v.memoria(39, 100)]
     original = sistema.Medidor.__init__
 
     def novo(medidor):

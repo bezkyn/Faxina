@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 
 from . import config, espaco, fontes, historico, limpeza, registro, sobras
 from .fontes import FLATPAK, SNAP, rodar
+from .idiomas import tr
 
 SISTEMA = "sistema"
 DIA = 86400
@@ -24,14 +25,14 @@ DIA = 86400
 # O que se perde de mais valioso, por palavras do nome. A primeira que servir vale.
 VALIOSOS = [
     ({"keepass", "keepassxc", "bitwarden", "secrets", "passwords", "authenticator", "1password", "electrum", "exodus", "wallet", "bitcoin", "monero",
-      "ledger", "sparrow"}, "Pode ter senhas ou carteiras que só existem aqui"),
+      "ledger", "sparrow"}, tr("Pode ter senhas ou carteiras que só existem aqui")),
     ({"firefox", "chrome", "chromium", "brave", "librewolf", "zen", "vivaldi", "opera", "edge", "waterfox", "epiphany", "falkon"},
-     "Pode ter favoritos, senhas e histórico"),
-    ({"thunderbird", "betterbird", "evolution", "geary", "mailspring", "kmail"}, "Pode ter e-mails e contas"),
-    ({"signal", "telegram", "whatsapp", "zapzap", "element", "fractal", "dino", "pidgin"}, "Pode ter conversas"),
+     tr("Pode ter favoritos, senhas e histórico")),
+    ({"thunderbird", "betterbird", "evolution", "geary", "mailspring", "kmail"}, tr("Pode ter e-mails e contas")),
+    ({"signal", "telegram", "whatsapp", "zapzap", "element", "fractal", "dino", "pidgin"}, tr("Pode ter conversas")),
     ({"steam", "heroic", "heroicgameslauncher", "lutris", "bottles", "minecraft", "prismlauncher", "retroarch", "dolphin", "pcsx2", "rpcs3", "ryujinx",
-      "ppsspp", "wine", "playonlinux"}, "Pode ter jogos e partidas salvas"),
-    ({"obsidian", "joplin", "zotero", "anki", "calibre", "gnucash", "homebank", "logseq", "standardnotes"}, "Pode ter coisas que você criou nele"),
+      "ppsspp", "wine", "playonlinux"}, tr("Pode ter jogos e partidas salvas")),
+    ({"obsidian", "joplin", "zotero", "anki", "calibre", "gnucash", "homebank", "logseq", "standardnotes"}, tr("Pode ter coisas que você criou nele")),
 ]
 # Nomes que não dizem qual é o programa: org.telegram.desktop é o Telegram.
 VAGOS = {"desktop", "app", "client", "gui", "application", "main", "linux", "stable", "launcher", "browser"}
@@ -221,8 +222,10 @@ def removidos_faxina():
     """AppImage e o que foi instalado à mão não têm registro no sistema, só no histórico do Faxina."""
     achados = {}
     for e in historico.ler():
-        if e.tipo == historico.REMOCAO and e.titulo.startswith("Removeu "):
-            nome = e.titulo.removeprefix("Removeu ").strip()
+        # As anotações antigas só têm o título, sempre em português.
+        nome = e.app or (e.titulo.removeprefix("Removeu ") if e.titulo.startswith("Removeu ") else "")
+        if e.tipo == historico.REMOCAO and nome:
+            nome = nome.strip()
             if re.fullmatch(r"[\w.+ -]+", nome):
                 achados[nome] = max(achados.get(nome, 0.0), e.quando)
     return achados
@@ -323,15 +326,15 @@ def tirar(escolhidas):
         for c in o.pastas:
             if limpeza.e_remoto(c):
                 registro.aviso("orfas", "tirar_recusado", motivo="remoto", tipo=o.tipo)
-                ficaram.append(f"{limpeza.curto(c)}: está em uma pasta remota ou na nuvem. O Faxina não apaga arquivos remotos.")
+                ficaram.append(tr("{pasta}: está em uma pasta remota ou na nuvem. O Faxina não apaga arquivos remotos.", pasta=limpeza.curto(c)))
                 continue
             if os.path.isdir(c) and not os.path.islink(c) and limpeza.tem_montagem(c):
                 registro.aviso("orfas", "tirar_recusado", motivo="montagem", tipo=o.tipo)
-                ficaram.append(f"{limpeza.curto(c)}: contém outro disco ou pasta montada dentro dela.")
+                ficaram.append(tr("{pasta}: contém outro disco ou pasta montada dentro dela.", pasta=limpeza.curto(c)))
                 continue
             if c not in agora.get((o.tipo, o.id), ()):
                 registro.aviso("orfas", "tirar_recusado", motivo="mudou", tipo=o.tipo)
-                ficaram.append(f"{limpeza.curto(c)}: mudou desde a lista. Pode ser que o programa tenha voltado.")
+                ficaram.append(tr("{pasta}: mudou desde a lista. Pode ser que o programa tenha voltado.", pasta=limpeza.curto(c)))
                 continue
             try:
                 volta = espaco.para_lixeira(c)

@@ -11,8 +11,9 @@ from dataclasses import dataclass
 
 from . import config, limpeza, registro
 from .fontes import APPIMAGE, LOCAL, SISTEMA, nomes_do_nix, rodar
+from .idiomas import tr
 
-CONFIGURACOES, DADOS, CACHE, SERVICO, INICIO = "Configurações", "Dados", "Cache", "Serviço", "Inicialização"
+CONFIGURACOES, DADOS, CACHE, SERVICO, INICIO = tr("Configurações"), tr("Dados"), "Cache", tr("Serviço"), tr("Inicialização")
 
 # Pastas de uso geral, ou nomes comuns demais para dizer de quem são.
 GENERICOS = {

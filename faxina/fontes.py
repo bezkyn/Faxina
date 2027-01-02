@@ -16,6 +16,7 @@ import unicodedata
 from dataclasses import dataclass, field
 
 from . import arch, nix, registro
+from .idiomas import decimal, tr
 
 DEB, RPM, PACMAN, FLATPAK, SNAP, APPIMAGE, LOCAL = "deb", "rpm", "pacman", "flatpak", "snap", "appimage", "local"
 SISTEMA = (DEB, RPM, PACMAN)
@@ -43,42 +44,42 @@ PROTEGIDOS = {
 }
 # O que a pessoa perde ao remover cada ferramenta que vem com o sistema.
 FERRAMENTAS = {
-    "update-manager": "O sistema para de avisar quando há atualizações, inclusive as de segurança.",
-    "mintupdate": "O sistema para de avisar quando há atualizações, inclusive as de segurança.",
-    "gnome-software": "Some a loja de aplicativos deste computador.",
-    "mintinstall": "Some a loja de aplicativos deste computador.",
-    "plasma-discover": "Some a loja de aplicativos deste computador.",
-    "gnome-terminal": "Some o terminal. Se for o único, fica difícil consertar o computador se algo der errado.",
-    "konsole": "Some o terminal. Se for o único, fica difícil consertar o computador se algo der errado.",
-    "xfce4-terminal": "Some o terminal. Se for o único, fica difícil consertar o computador se algo der errado.",
-    "mate-terminal": "Some o terminal. Se for o único, fica difícil consertar o computador se algo der errado.",
-    "ptyxis": "Some o terminal. Se for o único, fica difícil consertar o computador se algo der errado.",
-    "software-properties-gtk": "Some a janela que escolhe de onde vêm os programas e instala drivers, como o da placa de vídeo.",
-    "network-manager-gnome": "Somem as configurações avançadas de rede e, em alguns sistemas, o ícone do Wi-Fi.",
-    "yelp": "O botão Ajuda dos programas para de abrir.",
-    "gnome-startup-applications": "Some a janela que escolhe o que abre junto com o computador. A tela Inicialização do Faxina continua.",
-    "gnome-disk-utility": "Some o programa que formata pendrives e mostra a saúde dos discos.",
-    "gnome-system-monitor": "Some o programa que mostra o que está pesando e fecha o que travou.",
-    "gnome-logs": "Some a janela que ajuda a descobrir por que algo deu errado.",
-    "gnome-power-manager": "Somem os gráficos da bateria. A bateria continua funcionando igual.",
-    "gnome-language-selector": "Some a janela que instala idiomas e corretores de texto.",
-    "language-selector-gnome": "Some a janela que instala idiomas e corretores de texto.",
-    "system-config-printer": "Some a janela que adiciona impressoras e mostra por que uma não imprime.",
-    "seahorse": "Some a janela que mostra as senhas guardadas. Elas continuam salvas.",
-    "zorin-os-upgrader": "Some o programa que leva este computador para a próxima versão do Zorin OS.",
-    "zorin-appearance": "Some a janela que muda as cores, o tema e a posição da barra e do menu.",
-    "pamac-gtk": "Some a loja de aplicativos deste computador.",
-    "pamac-aur": "Some a loja de aplicativos deste computador.",
-    "nm-connection-editor": "Somem as configurações avançadas de rede e, em alguns sistemas, o ícone do Wi-Fi.",
-    "network-manager-applet": "Somem as configurações avançadas de rede e, em alguns sistemas, o ícone do Wi-Fi.",
-    "xfce4-power-manager": "O computador para de avisar que a bateria está acabando, e o brilho e a economia de energia deixam de se ajustar sozinhos.",
-    "xfce4-notifyd": "Os avisos que aparecem no canto da tela param de aparecer.",
-    "xfce4-screensaver": "A tela pode parar de se bloquear sozinha. Quem passar pelo computador consegue usar.",
-    "xfce4-appfinder": "Some a janela que procura e abre programas. O menu continua.",
-    "xfce4-taskmanager": "Some o programa que mostra o que está pesando e fecha o que travou.",
-    "thunar-volman": "Pendrives, câmeras e celulares param de abrir sozinhos quando você conecta.",
-    "pavucontrol": "Some a janela que escolhe a caixa de som e o microfone. O som continua funcionando.",
-    "gnome-tweaks": "Some a janela de ajustes extras de aparência. O que você já ajustou continua.",
+    "update-manager": tr("O sistema para de avisar quando há atualizações, inclusive as de segurança."),
+    "mintupdate": tr("O sistema para de avisar quando há atualizações, inclusive as de segurança."),
+    "gnome-software": tr("Some a loja de aplicativos deste computador."),
+    "mintinstall": tr("Some a loja de aplicativos deste computador."),
+    "plasma-discover": tr("Some a loja de aplicativos deste computador."),
+    "gnome-terminal": tr("Some o terminal. Se for o único, fica difícil consertar o computador se algo der errado."),
+    "konsole": tr("Some o terminal. Se for o único, fica difícil consertar o computador se algo der errado."),
+    "xfce4-terminal": tr("Some o terminal. Se for o único, fica difícil consertar o computador se algo der errado."),
+    "mate-terminal": tr("Some o terminal. Se for o único, fica difícil consertar o computador se algo der errado."),
+    "ptyxis": tr("Some o terminal. Se for o único, fica difícil consertar o computador se algo der errado."),
+    "software-properties-gtk": tr("Some a janela que escolhe de onde vêm os programas e instala drivers, como o da placa de vídeo."),
+    "network-manager-gnome": tr("Somem as configurações avançadas de rede e, em alguns sistemas, o ícone do Wi-Fi."),
+    "yelp": tr("O botão Ajuda dos programas para de abrir."),
+    "gnome-startup-applications": tr("Some a janela que escolhe o que abre junto com o computador. A tela Inicialização do Faxina continua."),
+    "gnome-disk-utility": tr("Some o programa que formata pendrives e mostra a saúde dos discos."),
+    "gnome-system-monitor": tr("Some o programa que mostra o que está pesando e fecha o que travou."),
+    "gnome-logs": tr("Some a janela que ajuda a descobrir por que algo deu errado."),
+    "gnome-power-manager": tr("Somem os gráficos da bateria. A bateria continua funcionando igual."),
+    "gnome-language-selector": tr("Some a janela que instala idiomas e corretores de texto."),
+    "language-selector-gnome": tr("Some a janela que instala idiomas e corretores de texto."),
+    "system-config-printer": tr("Some a janela que adiciona impressoras e mostra por que uma não imprime."),
+    "seahorse": tr("Some a janela que mostra as senhas guardadas. Elas continuam salvas."),
+    "zorin-os-upgrader": tr("Some o programa que leva este computador para a próxima versão do Zorin OS."),
+    "zorin-appearance": tr("Some a janela que muda as cores, o tema e a posição da barra e do menu."),
+    "pamac-gtk": tr("Some a loja de aplicativos deste computador."),
+    "pamac-aur": tr("Some a loja de aplicativos deste computador."),
+    "nm-connection-editor": tr("Somem as configurações avançadas de rede e, em alguns sistemas, o ícone do Wi-Fi."),
+    "network-manager-applet": tr("Somem as configurações avançadas de rede e, em alguns sistemas, o ícone do Wi-Fi."),
+    "xfce4-power-manager": tr("O computador para de avisar que a bateria está acabando, e o brilho e a economia de energia deixam de se ajustar sozinhos."),
+    "xfce4-notifyd": tr("Os avisos que aparecem no canto da tela param de aparecer."),
+    "xfce4-screensaver": tr("A tela pode parar de se bloquear sozinha. Quem passar pelo computador consegue usar."),
+    "xfce4-appfinder": tr("Some a janela que procura e abre programas. O menu continua."),
+    "xfce4-taskmanager": tr("Some o programa que mostra o que está pesando e fecha o que travou."),
+    "thunar-volman": tr("Pendrives, câmeras e celulares param de abrir sozinhos quando você conecta."),
+    "pavucontrol": tr("Some a janela que escolhe a caixa de som e o microfone. O som continua funcionando."),
+    "gnome-tweaks": tr("Some a janela de ajustes extras de aparência. O que você já ajustou continua."),
 }
 PREFIXOS_SISTEMA = ("zorin-", "ubuntu-desktop", "ubuntu-standard", "ubuntu-minimal", "gnome-core", "mint-meta-", "cinnamon-desktop", "kde-plasma-desktop",
                     "kubuntu-desktop", "xubuntu-desktop", "task-", "fedora-release-", "fedora-workstation-", "fedora-kde-")
@@ -93,11 +94,11 @@ class Falha(Exception):
     """A remoção não deu certo; a mensagem pode ser mostrada na tela."""
 
 
-NAO_SUPORTADO = ("O Faxina é feito para Ubuntu, Debian e derivados (como Zorin e Mint), Fedora com DNF5, Arch e derivados, ou NixOS. "
-                 "Neste sistema, ele não conseguiria ver nem atualizar os programas direito, então prefere não abrir.")
+NAO_SUPORTADO = (tr("O Faxina é feito para Ubuntu, Debian e derivados (como Zorin e Mint), Fedora com DNF5, Arch e derivados, ou NixOS. "
+                 "Neste sistema, ele não conseguiria ver nem atualizar os programas direito, então prefere não abrir."))
 SO_DEBIAN = NAO_SUPORTADO
-ATOMICO = ("Este é um sistema atômico, como o Bazzite e o Silverblue. Nele, a parte principal fica protegida e os programas são "
-           "instalados e removidos de outro jeito. O Faxina ainda não sabe trabalhar assim, então prefere não abrir.")
+ATOMICO = (tr("Este é um sistema atômico, como o Bazzite e o Silverblue. Nele, a parte principal fica protegida e os programas são "
+           "instalados e removidos de outro jeito. O Faxina ainda não sabe trabalhar assim, então prefere não abrir."))
 MARCA_ATOMICO = "/run/ostree-booted"  # o próprio sistema cria ao ligar
 
 
@@ -196,16 +197,16 @@ def rodar(args, tempo=60, pasta=None, ok=(0,)):
         _logar_cmd(args, r, ms, ok=ok)
         return r
     except FileNotFoundError:
-        r = subprocess.CompletedProcess(args, 127, "", f"{args[0]} não está instalado")
+        r = subprocess.CompletedProcess(args, 127, "", tr("{nome} não está instalado", nome=args[0]))
         _logar_cmd(args, r, int((time.monotonic() - t0) * 1000), ok=ok, sintetico=True)
         return r
     except PermissionError:
-        r = subprocess.CompletedProcess(args, 127, "", f"sem permissão para executar {args[0]}")
+        r = subprocess.CompletedProcess(args, 127, "", tr("sem permissão para executar {nome}", nome=args[0]))
         ms = int((time.monotonic() - t0) * 1000)
         registro.aviso("fontes", "cmd_sem_permissao", cmd=registro.sanitizar_cmd(args), rc=127, ms=ms)
         return r
     except subprocess.TimeoutExpired:
-        r = subprocess.CompletedProcess(args, 124, "", f"{args[0]} demorou demais para responder")
+        r = subprocess.CompletedProcess(args, 124, "", tr("{nome} demorou demais para responder", nome=args[0]))
         _logar_cmd(args, r, int((time.monotonic() - t0) * 1000), ok=ok, sintetico=True)
         return r
 
@@ -218,11 +219,11 @@ def rodar_vivo(args, ao_ler, ok=(0,)):
         try:
             p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=erros, text=True, errors="replace", env=env)
         except FileNotFoundError:
-            r = subprocess.CompletedProcess(args, 127, "", f"{args[0]} não está instalado")
+            r = subprocess.CompletedProcess(args, 127, "", tr("{nome} não está instalado", nome=args[0]))
             _logar_cmd(args, r, int((time.monotonic() - t0) * 1000), ok=ok, sintetico=True)
             return r
         except PermissionError:
-            r = subprocess.CompletedProcess(args, 127, "", f"sem permissão para executar {args[0]}")
+            r = subprocess.CompletedProcess(args, 127, "", tr("sem permissão para executar {nome}", nome=args[0]))
             registro.aviso("fontes", "cmd_sem_permissao", cmd=registro.sanitizar_cmd(args), rc=127, ms=int((time.monotonic() - t0) * 1000))
             return r
         with p.stdout:
@@ -307,7 +308,7 @@ def tamanho_legivel(n):
     for unidade, divisor in (("GB", 10**9), ("MB", 10**6)):
         if n >= divisor:
             v = n / divisor
-            return (f"{v:.1f}" if unidade == "GB" else f"{v:.0f}").replace(".", ",") + " " + unidade
+            return decimal(f"{v:.1f}" if unidade == "GB" else f"{v:.0f}") + " " + unidade
     return f"{max(1, round(n / 1000))} KB"
 
 
@@ -315,7 +316,7 @@ def data_legivel(ts):
     if not ts or ts <= 0:
         return ""
     try:
-        return time.strftime("%d/%m/%Y", time.localtime(ts))
+        return time.strftime(tr("%d/%m/%Y"), time.localtime(ts))
     except (OSError, OverflowError, ValueError):
         return ""
 
@@ -663,7 +664,7 @@ def listar_tudo():
     if base_arch():
         fontes_ativas.append(("pacman", arch.listar))
     fontes_ativas += [("Flatpak", listar_flatpak), ("Snap", listar_snap),
-                      ("AppImage", listar_appimage), ("Locais", listar_local)]
+                      ("AppImage", listar_appimage), (tr("Locais"), listar_local)]
     for nome, funcao in fontes_ativas:
         try:
             apps += funcao()
@@ -720,27 +721,26 @@ def prever(app):
         texto = (r.stdout or "") + "\n" + (r.stderr or "")
         abortado = r.returncode == 1 and "Operation aborted by the user" in texto
         if r.returncode != 0 and not abortado:
-            return Previa(bloqueio="O sistema não conseguiu preparar a remoção. " + resumo_erro(r))
+            return Previa(bloqueio=tr("O sistema não conseguiu preparar a remoção. ") + resumo_erro(r))
         saem = interpretar_simulacao_dnf(texto)
         if not saem:
-            return Previa(bloqueio="Este aplicativo já não está instalado.")
+            return Previa(bloqueio=tr("Este aplicativo já não está instalado."))
         ruins = [p for p in saem if protegido(p)]
         if ruins:
-            return Previa(bloqueio="A remoção levaria junto partes essenciais do sistema"
-                                   f": {', '.join(ruins[:4])}.")
+            return Previa(bloqueio=tr("A remoção levaria junto partes essenciais do sistema: {nomes}.", nomes=', '.join(ruins[:4])))
         return Previa(outros=[p for p in saem if p != app.id])
     if app.tipo != DEB:
         return Previa()
     r = rodar(["apt-get", "-s", "remove", "--", app.id])
     if r.returncode != 0:
-        return Previa(bloqueio="O sistema não conseguiu preparar a remoção. " + resumo_erro(r))
+        return Previa(bloqueio=tr("O sistema não conseguiu preparar a remoção. ") + resumo_erro(r))
     saem = interpretar_simulacao(r.stdout)
     if not saem:
-        return Previa(bloqueio="Este aplicativo já não está instalado.")
+        return Previa(bloqueio=tr("Este aplicativo já não está instalado."))
     r = rodar(["dpkg-query", "-W", "-f=${binary:Package}\t${Essential}\t${Protected}\t${Priority}\n", *saem])
     ruins = essenciais(r.stdout)
     if ruins or r.returncode != 0:
-        return Previa(bloqueio="A remoção levaria junto partes essenciais do sistema"
+        return Previa(bloqueio=tr("A remoção levaria junto partes essenciais do sistema")
                                + (f": {', '.join(ruins[:4])}." if ruins else "."))
     r = rodar(["dpkg-query", "-W", "-f=${binary:Package}\t${Depends}, ${Recommends}\n"])
     return Previa(outros=[p for p in saem if p.split(":")[0] != app.id.split(":")[0]],
@@ -764,9 +764,9 @@ def consequencias(app, outros=()):
     eu, *resto = [p.split(":")[0] for p in (app.id, *outros)]
     frases = [FERRAMENTAS[n] for n in (eu, *resto) if n in FERRAMENTAS]
     if eu.startswith(PREFIXOS_SISTEMA) and not frases:
-        frases.append("Ele faz parte do próprio sistema. Alguma configuração ou parte da aparência pode parar de funcionar.")
+        frases.append(tr("Ele faz parte do próprio sistema. Alguma configuração ou parte da aparência pode parar de funcionar."))
     if lista := next((n for n in resto if n.startswith(PREFIXOS_SISTEMA)), ""):
-        frases.append(f"Sai junto o {lista}, que mantém o sistema completo. Nas próximas atualizações grandes, peças novas podem não chegar.")
+        frases.append(tr("Sai junto o {nomes}, que mantém o sistema completo. Nas próximas atualizações grandes, peças novas podem não chegar.", nomes=lista))
     return list(dict.fromkeys(frases))
 
 
@@ -815,23 +815,23 @@ def ainda_instalado(app):
 # Os avisos mais comuns do apt, do dnf5, do pacman, do flatpak, do snap e do pkexec, do mais específico para o mais geral.
 CONHECIDOS = [
     # Sem ninguém para mostrar a janela, o pkexec tenta o terminal. Aberto pelo menu, o Faxina não tem um.
-    (r"textual authentication agent|local authentication agent|No authentication agent", "O sistema não abriu a janela da senha. Sair da conta e entrar de novo costuma resolver."),
-    (r"Not authorized|authentication failed|incorrect password", "A senha não foi aceita."),
-    (r"must be setuid root", "O NixOS não deixou pedir a senha. Ligue security.polkit.enablePkexecWrapper na configuração do sistema, refaça e tente de novo."),
+    (r"textual authentication agent|local authentication agent|No authentication agent", tr("O sistema não abriu a janela da senha. Sair da conta e entrar de novo costuma resolver.")),
+    (r"Not authorized|authentication failed|incorrect password", tr("A senha não foi aceita.")),
+    (r"must be setuid root", tr("O NixOS não deixou pedir a senha. Ligue security.polkit.enablePkexecWrapper na configuração do sistema, refaça e tente de novo.")),
     (r"Could not get lock|unable to lock database|Unable to acquire the dpkg|Waiting for process with pid|is another process using it|has .+ change in progress",
-     "Outro programa está instalando ou atualizando algo agora. Espere ele terminar e tente de novo."),
-    (r"dpkg was interrupted", "Uma instalação antiga ficou pela metade. Abra o Terminal e rode: sudo dpkg --configure -a"),
-    (r"enough free space|No space left on device|not enough free disk space|Partition \S+ too full|not enough disk space|needs \d+MB more space", "Falta espaço no disco."),
-    (r"Unmet dependencies|held broken packages|unmet dependencies", "Há pacotes com problema neste sistema. Abra o Terminal e rode: sudo apt --fix-broken install"),
+     tr("Outro programa está instalando ou atualizando algo agora. Espere ele terminar e tente de novo.")),
+    (r"dpkg was interrupted", tr("Uma instalação antiga ficou pela metade. Abra o Terminal e rode: sudo dpkg --configure -a")),
+    (r"enough free space|No space left on device|not enough free disk space|Partition \S+ too full|not enough disk space|needs \d+MB more space", tr("Falta espaço no disco.")),
+    (r"Unmet dependencies|held broken packages|unmet dependencies", tr("Há pacotes com problema neste sistema. Abra o Terminal e rode: sudo apt --fix-broken install")),
     (r"\(PGP signature\)|signature from .+ is (unknown trust|marginal trust|invalid)|keyring is not writable|could not be looked up remotely",
-     "As chaves que conferem os pacotes estão velhas ou incompletas. Abra o Terminal e rode: sudo pacman -Sy archlinux-keyring && sudo pacman -Su"),
-    (r"exists in filesystem", "Um arquivo que não veio de nenhum pacote está no lugar de outro que precisava entrar. As notícias em archlinux.org costumam explicar o que fazer."),
-    (r"breaks dependency|could not satisfy dependencies", "Um programa instalado, em geral da AUR, ainda precisa da versão antiga de uma peça. Atualize esse programa primeiro."),
-    (r"broken dependencies", "Há pacotes com problema neste sistema. Abra o Terminal e rode: sudo dnf5 distro-sync"),
+     tr("As chaves que conferem os pacotes estão velhas ou incompletas. Abra o Terminal e rode: sudo pacman -Sy archlinux-keyring && sudo pacman -Su")),
+    (r"exists in filesystem", tr("Um arquivo que não veio de nenhum pacote está no lugar de outro que precisava entrar. As notícias em archlinux.org costumam explicar o que fazer.")),
+    (r"breaks dependency|could not satisfy dependencies", tr("Um programa instalado, em geral da AUR, ainda precisa da versão antiga de uma peça. Atualize esse programa primeiro.")),
+    (r"broken dependencies", tr("Há pacotes com problema neste sistema. Abra o Terminal e rode: sudo dnf5 distro-sync")),
     (r"NO_PUBKEY|is not signed|signatures couldn't be verified|GPG check failed|Public key for .* is not installed",
-     "Um dos repositórios não pôde ser confirmado como verdadeiro. Veja em Avançado, Repositórios."),
+     tr("Um dos repositórios não pôde ser confirmado como verdadeiro. Veja em Avançado, Repositórios.")),
     (r"Temporary failure resolving|Could not resolve|Could not connect|Failed to fetch|Failed to download|failed retrieving file|failed to synchronize all databases|Cannot fetch updates|Connection timed out|Network is unreachable",
-     "Não deu para baixar. Confira a internet e tente de novo."),
+     tr("Não deu para baixar. Confira a internet e tente de novo.")),
 ]
 
 
@@ -841,7 +841,7 @@ def resumo_erro(r):
         if re.search(padrao, ditos):
             return frase
     linhas = [x.strip() for x in (r.stderr or r.stdout).splitlines() if x.strip()]
-    return linhas[-1][:300] if linhas else f"Código de saída {r.returncode}."
+    return linhas[-1][:300] if linhas else tr("Código de saída {codigo}.", codigo=r.returncode)
 
 
 def remover(app, apagar_dados=False, esperados=None):
@@ -855,7 +855,7 @@ def remover(app, apagar_dados=False, esperados=None):
             raise Falha(agora.bloqueio)
         if set(agora.outros) - set(esperados or []):
             registro.aviso("fontes", "remover_drift", tipo=app.tipo, app_id=alvo)
-            raise Falha("Os pacotes mudaram desde a confirmação. Tente de novo.")
+            raise Falha(tr("Os pacotes mudaram desde a confirmação. Tente de novo."))
     registro.marcar(f"fontes:remover:{app.tipo}")
     registro.info("fontes", "remover_inicio", tipo=app.tipo, app_id=alvo, apagar_dados=bool(apagar_dados))
     r = rodar(comando(app, apagar_dados, agora.manter if agora else ()), tempo=None, ok=(0, 126) if app.tipo in (*SISTEMA, SNAP) else (0,))
@@ -868,5 +868,5 @@ def remover(app, apagar_dados=False, esperados=None):
         extra = registro.resumo_arquivo(app.id) if app.tipo in (APPIMAGE, LOCAL) else {}
         registro.erro("fontes", "remover_ainda_instalado", tipo=app.tipo, app_id=alvo,
                       modo=extra.get("modo"), nlink=extra.get("nlink"))
-        raise Falha("O comando terminou, mas o aplicativo continua instalado.")
+        raise Falha(tr("O comando terminou, mas o aplicativo continua instalado."))
     registro.info("fontes", "remover_ok", tipo=app.tipo, app_id=alvo)

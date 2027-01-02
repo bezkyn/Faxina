@@ -9,21 +9,22 @@ from dataclasses import dataclass
 
 from . import nix, registro
 from .fontes import aparece_no_menu, ler_desktop
+from .idiomas import tr
 
 CHAVE = "X-GNOME-Autostart-enabled"
 
-NOTIFICACOES = ("Notificações", "Mostra os avisos no canto da tela", "Os avisos que aparecem no canto da tela param de aparecer.")
-SENHA = ("Pedidos de senha", "Abre a janela de senha quando algo precisa de permissão", "Nada que precise de senha vai funcionar, nem a limpeza do sistema pelo Faxina.")
+NOTIFICACOES = (tr("Notificações"), tr("Mostra os avisos no canto da tela"), tr("Os avisos que aparecem no canto da tela param de aparecer."))
+SENHA = (tr("Pedidos de senha"), tr("Abre a janela de senha quando algo precisa de permissão"), tr("Nada que precise de senha vai funcionar, nem a limpeza do sistema pelo Faxina."))
 # Peças da área de trabalho: (nome, o que faz, o que a pessoa perde). Estas perguntam antes de desligar.
 PECAS = {
-    "xfsettingsd.desktop": ("Aparência e teclado", "Aplica o tema, o teclado, o mouse e o monitor que você escolheu",
-                            "O tema, o teclado, o mouse e o monitor podem voltar ao padrão quando você entrar de novo."),
+    "xfsettingsd.desktop": (tr("Aparência e teclado"), tr("Aplica o tema, o teclado, o mouse e o monitor que você escolheu"),
+                            tr("O tema, o teclado, o mouse e o monitor podem voltar ao padrão quando você entrar de novo.")),
     "xfce4-notifyd.desktop": NOTIFICACOES,
     "mate-notification-daemon.desktop": NOTIFICACOES,
-    "xfce4-power-manager.desktop": ("Bateria e energia", "Avisa da bateria e cuida do brilho da tela",
-                                    "O computador para de avisar que a bateria está acabando, e o brilho deixa de se ajustar sozinho."),
-    "pulseaudio.desktop": ("Som", "Faz o som funcionar", "O computador pode ficar sem som."),
-    "nm-applet.desktop": ("Ícone da rede", "Mostra o Wi-Fi e a internet na barra", "Some o ícone do Wi-Fi da barra. A conexão que já existe continua."),
+    "xfce4-power-manager.desktop": (tr("Bateria e energia"), tr("Avisa da bateria e cuida do brilho da tela"),
+                                    tr("O computador para de avisar que a bateria está acabando, e o brilho deixa de se ajustar sozinho.")),
+    "pulseaudio.desktop": (tr("Som"), tr("Faz o som funcionar"), tr("O computador pode ficar sem som.")),
+    "nm-applet.desktop": (tr("Ícone da rede"), tr("Mostra o Wi-Fi e a internet na barra"), tr("Some o ícone do Wi-Fi da barra. A conexão que já existe continua.")),
     "polkit-gnome-authentication-agent-1.desktop": SENHA,
     "xfce-polkit.desktop": SENHA,
     "polkit-mate-authentication-agent-1.desktop": SENHA,
@@ -86,7 +87,7 @@ def definir(texto, valores):
         if dentro and linha.strip():
             fim = len(linhas)
     if fim is None:
-        raise ValueError("O arquivo não é um atalho válido.")
+        raise ValueError(tr("O arquivo não é um atalho válido."))
     linhas[fim:fim] = [f"{c}={v}" for c, v in faltam.items()]
     return "\n".join(linhas) + "\n"
 
@@ -94,7 +95,7 @@ def definir(texto, valores):
 def gravar(origem, nome, ativo, usuario=None, do_sistema=None):
     pasta = usuario or pasta_usuario()
     if nix.da_loja(os.path.join(pasta, nome)):
-        raise ValueError("Este item vem da configuração do Home Manager. Mude por lá, senão ele volta sozinho.")
+        raise ValueError(tr("Este item vem da configuração do Home Manager. Mude por lá, senão ele volta sozinho."))
     try:
         with open(origem, encoding="utf-8") as arq:
             # Hidden é o que todos entendem. A outra chave é do GNOME, e o systemd, que abre estes itens em várias áreas de trabalho, não a lê.

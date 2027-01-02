@@ -32,6 +32,8 @@ stdenvNoCC.mkDerivation {
       ../faxina.py
       ../faxina
       ../dados
+      ../idiomas
+      ../ferramentas/idiomas.py
       ../testes
       ../ferramentas/exemplo.pdf
       ../LICENSE
@@ -99,6 +101,7 @@ stdenvNoCC.mkDerivation {
     install -Dm 644 faxina.py -t $destino
     install -Dm 644 faxina/*.py -t $destino/faxina
     install -Dm 644 dados/icones.gresource -t $destino/dados
+    cp -r idiomas $destino/
     install -Dm 644 dados/local.faxina.Faxina.metainfo.xml -t $out/share/metainfo
     install -Dm 644 dados/local.faxina.Faxina.svg -t $out/share/icons/hicolor/scalable/apps
     for t in dados/icone/*; do

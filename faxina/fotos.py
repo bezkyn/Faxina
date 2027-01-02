@@ -9,6 +9,7 @@ import unicodedata
 
 from . import demonstracao, fontes, limpeza, novaversao, telas_sistema
 from .base import Gdk, GLib, Graphene, Gsk, Gtk
+from .idiomas import tr
 from .janela import ID, MENU, RAIZ, Aplicativo, avancado
 from .tela_lentidao import Lentidao
 from .telas import aplicar_tema
@@ -129,8 +130,8 @@ class Fotografo:
             a.versao.mostrar()
             for peca, sim in ((a.botao, False), (a.de_novo, False), (a.andando, True)):
                 peca.set_visible(sim)
-            a.frase.set_label("Não desligue o computador. Pode levar vários minutos.")
-            a.mostrar_andamento(0.64, "Instalando Firefox")
+            a.frase.set_label(tr("Não desligue o computador. Pode levar vários minutos."))
+            a.mostrar_andamento(0.64, tr("Instalando {nome}", nome="Firefox"))
             yield tema, "atualizacoes", nome_de_arquivo(len(secoes) + 5, "Atualizando")
             self.janela.abrir("limpeza")
             limpar = t["limpeza"]

@@ -3,9 +3,10 @@
 
 from . import fontes, historico, orfas
 from .base import Adw, Gio, Gtk, coluna, em_segundo_plano, esc, lista, pagina, texto
+from .idiomas import tr
 from .limpeza import curto
 
-GRUPOS = ((fontes.FLATPAK, "Flatpak"), (fontes.SNAP, "Snap"), (orfas.SISTEMA, "Outros programas"))
+GRUPOS = ((fontes.FLATPAK, "Flatpak"), (fontes.SNAP, "Snap"), (orfas.SISTEMA, tr("Outros programas")))
 
 
 def tamanho(n):
@@ -25,7 +26,7 @@ class Orfas(Adw.Bin):
         pedido, self.lendo = self.pedido, True
         espera = coluna(14, valign=Gtk.Align.CENTER, vexpand=True)
         espera.append(Gtk.Spinner(spinning=True, width_request=32, height_request=32))
-        espera.append(texto("Comparando as pastas com o que está instalado…", "apoio", wrap=True, justify=Gtk.Justification.CENTER))
+        espera.append(texto(tr("Comparando as pastas com o que está instalado…"), "apoio", wrap=True, justify=Gtk.Justification.CENTER))
         self.set_child(espera)
 
         def pronto(achadas, erro):
@@ -42,8 +43,8 @@ class Orfas(Adw.Bin):
             cartao = coluna(12, css_classes=["cartao", "cartao-folgado"])
             cartao.append(Gtk.Image(icon_name="ph-warning-fill-symbolic" if erro else "ph-check-circle-fill-symbolic", pixel_size=56,
                                     css_classes=["atencao" if erro else "bom"]))
-            cartao.append(texto("Não deu para procurar" if erro else "Nenhuma sobra por aqui", "titulo-medio", wrap=True, justify=Gtk.Justification.CENTER))
-            cartao.append(texto(str(erro) if erro else "Nenhum programa removido deixou pasta para trás, até onde o Faxina consegue ter certeza.",
+            cartao.append(texto(tr("Não deu para procurar") if erro else tr("Nenhuma sobra por aqui"), "titulo-medio", wrap=True, justify=Gtk.Justification.CENTER))
+            cartao.append(texto(str(erro) if erro else tr("Nenhum programa removido deixou pasta para trás, até onde o Faxina consegue ter certeza."),
                                 "apoio", wrap=True, justify=Gtk.Justification.CENTER))
             tudo.append(cartao)
             self.set_child(pagina(tudo, 716))
@@ -51,7 +52,7 @@ class Orfas(Adw.Bin):
 
         topo = coluna(6, margin_top=4)
         topo.append(texto(tamanho(sum(o.tamanho for o in achadas)), "total", "numero"))
-        topo.append(texto("O programa saiu, mas a pasta dele ficou, com as configurações e os dados. Se você não vai instalar de novo, pode tirar.",
+        topo.append(texto(tr("O programa saiu, mas a pasta dele ficou, com as configurações e os dados. Se você não vai instalar de novo, pode tirar."),
                           "apoio", wrap=True, justify=Gtk.Justification.CENTER))
         tudo.append(topo)
         for tipo, nome in GRUPOS:
@@ -62,7 +63,7 @@ class Orfas(Adw.Bin):
                     corpo.append(self.criar(o))
                 secao.append(corpo)
                 tudo.append(secao)
-        tudo.append(texto("Só aparece aqui o que o Faxina tem certeza de que sobrou. Na dúvida, ele deixa a pasta quieta.", "apoio", "menor",
+        tudo.append(texto(tr("Só aparece aqui o que o Faxina tem certeza de que sobrou. Na dúvida, ele deixa a pasta quieta."), "apoio", "menor",
                           wrap=True, justify=Gtk.Justification.CENTER))
 
         fora = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -82,16 +83,16 @@ class Orfas(Adw.Bin):
         if o.tipos:
             partes.append(", ".join(o.tipos))
         if o.removido:
-            partes.append(f"Removido em {fontes.data_legivel(o.removido)}")
+            partes.append(tr("Removido em {data}", data=fontes.data_legivel(o.removido)))
         elif o.mexido:
-            partes.append(f"Mexido pela última vez em {fontes.data_legivel(o.mexido)}")
+            partes.append(tr("Mexido pela última vez em {data}", data=fontes.data_legivel(o.mexido)))
         frases = [o.alerta] if o.alerta else []
         linha = Adw.ActionRow(title=esc(o.nome), subtitle=esc("\n".join([*frases, " · ".join(partes), *map(curto, o.pastas)])))
         linha.add_prefix(Gtk.Image(icon_name="ph-warning-fill-symbolic" if o.alerta else "ph-folder-symbolic", pixel_size=24,
                                    css_classes=["atencao" if o.alerta else "apoio"], tooltip_text=o.alerta or None))
-        ver = Gtk.Button(icon_name="ph-folder-open-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"], tooltip_text="Abrir a pasta e olhar antes")
+        ver = Gtk.Button(icon_name="ph-folder-open-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"], tooltip_text=tr("Abrir a pasta e olhar antes"))
         ver.connect("clicked", lambda *_: Gtk.FileLauncher(file=Gio.File.new_for_path(o.pastas[0])).launch(self.janela, None, None))
-        caixa = Gtk.CheckButton(valign=Gtk.Align.CENTER, tooltip_text="Mandar para a lixeira")
+        caixa = Gtk.CheckButton(valign=Gtk.Align.CENTER, tooltip_text=tr("Mandar para a lixeira"))
         caixa.connect("toggled", lambda *_: self.somar())
         linha.add_suffix(texto(tamanho(o.tamanho), "apoio", "numero"))
         linha.add_suffix(ver)
@@ -106,7 +107,7 @@ class Orfas(Adw.Bin):
     def somar(self):
         soma = sum(o.tamanho for o in self.escolhidas())
         self.botao.set_sensitive(bool(self.escolhidas()))
-        self.botao.set_label(f"Mandar {tamanho(soma)} para a lixeira" if self.escolhidas() else "Marque o que quer tirar")
+        self.botao.set_label(tr("Mandar {tamanho} para a lixeira", tamanho=tamanho(soma)) if self.escolhidas() else tr("Marque o que quer tirar"))
 
     def pedir(self):
         escolhidas = self.escolhidas()
@@ -117,24 +118,24 @@ class Orfas(Adw.Bin):
         for o in escolhidas[:8]:
             corpo.append(Adw.ActionRow(title=esc(o.nome), subtitle=esc("\n".join(map(curto, o.pastas)))))
         if len(escolhidas) > 8:
-            corpo.append(Adw.ActionRow(title=f"E mais {len(escolhidas) - 8}"))
+            corpo.append(Adw.ActionRow(title=tr("E mais {n}", n=len(escolhidas) - 8)))
         extra.append(corpo)
         if valiosas := [o for o in escolhidas if o.alerta]:
             quadro = coluna(8, css_classes=["cartao"])
             topo = Gtk.Box(spacing=8)
             topo.append(Gtk.Image(icon_name="ph-warning-fill-symbolic", pixel_size=20, css_classes=["atencao"]))
-            topo.append(texto("Olhe com calma", "secao", xalign=0, wrap=True))
+            topo.append(texto(tr("Olhe com calma"), "secao", xalign=0, wrap=True))
             quadro.append(topo)
             for o in valiosas[:5]:
                 quadro.append(texto(f"{o.nome}: {o.alerta[0].lower()}{o.alerta[1:]}.", xalign=0, wrap=True))
             if len(valiosas) > 5:
-                quadro.append(texto(f"E mais {len(valiosas) - 5} parecidos.", "apoio", xalign=0, wrap=True))
+                quadro.append(texto(tr("E mais {n} parecidos.", n=len(valiosas) - 5), "apoio", xalign=0, wrap=True))
             extra.append(quadro)
-            trava = Gtk.CheckButton(label="Entendi, não preciso mais disso")
+            trava = Gtk.CheckButton(label=tr("Entendi, não preciso mais disso"))
             extra.append(trava)
-        self.janela.perguntar("Mandar para a lixeira?" if len(escolhidas) > 1 else f"Tirar o que sobrou de {escolhidas[0].nome}?",
-                              "Dá para trazer de volta enquanto estiver na lixeira. O espaço só é liberado quando você esvaziar.",
-                              "Mandar para a lixeira", lambda: self.tirar(escolhidas), extra, trava=trava)
+        self.janela.perguntar(tr("Mandar para a lixeira?") if len(escolhidas) > 1 else tr("Tirar o que sobrou de {nome}?", nome=escolhidas[0].nome),
+                              tr("Dá para trazer de volta enquanto estiver na lixeira. O espaço só é liberado quando você esvaziar."),
+                              tr("Mandar para a lixeira"), lambda: self.tirar(escolhidas), extra, trava=trava)
 
     def tirar(self, escolhidas):
         self.janela.trabalhar(True)
@@ -142,18 +143,18 @@ class Orfas(Adw.Bin):
         def pronto(resultado, erro):
             self.janela.trabalhar(False)
             if erro:
-                self.janela.mostrar_erro("Não deu para terminar", str(erro))
+                self.janela.mostrar_erro(tr("Não deu para terminar"), str(erro))
                 self.carregar()
                 return
             sairam, voltas, ficaram = resultado
             if sairam:
                 foram = [o for o in escolhidas if set(o.pastas) & set(sairam)]
-                quem = f"Sobras de {foram[0].nome}" if len(foram) == 1 else f"Sobras de {len(foram)} programas"
-                self.janela.avisar(f"{quem} na lixeira", "Desfazer" if len(voltas) == len(sairam) else "", lambda: self.desfazer(voltas))
-                self.janela.registrar(historico.LIXEIRA, f"Mandou para a lixeira {quem[0].lower()}{quem[1:]}",
+                quem = tr("Sobras de {nome}", nome=foram[0].nome) if len(foram) == 1 else tr("Sobras de {n} programas", n=len(foram))
+                self.janela.avisar(tr("{quem} na lixeira", quem=quem), tr("Desfazer") if len(voltas) == len(sairam) else "", lambda: self.desfazer(voltas))
+                self.janela.registrar(historico.LIXEIRA, tr("Mandou para a lixeira {nome}", nome=quem[0].lower() + quem[1:]),
                                       tamanho(sum(o.tamanho for o in foram)), [curto(c) for c in sairam])
             if ficaram:
-                self.janela.mostrar_erro("Algumas pastas ficaram", "\n".join(ficaram[:10]))
+                self.janela.mostrar_erro(tr("Algumas pastas ficaram"), "\n".join(ficaram[:10]))
             self.janela.telas["limpeza"].carregar()  # a lixeira cresceu
             self.carregar()
         em_segundo_plano(lambda: orfas.tirar(escolhidas), pronto)

@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from urllib.parse import quote
 
 from . import fontes, registro
+from .idiomas import tr
 
 CACHES_AUR = {"yay": "*", "paru": "clone/*", "pikaur": "pkg", "pamac": "*"}
 ARQUIVO_MORTO = "https://archive.archlinux.org/packages"
@@ -131,17 +132,17 @@ def prever(app):
     """O que mais sairia junto. Não altera nada nem pede senha."""
     todos = instalados()
     if app.id not in todos:
-        return fontes.Previa(bloqueio="Este aplicativo já não está instalado.")
+        return fontes.Previa(bloqueio=tr("Este aplicativo já não está instalado."))
     if fontes.protegido(app.id):
         registro.aviso("arch", "protegido", pacote=app.id)
-        return fontes.Previa(bloqueio=f"A remoção levaria junto partes essenciais do sistema: {app.id}.")
+        return fontes.Previa(bloqueio=tr("A remoção levaria junto partes essenciais do sistema: {nomes}.", nomes=app.id))
     r = fontes.rodar(["pacman", "-Rc", "--print", "--print-format", "%n", "--", app.id])
     saem = [n for n in nomes(r.stdout) if n in todos]
     if r.returncode != 0 or app.id not in saem:
-        return fontes.Previa(bloqueio="O sistema não conseguiu preparar a remoção. " + fontes.resumo_erro(r))
+        return fontes.Previa(bloqueio=tr("O sistema não conseguiu preparar a remoção. ") + fontes.resumo_erro(r))
     if ruins := [p for p in saem if fontes.protegido(p)]:
         registro.aviso("arch", "protegido_dep", pacote=app.id, deps=",".join(ruins[:5]))
-        return fontes.Previa(bloqueio=f"A remoção levaria junto partes essenciais do sistema: {', '.join(ruins[:4])}.")
+        return fontes.Previa(bloqueio=tr("A remoção levaria junto partes essenciais do sistema: {nomes}.", nomes=', '.join(ruins[:4])))
     listas = [todos[n] for n in saem if n != app.id and lista_do_sistema(todos[n])]
     manter = sorted({x for p in listas for x in p.pede if x in todos and todos[x].automatico} - set(saem))
     return fontes.Previa(outros=[n for n in saem if n != app.id], manter=manter)
@@ -156,7 +157,7 @@ def sobras():
         return []
     r = fontes.rodar(["pacman", "-Rs", "--print", "--print-format", "%n", "--", *orfaos])
     if r.returncode != 0:
-        raise fontes.Falha("Não deu para conferir os pacotes que sobraram. " + fontes.resumo_erro(r))
+        raise fontes.Falha(tr("Não deu para conferir os pacotes que sobraram. ") + fontes.resumo_erro(r))
     todos = instalados()
     saem = [todos[n] for n in nomes(r.stdout) if n in todos]
     if any(fontes.protegido(p.nome) for p in saem):
@@ -249,7 +250,7 @@ def baixar(endereco, destino, limite=4 * 10**9):
         while pedaco := resposta.read(2**20):
             lido += len(pedaco)
             if lido > limite:
-                raise OSError("grande demais")
+                raise OSError(tr("grande demais"))
             arq.write(pedaco)
 
 
@@ -277,7 +278,7 @@ def guardar(app, outros, pasta):
     todos = instalados()
     faltam, saem = [], [todos[n] for n in (app.id, *outros) if n in todos]
     if app.id not in todos:
-        raise fontes.Falha("Este aplicativo já não está instalado.")
+        raise fontes.Falha(tr("Este aplicativo já não está instalado."))
     pastas = pastas_do_pacman()
     for p in saem:
         if "/" in nome_do_arquivo(p):
@@ -290,8 +291,7 @@ def guardar(app, outros, pasta):
             faltam.append(p.nome)
     if faltam:
         registro.aviso("arch", "backup_faltam", pacote=app.id, qtd=len(faltam), faltam=",".join(faltam[:5]))
-        raise fontes.Falha("Não achei uma cópia de: " + ", ".join(faltam[:5])
-                           + ". Confira a internet. Os da AUR só dão para guardar se o yay ou o paru ainda tiver o arquivo que montou.")
+        raise fontes.Falha(tr("Não achei uma cópia de: {nomes}. Confira a internet. Os da AUR só dão para guardar se o yay ou o paru ainda tiver o arquivo que montou.", nomes=', '.join(faltam[:5])))
     return {"versao": todos[app.id].versao, "automaticos": [p.nome for p in saem if p.automatico]}
 
 

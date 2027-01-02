@@ -11,6 +11,7 @@ from gi.repository import Gio
 
 from . import CONTRIBUIDORES, IDEALIZADOR, VERSAO, config, demonstracao, fontes, historico, limpeza, nix, novaversao, registro, repetidos, verificacao
 from .base import Adw, Gdk, GLib, Graphene, Gtk, Pango, css, esc, linhas, texto
+from .idiomas import tr
 from .telas import Aplicativos, Inicializacao, Limpeza, Preferencias, aplicar_tema
 from .tela_espaco import Espaco
 from .tela_historico import Historico
@@ -25,12 +26,12 @@ from .telas_sistema import Processos, Repositorios, Servicos
 ID = "local.faxina.Faxina"
 RAIZ = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 TELAS = os.environ.get("FAXINA_TELAS") or os.path.join(RAIZ, "telas")  # imagens do teste automático
-MENU = [("visao", "gauge", "Visão geral"), ("limpeza", "broom", "Limpeza"), ("espaco", "chart-pie-slice", "Espaço"),
-        ("atualizacoes", "arrows-clockwise", "Atualizações"), ("privacidade", "shield-check", "Privacidade"),
-        ("triturador", "scissors", "Triturador"), ("apps", "squares-four", "Aplicativos"), ("inicio", "rocket-launch", "Inicialização"),
-        ("historico", "clock-counter-clockwise", "Histórico"), ("computador", "desktop", "Este computador")]
-AVANCADO = [("processos", "pulse", "Processos"), ("servicos", "gear-six", "Serviços"), ("repositorios", "package", "Repositórios"),
-            ("nix", "snowflake", "Nix")]
+MENU = [("visao", "gauge", tr("Visão geral")), ("limpeza", "broom", tr("Limpeza")), ("espaco", "chart-pie-slice", tr("Espaço")),
+        ("atualizacoes", "arrows-clockwise", tr("Atualizações")), ("privacidade", "shield-check", tr("Privacidade")),
+        ("triturador", "scissors", tr("Triturador")), ("apps", "squares-four", tr("Aplicativos")), ("inicio", "rocket-launch", tr("Inicialização")),
+        ("historico", "clock-counter-clockwise", tr("Histórico")), ("computador", "desktop", tr("Este computador"))]
+AVANCADO = [("processos", "pulse", tr("Processos")), ("servicos", "gear-six", tr("Serviços")), ("repositorios", "package", tr("Repositórios")),
+            ("nix", "snowflake", tr("Nix"))]
 
 
 def avancado():
@@ -67,12 +68,12 @@ class Janela(Adw.ApplicationWindow):
         barra = Adw.HeaderBar(show_title=False)
         barra.pack_start(texto("Faxina", "marca"))
         opcoes = Gio.Menu()
-        opcoes.append("Atualizar", "app.atualizar")
-        opcoes.append("Preferências", "app.preferencias")
-        opcoes.append("Procurar versão nova", "app.versao")
-        opcoes.append("Conversar no Discord", "app.discord")
-        opcoes.append("Sobre o Faxina", "app.sobre")
-        barra.pack_end(Gtk.MenuButton(icon_name="ph-list-symbolic", menu_model=opcoes, tooltip_text="Menu principal"))
+        opcoes.append(tr("Recarregar a tela"), "app.atualizar")
+        opcoes.append(tr("Preferências"), "app.preferencias")
+        opcoes.append(tr("Procurar versão nova"), "app.versao")
+        opcoes.append(tr("Conversar no Discord"), "app.discord")
+        opcoes.append(tr("Sobre o Faxina"), "app.sobre")
+        barra.pack_end(Gtk.MenuButton(icon_name="ph-list-symbolic", menu_model=opcoes, tooltip_text=tr("Menu principal")))
         lado.add_top_bar(barra)
         self.menu = Gtk.ListBox(css_classes=["menu-lateral"], selection_mode=Gtk.SelectionMode.BROWSE)
         self.avancadas = []
@@ -93,7 +94,7 @@ class Janela(Adw.ApplicationWindow):
         # Lado direito
         direita = Adw.ToolbarView()
         topo = Adw.HeaderBar()
-        self.titulo = Adw.WindowTitle(title="Visão geral")
+        self.titulo = Adw.WindowTitle(title=tr("Visão geral"))
         topo.set_title_widget(self.titulo)
         self.volta = Gtk.Button(visible=False, css_classes=["flat"])
         nome = Gtk.Box(spacing=6)
@@ -116,7 +117,7 @@ class Janela(Adw.ApplicationWindow):
         for chave, tela in self.telas.items():
             self.pilha.add_named(tela, chave)
         direita.set_content(self.pilha)
-        self.conteudo = Adw.NavigationPage(child=direita, title="Visão geral")
+        self.conteudo = Adw.NavigationPage(child=direita, title=tr("Visão geral"))
         self.dividida.set_content(self.conteudo)
 
         # Janela estreita: o menu vira uma tela própria e os cartões ficam empilhados.
@@ -148,7 +149,7 @@ class Janela(Adw.ApplicationWindow):
 
     def criar_cabeca(self):
         caixa = Gtk.Box(spacing=12)
-        caixa.append(texto("Avançado", hexpand=True, xalign=0))
+        caixa.append(texto(tr("Avançado"), hexpand=True, xalign=0))
         self.seta = Gtk.Image(icon_name="ph-caret-down-symbolic", pixel_size=16)
         caixa.append(self.seta)
         linha = Gtk.ListBoxRow(child=caixa, selectable=False, css_classes=["cabeca", "activatable"])
@@ -194,7 +195,7 @@ class Janela(Adw.ApplicationWindow):
         """Troca o título e mostra o botão de voltar. Sem nome, desfaz."""
         self.volta.set_visible(bool(nome))
         self.volta_nome.set_label(de_onde)
-        self.volta.set_tooltip_text(f"Voltar para {de_onde}" if nome else "")
+        self.volta.set_tooltip_text(tr("Voltar para {de_onde}", de_onde=de_onde) if nome else "")
         self.voltar = voltar or (lambda: None)
         escolhida = self.menu.get_selected_row()
         self.titulo.set_title(nome or (escolhida.nome if escolhida else ""))
@@ -228,7 +229,7 @@ class Janela(Adw.ApplicationWindow):
         # O notebook não dorme nem encerra a sessão com o apt no meio do caminho.
         app = self.get_application()
         if sim and app and not self.acordado:
-            self.acordado = app.inhibit(self, Gtk.ApplicationInhibitFlags.SUSPEND | Gtk.ApplicationInhibitFlags.LOGOUT, "O Faxina está terminando uma tarefa")
+            self.acordado = app.inhibit(self, Gtk.ApplicationInhibitFlags.SUSPEND | Gtk.ApplicationInhibitFlags.LOGOUT, tr("O Faxina está terminando uma tarefa"))
         elif not sim and self.acordado:
             app.uninhibit(self.acordado)
             self.acordado = 0
@@ -238,7 +239,7 @@ class Janela(Adw.ApplicationWindow):
         """Fechar no meio poderia interromper a instalação pela metade."""
         if self.alterando:
             # Na frente do aviso da própria tarefa, que só sai quando ela termina.
-            self.avisar("Espere terminar antes de fechar", na_frente=True)
+            self.avisar(tr("Espere terminar antes de fechar"), na_frente=True)
         return self.alterando
 
     def avisar(self, mensagem, acao="", fazer=None, fica=False, na_frente=False):
@@ -257,9 +258,9 @@ class Janela(Adw.ApplicationWindow):
         self.avisos.add_toast(aviso)
         return aviso
 
-    def registrar(self, tipo, titulo, detalhe="", itens=(), backup=""):
+    def registrar(self, tipo, titulo, detalhe="", itens=(), backup="", app=""):
         """Guarda no histórico o que acabou de ser feito."""
-        if erro := historico.registrar(tipo, titulo, detalhe, itens, backup):
+        if erro := historico.registrar(tipo, titulo, detalhe, itens, backup, app):
             self.anotar(erro, origem="historico", dedup="historico_gravar")
         if self.telas["historico"].get_mapped():
             self.telas["historico"].carregar()
@@ -278,7 +279,7 @@ class Janela(Adw.ApplicationWindow):
         registro.aviso(origem or "janela", "anotar", exc=exc, msg=msg or None, dedup=dedup)
         if registro.depurando() or getattr(sys.stderr, "isatty", lambda: False)():
             try:
-                print(f"Faxina: {erro}", file=sys.stderr)
+                print(tr("Faxina: {erro}", erro=erro), file=sys.stderr)
             except (OSError, ValueError):
                 pass
 
@@ -289,12 +290,12 @@ class Janela(Adw.ApplicationWindow):
                 campos["corpo"] = corpo
             registro.aviso("ui", "erro_exibido", dedup=f"ui:{titulo}", **campos)
         dialogo = Adw.AlertDialog(heading=titulo, body=corpo)
-        dialogo.add_response("ok", "Entendi")
+        dialogo.add_response("ok", tr("Entendi"))
         if depois:
             dialogo.connect("response", lambda *_: depois())
         dialogo.present(self)
 
-    def perguntar(self, titulo, corpo, acao, fazer, extra=None, desistir=None, perigo=True, recusar="Cancelar", trava=None):
+    def perguntar(self, titulo, corpo, acao, fazer, extra=None, desistir=None, perigo=True, recusar=tr("Cancelar"), trava=None):
         dialogo = Adw.AlertDialog(heading=titulo, body=corpo)
         if extra:
             dialogo.set_extra_child(extra)
@@ -360,7 +361,7 @@ class Aplicativo(Adw.Application):
         janela.add_css_class("faxina")
         tela = Adw.ToolbarView()
         tela.add_top_bar(Adw.HeaderBar())
-        tela.set_content(Adw.StatusPage(icon_name="ph-info-symbolic", title="Este sistema não é compatível", description=esc(motivo)))
+        tela.set_content(Adw.StatusPage(icon_name="ph-info-symbolic", title=tr("Este sistema não é compatível"), description=esc(motivo)))
         janela.set_content(tela)
         janela.present()
         self.falhou = True
@@ -381,7 +382,7 @@ class Aplicativo(Adw.Application):
             self.voltas = self.tentativas = 0
             # Cliques durante o teste trocariam a tela na hora da foto.
             janela.set_can_target(False)
-            aviso = Adw.Toast(title="Teste automático: espere a janela fechar sozinha", timeout=0)
+            aviso = Adw.Toast(title=tr("Teste automático: espere a janela fechar sozinha"), timeout=0)
             janela.avisos.add_toast(aviso)
             GLib.timeout_add(1500, self.passo, janela)
 
@@ -445,7 +446,7 @@ class Aplicativo(Adw.Application):
             self.atual = "lentidao"
             exame = Lentidao(janela)
             self.abertos.append(exame.dialogo)
-            exame.mostrar([verificacao.Resultado("x", verificacao.ATENCAO, "Exemplo", "Só para o teste", "Ver", "processos")], None)
+            exame.mostrar([verificacao.Resultado("x", verificacao.ATENCAO, "Exemplo", "Só para o teste", tr("Ver"), "processos")], None)
             return GLib.SOURCE_CONTINUE
         if proximo is None and self.atual == "lentidao":
             # Um grupo inventado confere a aparência dos repetidos sem ler os arquivos da pessoa.
@@ -542,15 +543,15 @@ class Aplicativo(Adw.Application):
     def ao_sobre(self, *_):
         sobre = Adw.AboutDialog(
             application_name="Faxina", application_icon=ID, version=VERSAO,
-            comments="Cuida do computador: limpeza, espaço, atualizações, aplicativos e privacidade.\n\n"
-                     "Inspirado no Stacer, no CCleaner e no PrivaZer. Ícones Phosphor (MIT).",
+            comments=tr("Cuida do computador: limpeza, espaço, atualizações, aplicativos e privacidade.\n\n"
+                     "Inspirado no Stacer, no CCleaner e no PrivaZer. Ícones Phosphor (MIT)."),
             license_type=Gtk.License.MIT_X11,
             website="https://github.com/bezkyn/Faxina", issue_url="https://github.com/bezkyn/Faxina/issues",
             developer_name=IDEALIZADOR, copyright=f"© 2026 {IDEALIZADOR}",
         )
-        sobre.add_link("Conversar no Discord", DISCORD)
-        sobre.add_credit_section("Idealizado por", [f"@{IDEALIZADOR} https://github.com/{IDEALIZADOR}"])
-        sobre.add_credit_section("Contribuíram", [f"@{quem} ({o_que}) https://github.com/{quem}" for quem, o_que in CONTRIBUIDORES])
+        sobre.add_link(tr("Conversar no Discord"), DISCORD)
+        sobre.add_credit_section(tr("Idealizado por"), [f"@{IDEALIZADOR} https://github.com/{IDEALIZADOR}"])
+        sobre.add_credit_section(tr("Contribuíram"), [f"@{quem} ({tr(o_que)}) https://github.com/{quem}" for quem, o_que in CONTRIBUIDORES])
         sobre.present(self.get_active_window())
 
 
